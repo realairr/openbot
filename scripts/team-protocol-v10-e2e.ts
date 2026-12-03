@@ -1,22 +1,23 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
+import { EventEmitter, once } from "node:events";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { type AgentModelOption, LEGACY_AGENT_REASONING_EFFORTS } from "@openbot/contracts/ipc";
+import { type AgentModelOption, type AgentSummary, LEGACY_AGENT_REASONING_EFFORTS } from "@openbot/contracts/ipc";
 import {
   createTeamProtocolV2Request,
   decodeTeamProtocolSupportV9,
   decodeTeamProtocolV2AuthFrame,
+  decodeTeamProtocolV2EventFrame,
   decodeTeamProtocolV2RpcFrame,
   encodeTeamProtocolV2Frame,
   TEAM_APP_VERSION_HEADER,
   TEAM_CAPABILITIES_HEADER,
   TEAM_PROTOCOL_V1,
   TEAM_PROTOCOL_V1_CAPABILITIES,
-  TEAM_PROTOCOL_V1_WEBSOCKET,
   TEAM_PROTOCOL_VERSION_HEADER,
   teamProtocolV2AuthenticationTranscript,
 } from "@openbot/contracts/team-protocol";
@@ -34,7 +35,6 @@ import {
   TEAM_REASONING_EFFORTS,
   TEAM_REASONING_EFFORTS_CAPABILITY,
 } from "@openbot/contracts/team-protocol/reasoning-efforts-v1";
-import { TEAM_OPEN_PROVIDERS_CAPABILITY } from "@openbot/contracts/team-protocol/v8";
 import { decodeTeamProtocolV8BaseCurrentEvent } from "@openbot/contracts/team-protocol/v8-base-adapter";
 import { TEAM_LONG_CAPABILITY_LISTS_CAPABILITY, TEAM_PROTOCOL_V9 } from "@openbot/contracts/team-protocol/v9";
 import {
@@ -98,6 +98,7 @@ const { TeamStore } = await import("../src/main/team-store");
 const { TeamWebRtcBridge } = await import("../src/main/team-webrtc-bridge");
 const { TeamWebRtcHostPeer } = await import("../src/main/team-webrtc-host-peer");
 const { RemoteWorkflowError } = await import("../src/main/remote-service-effects");
+const { RemoteEventStream } = await import("../src/main/remote-server-event-stream");
 const { RemoteServerClient } = await import("../src/main/remote-server-client");
 const { AGENT_ACCESS_FILE, AgentAccessStore } = await import("../src/main/agent-access-store");
 
@@ -223,10 +224,14 @@ class LoopbackBridge extends TeamWebRtcBridge {
     });
 
   rpcFrom<T>(from: number, pick: (data: string) => T | null): Promise<T> {
+    return this.from("rpc", from, pick);
+  }
+
+  from<T>(channel: TeamWebRtcChannel, from: number, pick: (data: string) => T | null): Promise<T> {
     return new Promise((resolveValue) => {
       const check = () => {
         for (const frame of this.sent.slice(from)) {
-          if (frame.channel !== "rpc") continue;
+          if (frame.channel !== channel) continue;
           const value = pick(frame.data);
           if (value === null) continue;
           this.#waiters.delete(check);
@@ -652,7 +657,7 @@ try {
       );
       return bridge.rpcFrom(from, rpcResponse(requestId));
     }
-    return { call };
+    return { call, bridge };
   }
 
   const web = await connectWebRtc("peer-web");
@@ -745,52 +750,100 @@ try {
     }));
     const originalList = hostAgents.listAgents;
     hostAgents.listAgents = () => roster;
-    const socket = new WebSocket(`ws://127.0.0.1:${port}/v1/events`, [
-      TEAM_PROTOCOL_V1_WEBSOCKET,
-      `openbot-token.${token}`,
-    ]);
+    const server = {
+      id: identity.serverId,
+      name: "Team protocol fixture",
+      apiUrl,
+      fingerprint: "fixture",
+      username: "test",
+      encryptedToken: "fixture",
+      remoteDesktopAvailable: false,
+      role: "member" as const,
+    };
+    const compatibility = await Effect.runPromise(desktop.negotiateCompatibility(apiUrl));
+    const onUnusedEvent = () => {};
+    const forward = new EventEmitter();
+    const events = new RemoteEventStream({
+      appVersion: CLIENT_VERSION,
+      servers: {
+        activeServerId: server.id,
+        servers: [server],
+        require: () => server,
+        find: () => server,
+        has: () => true,
+        token: () => token,
+      },
+      client: {
+        ensureCompatibility: () => Effect.succeed(compatibility),
+        requestProtocol: (value) => desktop.requestProtocol(value),
+      },
+      connections: {
+        markConnected: onUnusedEvent,
+        setState: onUnusedEvent,
+        setCompatibility: onUnusedEvent,
+        compatibilityFor: () => compatibility,
+        reportError: (_id, error) => forward.emit("error", error),
+        reportUnreachable: onUnusedEvent,
+      },
+      agents: {
+        refreshAgentState: () => Effect.void,
+        forward: (_id, event) =>
+          Effect.sync(() => {
+            forward.emit(event.type, event);
+          }),
+      },
+      transport: null,
+      onServerIdentity: onUnusedEvent,
+      onPresence: onUnusedEvent,
+      onDirectMessage: onUnusedEvent,
+      onDirectTyping: onUnusedEvent,
+      onHostRestart: onUnusedEvent,
+      onHostAppearance: onUnusedEvent,
+      onMachineAlert: onUnusedEvent,
+      onLiveVoice: onUnusedEvent,
+      onOffline: onUnusedEvent,
+      onChanged: onUnusedEvent,
+    });
     try {
-      await new Promise<void>((ready, reject) => {
-        socket.addEventListener("open", () => ready(), { once: true });
-        socket.addEventListener("error", () => reject(new Error("Could not open the event socket.")), { once: true });
+      const relay = await connectWebRtc("peer-large-roster");
+      const lists = teamCapabilityLists(TEAM_PROTOCOL_V10, teamCapabilitiesForProtocol(TEAM_PROTOCOL_V10));
+      const from = relay.bridge.sent.length;
+      const relaySnapshot = relay.bridge.from("events", from, (data) => {
+        const frame = decodeTeamProtocolV2EventFrame(data);
+        if (frame.type !== "event" || !isRecord(frame.payload) || frame.payload.type !== "runtime-snapshot")
+          return null;
+        return frame;
       });
-      function nextEvent(type: string): Promise<JsonObject> {
-        return new Promise((resolve) => {
-          const receive = (message: MessageEvent) => {
-            const value = JSON.parse(String(message.data));
-            if (!isRecord(value) || value.type !== type) return;
-            socket.removeEventListener("message", receive);
-            resolve(value);
-          };
-          socket.addEventListener("message", receive);
-        });
-      }
-      const snapshot = nextEvent("runtime-snapshot");
-      socket.send(
-        JSON.stringify({
-          type: "agent-event-scope",
-          includeConversations: false,
-          capabilities: ["agent-runtime-snapshots", TEAM_OPEN_PROVIDERS_CAPABILITY, LARGE_AGENT_ROSTER_CAPABILITY],
+      const directSnapshot = once(forward, "runtime-snapshot");
+      await Effect.runPromise(events.start());
+      await relay.call("/v1/compatibility", lists);
+      await directSnapshot;
+      relay.bridge.emit(
+        "data",
+        "peer-large-roster",
+        "events",
+        encodeTeamProtocolV2Frame({
+          version: 2,
+          type: "event-control",
+          control: { type: "runtime-snapshot-request" },
         }),
       );
-      const status = decodeTeamProtocolV8BaseCurrentEvent(await snapshot, true);
-      assert.equal(status.kind, "known");
-      assert.ok(status.kind === "known" && status.event.type === "runtime-snapshot");
-      assert.equal(status.event.snapshot.agents.length, roster.length);
-
-      const changed = nextEvent("bots-changed");
+      const [[snapshot], frame] = await Promise.all([directSnapshot, relaySnapshot]);
+      assert.equal(snapshot.snapshot.agents.length, roster.length);
+      assert.equal(decodeTeamProtocolV8BaseCurrentEvent(frame.payload).kind, "invalid");
+      const decoded = decodeTeamProtocolV8BaseCurrentEvent(frame.payload, true);
+      assert.ok(decoded.kind === "known" && decoded.event.type === "runtime-snapshot");
+      assert.equal(decoded.event.snapshot.agents.length, roster.length);
+      const changed = once(forward, "agents-changed");
       hostAgents.emit("event", { type: "agents-changed", agents: roster });
-      const wire = await changed;
-      assert.equal(decodeTeamProtocolV8BaseCurrentEvent(wire).kind, "invalid");
-      const decoded = decodeTeamProtocolV8BaseCurrentEvent(wire, true);
-      assert.ok(decoded.kind === "known" && decoded.event.type === "agents-changed");
+      const [rosterEvent] = await changed;
       assert.deepEqual(
-        decoded.event.agents.map((entry) => entry.id),
+        rosterEvent.agents.map((entry: AgentSummary) => entry.id),
         roster.map((entry) => entry.id),
       );
       return { entries: roster.length };
     } finally {
-      socket.close();
+      await Effect.runPromise(events.stop());
       hostAgents.listAgents = originalList;
     }
   });

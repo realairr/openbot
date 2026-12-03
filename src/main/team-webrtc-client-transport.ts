@@ -4,6 +4,7 @@ import type { AgentEvent, TeamRealtimeEvent } from "@openbot/contracts/ipc";
 import { isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
 import {
   decodeTeamProtocolSupportExpanded,
+  supportsLargeAgentRoster,
   type TeamCurrentCapability,
   teamCapabilitiesForProtocol,
   teamCapabilityLists,
@@ -209,6 +210,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
   readonly #operations = new Set<Deferred.Deferred<void>>();
   #stopping: Deferred.Deferred<void, RemoteWorkflowError> | null = null;
   readonly #hostProtocols = new Map<string, number>();
+  readonly #largeRosterHosts = new Set<string>();
   readonly #active = new Map<string, ActiveHost>();
   readonly #retainedSessions = new Map<string, RetainedSession>();
   readonly #connectRetries = new Map<string, { failure: RemoteWorkflowError; failures: number; retryAt: number }>();
@@ -537,6 +539,9 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
           path !== "/v1/compatibility" || (knownProtocol !== undefined && knownProtocol >= TEAM_PROTOCOL_V10)
             ? knownProtocol
             : undefined;
+        const sentCapabilities = teamCapabilitiesForProtocol(capabilityProtocol).filter(
+          (capability) => capability !== init.omitCapability,
+        );
         const bodyTransferId = binary
           ? yield* this.#files.send(hostId, {
               name: "upload",
@@ -570,17 +575,14 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
                         : { preserveSemanticTags: init.preserveSemanticTags }),
                       ...(init.agentCreateModel === undefined ? {} : { agentCreateModel: init.agentCreateModel }),
                     }),
-              ...teamCapabilityLists(
-                capabilityProtocol,
-                teamCapabilitiesForProtocol(capabilityProtocol).filter(
-                  (capability) => capability !== init.omitCapability,
-                ),
-              ),
+              ...teamCapabilityLists(capabilityProtocol, sentCapabilities),
               ...(bodyTransferId ? { bodyTransferId } : {}),
               ...(init.contentType ? { contentType: init.contentType } : {}),
             },
           }),
         );
+        if (supportsLargeAgentRoster(sentCapabilities)) this.#largeRosterHosts.add(hostId);
+        else this.#largeRosterHosts.delete(hostId);
         profile = startRemoteRequest(method, path, frame);
         const refusedBy = this.#active.get(hostId);
         const progress = init.fileProgress;
@@ -788,6 +790,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     this.#connectRetries.delete(hostId);
     this.#closes.set(hostId, (this.#closes.get(hostId) ?? 0) + 1);
     this.#hostProtocols.delete(hostId);
+    this.#largeRosterHosts.delete(hostId);
     this.#lastAnswerAt.delete(hostId);
     this.#files.setPeerAuthenticated(hostId, false);
     const disconnected = yield* TeamClientBridge.use((bridge) => bridge.disconnect(hostId)).pipe(Effect.result);
@@ -903,6 +906,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
     active.connecting = done;
     this.#retainedSessions.delete(hostId);
     this.#hostProtocols.delete(hostId);
+    this.#largeRosterHosts.delete(hostId);
     this.#active.set(hostId, active);
     const closes = this.#closes.get(hostId) ?? 0;
     const attemptId = this.#options.connectTrace?.begin(hostId);
@@ -1511,7 +1515,7 @@ export class TeamWebRtcClientTransport extends EventEmitter<TeamWebRtcClientTran
       const optional = frame.type === "event" ? optionalTeamEvent(frame.payload, { agentTaskUiBlocks: true }) : null;
       const decoded = optional
         ? { status: "known" as const, event: optionalTeamEventToCurrent(optional) }
-        : decodeTeamProtocolV8CurrentEvent(frame, true);
+        : decodeTeamProtocolV8CurrentEvent(frame, this.#largeRosterHosts.has(hostId));
       if (decoded.status === "invalid") {
         this.#failProtocol(hostId, sourceText("error.remote.malformedKnownEvent"));
         return;

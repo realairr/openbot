@@ -999,6 +999,13 @@ export function supportsTeamCapability(
   return "has" in capabilities ? capabilities.has(capability) : capabilities.includes(capability);
 }
 
+export function supportsLargeAgentRoster(capabilities: ReadonlySet<string> | readonly string[]): boolean {
+  return (
+    supportsTeamCapability(capabilities, TEAM_CAPABILITY_BASELINE_CAPABILITY) &&
+    supportsTeamCapability(capabilities, LARGE_AGENT_ROSTER_CAPABILITY)
+  );
+}
+
 export function expandTeamCapabilitiesV10(lists: TeamCapabilitiesV10): string[] {
   const absent = new Set(lists.absent);
   return [

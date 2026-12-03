@@ -10,6 +10,8 @@ import { decodeRecord } from "@openbot/contracts/ipc-decoding";
 import { isString } from "@openbot/contracts/runtime-values";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
 import {
+  LARGE_AGENT_ROSTER_CAPABILITY,
+  supportsLargeAgentRoster,
   supportsTeamCapability,
   type TeamCurrentCapability,
   teamCapabilitiesForProtocol,
@@ -498,9 +500,9 @@ export class RemoteEventStream {
             opened = true;
             openedAt = Date.now();
             this.#sockets.set(serverId, socket);
+            this.#connections.setCompatibility(serverId, compatibility);
             this.#sendEventScope(serverId, socket);
             this.#connections.markConnected(serverId);
-            this.#connections.setCompatibility(serverId, compatibility);
             this.#authenticationPaused.delete(serverId);
             this.#onChanged();
             if (this.#supportsRuntimeSnapshots(serverId, socket)) {
@@ -548,7 +550,11 @@ export class RemoteEventStream {
             const optional = optionalTeamEvent(value, { agentTaskUiBlocks: true });
             const decoded = optional
               ? { kind: "known" as const, event: optionalTeamEventToCurrent(optional) }
-              : decodeTeamProtocolV8BaseCurrentEvent(value);
+              : decodeTeamProtocolV8BaseCurrentEvent(
+                  value,
+                  this.#advertises(serverId, LARGE_AGENT_ROSTER_CAPABILITY) &&
+                    supportsLargeAgentRoster(compatibility.capabilities),
+                );
             if (decoded.kind === "unknown") return;
             if (decoded.kind === "invalid") {
               protocolFailed = true;

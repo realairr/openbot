@@ -34,6 +34,7 @@ import {
   teamProtocolV2AuthenticationTranscript,
   teamWebRtcClientProtocol,
 } from "@openbot/contracts/team-protocol";
+import { supportsLargeAgentRoster } from "@openbot/contracts/team-protocol/current";
 import type { LiveVoiceEvent } from "@openbot/contracts/team-protocol/live-voice-v1";
 import { addNearPayments } from "@openbot/contracts/team-protocol/near-payment-v1";
 import { optionalTeamEvent, optionalTeamEventToCurrent } from "@openbot/contracts/team-protocol/optional-events";
@@ -411,6 +412,7 @@ interface PeerState {
   localCandidates: Set<string>;
   remoteCandidates: Set<string>;
   hostProtocol: number | undefined;
+  largeRoster: boolean;
   hostProtocolRead?: Deferred.Deferred<void>;
   iceRestarts: number;
   iceRestartSentAt: number | null;
@@ -1084,6 +1086,7 @@ export function createRemoteTeamPeer(
         localCandidates: new Set(),
         remoteCandidates: new Set(),
         hostProtocol: hostProtocols.get(hostId),
+        largeRoster: false,
         iceRestarts: 0,
         iceRestartSentAt: null,
         iceRestartAt: null,
@@ -1762,7 +1765,7 @@ export function createRemoteTeamPeer(
       const channel = yield* peerDecode(() => optionalTeamEvent(frame.payload, { agentTaskUiBlocks: true }));
       const decoded = channel
         ? { status: "known" as const, event: optionalTeamEventToCurrent(channel) }
-        : yield* peerDecode(() => decodeTeamProtocolV8CurrentEvent(frame, true));
+        : yield* peerDecode(() => decodeTeamProtocolV8CurrentEvent(frame, state.largeRoster));
       if (decoded.status === "invalid")
         return yield* new RemotePeerError({ message: sourceText("error.remote.malformedEvent") });
       state.lastEventSequence = frame.sequence;
@@ -1920,6 +1923,7 @@ export function createRemoteTeamPeer(
             },
           }),
         );
+        state.largeRoster = supportsLargeAgentRoster(sentCapabilities);
         const connection = state.connection;
         const sent = checksConnection && connection ? yield* sentOnPath(connection) : null;
         const arm: ProbeArm | null = sent && {

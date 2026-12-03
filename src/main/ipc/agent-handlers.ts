@@ -644,7 +644,7 @@ export function agentIpcHandlers({
       }),
       // Fork: only the computer that runs the agent archives. A joined server has no route for it.
       archiveInactiveAgents: scopedHandler(parseArchiveInactiveAgentsInput, {
-        local: (input) => runCauseEffect(service.archiveInactiveAgents(input)),
+        local: (input) => runCauseEffect(service.archiveInactiveAgents(input, sidebarPins.pinnedAgentIds())),
         remote: () => {
           throw new Error(sourceText("error.team.agentHideUnsupported"));
         },

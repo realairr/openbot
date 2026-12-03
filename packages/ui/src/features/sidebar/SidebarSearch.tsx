@@ -14,6 +14,10 @@ import { useSidebarScope } from "./sidebar-scope";
 export function SidebarSearch() {
   const { layoutMutable, props, startCreateSection } = useSidebarScope();
   const { t } = useText();
+  const newLabel = () =>
+    props.onCreateChat
+      ? t(props.onCreateChannel ? "sidebar.new.chatMenuWithChannel" : "sidebar.new.chatMenu")
+      : t(props.onCreateChannel ? "sidebar.new.menuWithChannel" : "sidebar.new.menu");
   return (
     <div class="sidebar-search-wrap">
       <Button
@@ -34,7 +38,7 @@ export function SidebarSearch() {
         <DropdownMenu.Root placement="bottom-end" gutter={4}>
           <DropdownMenu.Trigger
             class="sidebar-icon-button sidebar-new-button no-drag"
-            aria-label={props.onCreateChannel ? t("sidebar.new.menuWithChannel") : t("sidebar.new.menu")}
+            aria-label={newLabel()}
             aria-hidden={props.compact ? "true" : undefined}
             tabindex={props.compact ? -1 : 0}
           >
@@ -42,9 +46,6 @@ export function SidebarSearch() {
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content>
-              {/* Fork: the desktop makes chats, never agents. Only a client without chat
-                  creation (the phone's web app) keeps an agent item, because it has no
-                  other way to create anything. */}
               <Show when={props.createSupported !== false && !props.onCreateChat}>
                 <DropdownMenu.Item onSelectAfterClose={props.onCreateAgent}>
                   <Bot aria-hidden="true" />

@@ -11,12 +11,14 @@ import {
 } from "@openbot/ui/features/agents/FirstAgentSetup";
 import { useText } from "@openbot/ui/text";
 import { createEffect, createStore, onSettled } from "solid-js";
+import type { SidebarWorkspace } from "../sidebar/sidebar-workspace";
 import type { WebWorkspaceRuntime } from "./web-runtime";
 
 export function WebAgentSettings(props: {
   runtime: WebWorkspaceRuntime;
   capabilities: string[];
   first: boolean;
+  workspace?: SidebarWorkspace | undefined;
   preference?: CreationPreference | null | undefined;
   customProviders?: readonly CustomProviderSummary[] | undefined;
   onManageProviders?: ((trigger: HTMLElement) => void) | undefined;
@@ -128,11 +130,16 @@ export function WebAgentSettings(props: {
     });
     let created = false;
     try {
+      const chat = props.workspace === "chat";
+      const message = value.purpose.trim();
       const selectedModel = state.models.find((model) => model.provider === value.provider && model.id === value.model);
       const agent = await props.runtime.createAgent({
-        name: value.name,
-        description: value.purpose,
-        initialMessage: createAgentInitialMessage(value, props.capabilities.includes(AGENT_WELCOME_CAPABILITY)),
+        name: chat ? (message.split("\n")[0] ?? "").slice(0, 48).trim() : value.name,
+        description: chat ? "Chat" : value.purpose,
+        initialMessage: chat
+          ? message
+          : createAgentInitialMessage(value, props.capabilities.includes(AGENT_WELCOME_CAPABILITY)),
+        ...(chat ? { showInitialMessage: true } : {}),
         avatarSeed: value.avatarSeed,
         avatarHue: value.avatarHue,
         ...(supportsModelSelection() && selectedModel && isKnownAgentProvider(selectedModel.provider)
@@ -168,7 +175,7 @@ export function WebAgentSettings(props: {
     <FirstAgentSetup
       value={state.draft}
       suggestions={FIRST_AGENT_SUGGESTIONS}
-      mode={props.first ? "first" : "additional"}
+      mode={props.workspace === "chat" ? "chat" : props.first ? "first" : "additional"}
       submitting={state.busy}
       error={state.error}
       modelOptions={supportsModelSelection() && state.models.length > 0 ? state.models : undefined}

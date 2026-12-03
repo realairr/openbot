@@ -98,6 +98,7 @@ export function ChannelsProvider(props: ParentProps) {
       setDirectTyping(false);
       clearDirectSelection();
       windowPage.showAgents();
+      windowPage.setSidebarWorkspace("chat");
     },
     canMarkRead: () => document.hasFocus() && !windowPage.conversationCovered(),
     onList: (channels) => {

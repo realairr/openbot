@@ -91,17 +91,18 @@ export function createTeamProtocolV8Event(
     queueHold?: boolean;
     queueHoldSignIn?: boolean;
     errorLink?: boolean;
+    largeRoster?: boolean;
   } = {},
 ): TeamProtocolV2EventFrame {
-  const decoded = decodeTeamProtocolV8BaseCurrentEvent(value);
+  const decoded = decodeTeamProtocolV8BaseCurrentEvent(value, options.largeRoster);
   if (decoded.kind !== "known") throw new Error("Invalid Team protocol v8 event.");
   const encoded = encodeTeamProtocolV8BaseCurrentEvent(decoded.event, options);
   if (!encoded) throw new Error("Invalid Team protocol v8 event.");
   return { version: 2, type: "event", sequence, payload: decodeTeamProtocolV2Json(JSON.parse(encoded)) };
 }
-export function decodeTeamProtocolV8CurrentEvent(frame: TeamProtocolV2EventFrame) {
+export function decodeTeamProtocolV8CurrentEvent(frame: TeamProtocolV2EventFrame, largeRoster = false) {
   if (frame.type !== "event") return { status: "invalid" as const };
-  const decoded = decodeTeamProtocolV8BaseCurrentEvent(frame.payload);
+  const decoded = decodeTeamProtocolV8BaseCurrentEvent(frame.payload, largeRoster);
   if (decoded.kind === "invalid" && !(isDynamicRecord(frame.payload) && isString(frame.payload.type)))
     return { status: "unknown" as const };
   return decoded.kind === "known" ? { status: "known" as const, event: decoded.event } : { status: decoded.kind };

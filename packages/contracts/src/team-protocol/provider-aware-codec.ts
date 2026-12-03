@@ -7,6 +7,7 @@ export interface ProviderAwareProfile {
   readonly authKinds: readonly string[] | "open";
   readonly agentModel: RegExp;
   readonly maximumCapabilities?: number;
+  readonly maximumRosterEntries?: number;
   readonly reasoningEfforts?: readonly string[];
 }
 
@@ -335,7 +336,7 @@ function isTeamProtocolProviderAwareKnownEvent(
     case "bots-changed":
       return (
         Array.isArray(value.bots) &&
-        value.bots.length <= 100 &&
+        value.bots.length <= (profile.maximumRosterEntries ?? 100) &&
         value.bots.every((bot) => isProviderAwareBotSummary(profile, bot))
       );
     case "memories-changed":
@@ -400,7 +401,7 @@ function isTeamProtocolProviderAwareKnownEvent(
     case "approval":
       return isProviderAwareApproval(value.approval, false);
     case "runtime-snapshot":
-      return isProviderAwareRuntimeSnapshot(value.snapshot);
+      return isProviderAwareRuntimeSnapshot(value.snapshot, profile.maximumRosterEntries ?? 100);
     case "browser-changed":
       return (
         Array.isArray(value.tabs) &&
@@ -788,20 +789,20 @@ function isProviderAwareApprovalPermissions(value: unknown, runtime: boolean): b
   );
 }
 
-function isProviderAwareRuntimeSnapshot(value: unknown): value is TeamProtocolProviderAwareJsonObject {
+function isProviderAwareRuntimeSnapshot(value: unknown, maximum: number): value is TeamProtocolProviderAwareJsonObject {
   return (
     isTeamProtocolProviderAwareJsonObject(value) &&
     Array.isArray(value.bots) &&
-    value.bots.length <= 100 &&
+    value.bots.length <= maximum &&
     value.bots.every(isProviderAwareRuntimeBot) &&
     Array.isArray(value.activeTurns) &&
-    value.activeTurns.length <= 100 &&
+    value.activeTurns.length <= maximum &&
     value.activeTurns.every(isProviderAwareRuntimeTurn) &&
     Array.isArray(value.work) &&
     value.work.length <= 7 &&
     value.work.every(isProviderAwareRuntimeWork) &&
     Array.isArray(value.latestMessages) &&
-    value.latestMessages.length <= 100 &&
+    value.latestMessages.length <= maximum &&
     value.latestMessages.every(isProviderAwareRuntimeMessage) &&
     isBoolean(value.attentionComplete) &&
     Array.isArray(value.pendingPrompts) &&
@@ -815,7 +816,7 @@ function isProviderAwareRuntimeSnapshot(value: unknown): value is TeamProtocolPr
     value.pendingBrowserTakeovers.every(isProviderAwareBrowserTakeover) &&
     value.pendingPrompts.length + value.pendingApprovals.length + value.pendingBrowserTakeovers.length <= 4 &&
     Array.isArray(value.failedTurns) &&
-    value.failedTurns.length <= 100 &&
+    value.failedTurns.length <= maximum &&
     value.failedTurns.every(isProviderAwareFailedTurn)
   );
 }

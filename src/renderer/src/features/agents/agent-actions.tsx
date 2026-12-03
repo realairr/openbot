@@ -27,7 +27,6 @@ import { useConversation } from "../conversation/conversation-context";
 import { useConversationController } from "../conversation/conversation-controller-context";
 import { agentConversationKey, composerDraftKey } from "../conversation/conversation-keys";
 import { conversationPort } from "../conversation/conversation-port";
-import { useDirectMessages } from "../conversation/direct-messages-context";
 import { useServers } from "../servers/servers-context";
 import { useSidebar } from "../sidebar/sidebar-context";
 import { type NewAgentDraft, newAgentInput } from "./agent-create-input";
@@ -68,7 +67,6 @@ const AgentActions = createSimpleContext({
       agentListSettled,
       setAgentList,
       agentSetupOpen,
-      setAgentSetupOpen,
       openAgentSetup,
       agentSetupDraft,
       setAgentSetupError,
@@ -94,10 +92,15 @@ const AgentActions = createSimpleContext({
     const threads = useAgentThreads();
     const { activeTurns, failedTurns, queues, setActiveTurns, setFailedTurns, setQueues, setPendingPrompts } =
       useTurns();
-    const { sidebarLayout, setSidebarLayout, applySidebarLayoutAction, removePinnedSidebarItemEverywhere } =
-      useSidebar();
+    const {
+      sidebarLayout,
+      setSidebarLayout,
+      applySidebarLayoutAction,
+      removePinnedSidebarItemEverywhere,
+      setAgentWorkspace,
+      workspaceOf,
+    } = useSidebar();
     const { selectAgent, openCreatedAgent } = useNavigation();
-    const { clearDirectSelection } = useDirectMessages();
     const [duplicatingSectionIds, setDuplicatingSectionIds] = createSignal<Set<string>>(new Set());
 
     const createModelSupported = () =>
@@ -125,6 +128,7 @@ const AgentActions = createSimpleContext({
       setAgentSetupError(null);
       try {
         const newAgent = addNewAgent(await requestNewAgent(submitted));
+        setAgentWorkspace(newAgent.id, "agent");
         openCreatedAgent(newAgent.id);
         const properties = analyticsAgentProperties(newAgent.id);
         analytics.track("agent_action", { action: "create", result: "succeeded", ...(properties ?? {}) });
@@ -138,8 +142,7 @@ const AgentActions = createSimpleContext({
     }
 
     /**
-     * Fork: a chat is an agent whose first message is the user's own, named after that message and
-     * put in the Chats section. A failed move leaves it in the default section.
+     * The chat starts with the user's first message and takes its name from that message.
      */
     async function createChat(draft: FirstAgentDraft = agentSetupDraft(), folder?: string) {
       const message = draft.purpose.trim();
@@ -161,18 +164,8 @@ const AgentActions = createSimpleContext({
             ...(folder ? { workspaceFolder: folder } : {}),
           }),
         );
-        setAgentSetupOpen(false);
-        clearDirectSelection();
-        setActiveAgentId(newAgent.id);
-        const sectionName = currentText().t("agent.chat.section");
-        const section = sidebarLayout().sections.find(
-          (item) => item.name === sectionName || item.name === "Chats" || item.name === "Czaty",
-        );
-        void applySidebarLayoutAction(
-          section
-            ? { type: "assign", agentId: newAgent.id, sectionId: section.id }
-            : { type: "create", name: sectionName, agentId: newAgent.id },
-        ).catch(() => undefined);
+        setAgentWorkspace(newAgent.id, "chat");
+        openCreatedAgent(newAgent.id);
       } catch (error) {
         const { t, errorMessage } = currentText();
         setAgentSetupError(errorMessage(error, t("agent.error.createFailed")));
@@ -234,8 +227,8 @@ const AgentActions = createSimpleContext({
             ...(parentId ? { description: `parent:${parentId}` } : {}),
           }),
         );
-        clearDirectSelection();
-        setActiveAgentId(newAgent.id);
+        setAgentWorkspace(newAgent.id, "agent");
+        openCreatedAgent(newAgent.id);
         const sectionName = t("agent.subagent.section");
         const section = sidebarLayout().sections.find(
           (item) => item.name === sectionName || item.name === "Subagents" || item.name === "Subagenci",
@@ -445,14 +438,19 @@ const AgentActions = createSimpleContext({
 
     function editAgent(agentId: string) {
       if (agentSetupOpen() && creatingAgent()) return;
+      const profile = agentList().find((agent) => agent.id === agentId);
+      if (profile) setAgentWorkspace(agentId, workspaceOf(profile));
       selectAgent(agentId);
       setSettingsRequest({ agentId, nonce: Date.now() });
     }
 
     async function copyAgent(agentId: string) {
+      const source = agentList().find((agent) => agent.id === agentId);
+      const category = source ? workspaceOf(source) : undefined;
       const result = await agentsPort().agent.duplicateAgent(agentId);
       if (!scopeIsCurrent()) return null;
       const profile = createStoredProfile(toAgentProfile(result.agent));
+      if (category) setAgentWorkspace(profile.id, category);
       setAgentList((current) => [profile, ...current.filter((candidate) => candidate.id !== profile.id)]);
       setSidebarLayout(result.layout);
       return result;

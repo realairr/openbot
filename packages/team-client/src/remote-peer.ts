@@ -1762,7 +1762,7 @@ export function createRemoteTeamPeer(
       const channel = yield* peerDecode(() => optionalTeamEvent(frame.payload, { agentTaskUiBlocks: true }));
       const decoded = channel
         ? { status: "known" as const, event: optionalTeamEventToCurrent(channel) }
-        : yield* peerDecode(() => decodeTeamProtocolV8CurrentEvent(frame));
+        : yield* peerDecode(() => decodeTeamProtocolV8CurrentEvent(frame, true));
       if (decoded.status === "invalid")
         return yield* new RemotePeerError({ message: sourceText("error.remote.malformedEvent") });
       state.lastEventSequence = frame.sequence;

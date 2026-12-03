@@ -6538,6 +6538,10 @@
   "server.upsell.notice.title.remote": ["de", "es", "fr", "it", "ja", "pl", "pt", "ru", "tr"],
   "server.upsell.offline": ["de", "es", "fr", "it", "ja", "pl", "pt", "ru", "tr"],
   "server.upsell.seePlans": ["de", "es", "fr", "it", "ja", "pl", "pt", "ru", "tr"],
+  "sidebar.new.chatMenu": ["ar", "de", "es", "fr", "he", "it", "ja", "ko", "nl", "pt", "ru", "tr", "zh"],
+  "sidebar.new.chatMenuWithChannel": ["ar", "de", "es", "fr", "he", "it", "ja", "ko", "nl", "pt", "ru", "tr", "zh"],
+  "sidebar.workspace.moveToAgents": ["ar", "de", "es", "fr", "he", "it", "ja", "ko", "nl", "pt", "ru", "tr", "zh"],
+  "sidebar.workspace.moveToChats": ["ar", "de", "es", "fr", "he", "it", "ja", "ko", "nl", "pt", "ru", "tr", "zh"],
   "settings.hostedServers.plan.license.starter": ["nl"],
   "settings.hostedServers.plan.license.team": ["nl"],
   "settings.tab.referral.description": [

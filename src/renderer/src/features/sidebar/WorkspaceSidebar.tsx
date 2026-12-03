@@ -145,7 +145,12 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
     unpinSidebarItem,
     reorderPinnedSidebarItems,
     reorderSidebarPeople,
+    workspaceOf,
+    setAgentWorkspace,
   } = useSidebar();
+  const workspace = windowPage.sidebarWorkspace;
+  const chatsShown = () => workspace() === "chat";
+  const workspaceAgents = createMemo(() => agentList().filter((agent) => workspaceOf(agent) === workspace()));
   const [mobileAppDismissed, setMobileAppDismissed] = createSignal(
     window.localStorage.getItem(MOBILE_APP_DISMISSED_STORAGE_KEY) === "true",
   );
@@ -243,16 +248,16 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
   return (
     <>
       <Sidebar
-        channels={visibleChannels()}
-        deletedChannels={sidebarChannels().filter((channel) => channel.archived)}
+        channels={chatsShown() ? visibleChannels() : []}
+        deletedChannels={chatsShown() ? sidebarChannels().filter((channel) => channel.archived) : []}
         activeChannelId={channels.state.selectedId}
         onSelectChannel={(id) => void channels.open(id)}
         onEditChannel={(id) => void channels.editChannel(id)}
         onDeleteChannel={channels.deletionSupported() ? channels.remove : undefined}
         onRestoreChannel={channels.deletionSupported() ? channels.restore : undefined}
-        showingArchivedChannels={channelsListed() && channels.state.archived}
-        onToggleArchivedChannels={channelsListed() ? channels.toggleArchived : undefined}
-        onCreateChannel={channelsListed() ? channels.create : undefined}
+        showingArchivedChannels={chatsShown() && channelsListed() && channels.state.archived}
+        onToggleArchivedChannels={chatsShown() && channelsListed() ? channels.toggleArchived : undefined}
+        onCreateChannel={chatsShown() && channelsListed() ? channels.create : undefined}
         onMarkAllRead={() => {
           void markAllAgentMessagesRead();
           void channels.markAllRead();
@@ -297,9 +302,9 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
               }
             : undefined
         }
-        agents={agentList()}
+        agents={workspaceAgents()}
         activeAgentId={activeAgentId()}
-        showPeople={props.peopleEnabled}
+        showPeople={chatsShown() && props.peopleEnabled}
         people={directPeople()}
         directThreads={directThreads()}
         activeDirectMemberId={activeDirectMemberId()}
@@ -335,15 +340,29 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
           channels.close();
           openAgentSetup();
         }}
-        onCreateChat={() => {
-          channels.close();
-          openAgentSetup("chat");
+        workspace={workspace()}
+        onMoveToOtherWorkspace={(agentId) => {
+          const next = chatsShown() ? "agent" : "chat";
+          setAgentWorkspace(agentId, next);
+          if (agentId === activeAgentId()) windowPage.setSidebarWorkspace(next);
         }}
-        onCreateChatInFolder={() => {
-          channels.close();
-          void startChatInFolder();
-        }}
-        onImportSessions={() => setSessionImportOpen(true)}
+        onCreateChat={
+          chatsShown()
+            ? () => {
+                channels.close();
+                openAgentSetup("chat");
+              }
+            : undefined
+        }
+        onCreateChatInFolder={
+          chatsShown()
+            ? () => {
+                channels.close();
+                void startChatInFolder();
+              }
+            : undefined
+        }
+        onImportSessions={chatsShown() ? () => setSessionImportOpen(true) : undefined}
         onOpenSharedMemory={() => setSharedMemoryOpen(true)}
         onEditAgent={editAgent}
         duplicateSupported={activeServerSupportsCapability("agent-duplication")}
@@ -407,15 +426,15 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
         onOpenMarketplace={() => setSkillsMarketplaceOpen(true)}
         agentsConnecting={agentListConnecting()}
         emptyAction={
-          agentList().length === 0 && agentListSettled()
+          workspaceAgents().length === 0 && agentListSettled()
             ? {
-                label: t("sidebar.empty.firstAgent"),
+                label: t(chatsShown() ? "sidebar.new.chat" : "sidebar.empty.firstAgent"),
                 avatarSeed: agentSetupDraft().avatarSeed,
                 avatarHue: agentSetupDraft().avatarHue,
                 avatarColor: agentSetupDraft().avatarColor ?? null,
                 onSelect: () => {
                   channels.close();
-                  openAgentSetup();
+                  openAgentSetup(workspace());
                 },
               }
             : undefined

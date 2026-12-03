@@ -28,6 +28,8 @@ import type { AgentSettingsRequest } from "../conversation/conversation-types";
 import { useDirectMessages } from "../conversation/direct-messages-context";
 import { remoteAdminServer } from "../servers/server-capabilities";
 import { useServers } from "../servers/servers-context";
+import { readSidebarPins } from "../sidebar/sidebar-pins-storage";
+import { defaultSidebarWorkspace, isTemporaryAgent, readSidebarWorkspaces } from "../sidebar/sidebar-workspace";
 import { useWindowPage } from "../window/window-page-context";
 import { AGENT_SELECTION_STORAGE_KEY, readAgentSelection, writeAgentSelection } from "./agent-selection";
 import { agentsPort } from "./agents-port";
@@ -130,9 +132,24 @@ const Agents = createSimpleContext({
       let archiveTimer: ReturnType<typeof setInterval> | null = null;
       const archiveInactive = () => {
         if (!scopeIsCurrent() || activeServer()?.kind !== "local") return;
+        const serverId = activeServerId();
         const active = activeAgentId();
+        const cachedPins = new Set(
+          (readSidebarPins()[serverId] ?? []).flatMap((pin) => (pin.kind === "agent" ? [pin.id] : [])),
+        );
+        const profiles = agentList();
+        const exceptAgentIds = profiles
+          .filter((agent) => agent.id === active || cachedPins.has(agent.id))
+          .map((agent) => agent.id);
+        const categories = readSidebarWorkspaces()[serverId];
+        const persistentAgentIds = profiles
+          .filter(
+            (agent) =>
+              (categories?.[agent.id] ?? defaultSidebarWorkspace(agent)) === "agent" && !isTemporaryAgent(agent),
+          )
+          .map((agent) => agent.id);
         void agentsPort()
-          .agent.archiveInactiveAgents({ exceptAgentIds: active ? [active] : [] }, activeServerId())
+          .agent.archiveInactiveAgents({ exceptAgentIds, persistentAgentIds }, serverId)
           .then((snapshot) => {
             if (scopeIsCurrent()) applyUserHiddenAgents(snapshot.agents);
           })
@@ -229,7 +246,7 @@ const Agents = createSimpleContext({
       if (profiles.length === 0 && !agentSetupOpen()) {
         resetAgentSetupDraft();
         setAgentSetupError(null);
-        setAgentSetupKind("agent");
+        setAgentSetupKind(windowPage.sidebarWorkspace());
         setAgentSetupOpen(true);
       }
       hostAccounts.schedule();
@@ -279,6 +296,8 @@ const Agents = createSimpleContext({
       // must not take the report away from a user who asked for it.
       windowPage.showAgents();
       if (agentSetupOpen() && agentSetupKind() === kind) return;
+      if (creatingAgent()) return;
+      windowPage.setSidebarWorkspace(kind);
       setAgentSetupKind(kind);
       setDirectTyping(false);
       resetAgentSetupDraft();
@@ -288,7 +307,7 @@ const Agents = createSimpleContext({
     }
 
     function cancelAgentSetup(): void {
-      if (creatingAgent() || (agentList().length === 0 && agentSetupKind() !== "chat")) return;
+      if (creatingAgent()) return;
       setAgentSetupOpen(false);
       setAgentSetupKind("agent");
       setAgentSetupError(null);

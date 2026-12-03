@@ -17,6 +17,7 @@ import {
   GalleryVerticalEnd,
   Gauge,
   ListChecks,
+  MessageSquare,
   MotionTooltip,
   Pin,
   PinOff,
@@ -507,6 +508,7 @@ function MediaCreditsButton(props: { row: MediaCreditsRailRow; onOpen: (button: 
 
 export type PageRailPage =
   | "agents"
+  | "chats"
   | "workflows"
   | "tasks"
   | "schedule"
@@ -545,6 +547,7 @@ export interface PageRailProps {
   mediaCredits?: readonly MediaCreditsRailRow[] | undefined;
   onMediaCredits?: ((provider: MediaCreditsRailRow["provider"]) => void) | undefined;
   onAgents: () => void;
+  onChats?: (() => void) | undefined;
   onWorkflows?: (() => void) | undefined;
   onPreloadWorkflows?: (() => void) | undefined;
   onTasks?: ((button: HTMLElement) => void) | undefined;
@@ -854,6 +857,13 @@ export function PageRail(props: PageRailProps) {
           <RailButton label={t("app.rail.agents")} current={props.current === "agents"} onClick={props.onAgents}>
             <Bot aria-hidden="true" />
           </RailButton>
+          <Show when={props.onChats}>
+            {(open) => (
+              <RailButton label={t("agent.chat.section")} current={props.current === "chats"} onClick={open()}>
+                <MessageSquare aria-hidden="true" />
+              </RailButton>
+            )}
+          </Show>
           <For each={pages().filter((page) => props.pinned.includes(page.id))} keyed={(page) => page.id}>
             {(page) => (
               <RailButton

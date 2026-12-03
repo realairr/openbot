@@ -655,7 +655,7 @@ try {
     assert.ok(before?.threadId && before.updatedAt);
 
     setSystemTime(new Date("2031-05-09T12:30:00.000Z"));
-    const archived = await runCauseEffect(agents.archiveInactiveAgents({ exceptAgentIds: [] }));
+    const archived = await runCauseEffect(agents.archiveInactiveAgents({ exceptAgentIds: [] }, new Set()));
     assert.deepEqual(snapshotIds(archived), [agent.id]);
 
     // Earlier builds kept the chat hidden even if a message updated its activity time.
@@ -756,6 +756,79 @@ try {
     assert.ok(turn.text.includes(kept), turn.text);
     assert.ok(!turn.text.includes(removed), turn.text);
     return { threadId };
+  });
+
+  await step("inactivity keeps pins visible and Hidden follows user messages", async () => {
+    const { agents, database, mailbox } = current();
+    let token = ownerToken;
+    const create = (name: string) =>
+      runCauseEffect(
+        agents.createAgentProfile({
+          name,
+          description: "",
+          avatarSeed: name.toLowerCase().replaceAll(" ", "-"),
+          avatarHue: null,
+        }),
+      );
+    async function send(agentId: string): Promise<void> {
+      const sent = await call("POST", TEAM_API_ROUTES.agent.messages(agentId), {
+        token,
+        body: { text: "A user message" },
+      });
+      assert.equal(sent.status, 202);
+      const deliveries = record(sent.body, "receipt").deliveries;
+      assert.ok(Array.isArray(deliveries));
+      const deliveryId = text(record(deliveries[0], "delivery").id, "delivery ID");
+      await waitFor(() => mailbox.getDelivery(deliveryId)?.delivery.status === "completed");
+    }
+
+    const pinned = await create("Pinned chat");
+    const recovered = await create("Recover pinned chat");
+    const persistent = await create("Persistent agent");
+    const older = await create("Older hidden chat");
+    const newer = await create("Newer hidden chat");
+    const neverUsed = await create("Empty hidden chat");
+    setSystemTime(new Date("2031-06-01T10:00:00.000Z"));
+    await send(pinned.id);
+    await send(recovered.id);
+    await send(persistent.id);
+    await send(older.id);
+    setSystemTime(new Date("2031-06-01T12:00:00.000Z"));
+    await send(newer.id);
+
+    await runCauseEffect(agents.setAgentHidden({ agentId: recovered.id, hidden: true }, "inactivity"));
+    await runCauseEffect(agents.setAgentHidden({ agentId: persistent.id, hidden: true }, "inactivity"));
+    for (const agent of [newer, older, neverUsed]) {
+      await runCauseEffect(agents.setAgentHidden({ agentId: agent.id, hidden: true }));
+    }
+
+    const threadId = database.listAgents().find(({ id }) => id === recovered.id)?.threadId;
+    assert.ok(threadId);
+    const history = database.readConversation(recovered.id, threadId).messages;
+    assert.ok(history.length > 0);
+    setSystemTime(new Date("2031-06-05T12:00:00.000Z"));
+    token = await login(OWNER);
+    const archived = await runCauseEffect(
+      agents.archiveInactiveAgents(
+        { exceptAgentIds: [], persistentAgentIds: [persistent.id, older.id] },
+        new Set([pinned.id, recovered.id]),
+      ),
+    );
+    assert.ok(!snapshotIds(archived).includes(pinned.id));
+    assert.ok(!snapshotIds(archived).includes(recovered.id));
+    assert.ok(!snapshotIds(archived).includes(persistent.id));
+    assert.equal(database.listAgents().find(({ id }) => id === recovered.id)?.threadId, threadId);
+    assert.deepEqual(database.readConversation(recovered.id, threadId).messages, history);
+
+    const examples = new Set([older.id, newer.id, neverUsed.id]);
+    const readOrder = async () => {
+      const read = await hidden(AGENT_HIDDEN_ROUTES.read, token, {});
+      assert.equal(read.status, 200);
+      return hiddenIds(read.body).filter((id) => examples.has(id));
+    };
+    assert.deepEqual(await readOrder(), [newer.id, older.id, neverUsed.id]);
+    await send(older.id);
+    assert.deepEqual(await readOrder(), [older.id, newer.id, neverUsed.id]);
   });
 
   report.passed = true;

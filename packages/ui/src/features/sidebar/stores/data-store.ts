@@ -202,10 +202,10 @@ export function createSidebarDataStore(deps: {
   const userHiddenAgentList = createMemo(() =>
     listFiltered()
       ? []
-      : sortByLayoutOrder(
-          props.agents.filter((agent) => agentIsUserHidden(agent.id) && !hiddenAgentWaits(agent.id)),
-          props.layout.agentOrder,
-        ),
+      : (props.userHiddenAgents ?? []).flatMap(({ agentId }) => {
+          const agent = agentById().get(agentId);
+          return agent && !hiddenAgentWaits(agentId) ? [agent] : [];
+        }),
   );
   const listedChannels = createMemo(() =>
     channels().filter((channel) => !pinnedKeys().has(sidebarPinnedItemKey({ kind: "channel", id: channel.id }))),

@@ -16,11 +16,13 @@ import {
   TEAM_CAPABILITIES_HEADER,
   TEAM_PROTOCOL_V1,
   TEAM_PROTOCOL_V1_CAPABILITIES,
+  TEAM_PROTOCOL_V1_WEBSOCKET,
   TEAM_PROTOCOL_VERSION_HEADER,
   teamProtocolV2AuthenticationTranscript,
 } from "@openbot/contracts/team-protocol";
 import {
   expandTeamCapabilitiesV10,
+  LARGE_AGENT_ROSTER_CAPABILITY,
   TEAM_PROTOCOL_V10_BASELINE_CAPABILITIES,
   TEAM_WEB_CLIENT_PROTOCOL,
   teamCapabilitiesForProtocol,
@@ -32,6 +34,8 @@ import {
   TEAM_REASONING_EFFORTS,
   TEAM_REASONING_EFFORTS_CAPABILITY,
 } from "@openbot/contracts/team-protocol/reasoning-efforts-v1";
+import { TEAM_OPEN_PROVIDERS_CAPABILITY } from "@openbot/contracts/team-protocol/v8";
+import { decodeTeamProtocolV8BaseCurrentEvent } from "@openbot/contracts/team-protocol/v8-base-adapter";
 import { TEAM_LONG_CAPABILITY_LISTS_CAPABILITY, TEAM_PROTOCOL_V9 } from "@openbot/contracts/team-protocol/v9";
 import {
   decodeTeamProtocolSupportV10,
@@ -729,6 +733,66 @@ try {
     assert.ok("error" in frame, `A malformed list got a result: ${JSON.stringify(frame)}.`);
     assert.equal(frame.error.code, "protocol_error");
     return { status: frame.error.status, code: frame.error.code };
+  });
+
+  await step("A current peer receives the full list and runtime state above 100 entries", async () => {
+    assert.ok(protocol10Set.expanded.includes(LARGE_AGENT_ROSTER_CAPABILITY));
+    assert.ok(!protocol9List.includes(LARGE_AGENT_ROSTER_CAPABILITY));
+    const roster = Array.from({ length: 101 }, (_, index) => ({
+      ...source,
+      id: `agent-roster-${index}`,
+      avatarSeed: `roster-${index}`,
+    }));
+    const originalList = hostAgents.listAgents;
+    hostAgents.listAgents = () => roster;
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/v1/events`, [
+      TEAM_PROTOCOL_V1_WEBSOCKET,
+      `openbot-token.${token}`,
+    ]);
+    try {
+      await new Promise<void>((ready, reject) => {
+        socket.addEventListener("open", () => ready(), { once: true });
+        socket.addEventListener("error", () => reject(new Error("Could not open the event socket.")), { once: true });
+      });
+      function nextEvent(type: string): Promise<JsonObject> {
+        return new Promise((resolve) => {
+          const receive = (message: MessageEvent) => {
+            const value = JSON.parse(String(message.data));
+            if (!isRecord(value) || value.type !== type) return;
+            socket.removeEventListener("message", receive);
+            resolve(value);
+          };
+          socket.addEventListener("message", receive);
+        });
+      }
+      const snapshot = nextEvent("runtime-snapshot");
+      socket.send(
+        JSON.stringify({
+          type: "agent-event-scope",
+          includeConversations: false,
+          capabilities: ["agent-runtime-snapshots", TEAM_OPEN_PROVIDERS_CAPABILITY, LARGE_AGENT_ROSTER_CAPABILITY],
+        }),
+      );
+      const status = decodeTeamProtocolV8BaseCurrentEvent(await snapshot, true);
+      assert.equal(status.kind, "known");
+      assert.ok(status.kind === "known" && status.event.type === "runtime-snapshot");
+      assert.equal(status.event.snapshot.agents.length, roster.length);
+
+      const changed = nextEvent("bots-changed");
+      hostAgents.emit("event", { type: "agents-changed", agents: roster });
+      const wire = await changed;
+      assert.equal(decodeTeamProtocolV8BaseCurrentEvent(wire).kind, "invalid");
+      const decoded = decodeTeamProtocolV8BaseCurrentEvent(wire, true);
+      assert.ok(decoded.kind === "known" && decoded.event.type === "agents-changed");
+      assert.deepEqual(
+        decoded.event.agents.map((entry) => entry.id),
+        roster.map((entry) => entry.id),
+      );
+      return { entries: roster.length };
+    } finally {
+      socket.close();
+      hostAgents.listAgents = originalList;
+    }
   });
 
   report.passed = report.steps.every((entry) => entry.passed);

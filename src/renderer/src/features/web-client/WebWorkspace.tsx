@@ -158,7 +158,7 @@ import {
 } from "@openbot/team-client/team-admin-requests";
 import { clearAgentContext, type TeamApiRequest } from "@openbot/team-client/team-api-requests";
 import { classifyFailure } from "@openbot/telemetry";
-import { toast } from "@openbot/ui";
+import { Button, toast } from "@openbot/ui";
 import type { GlobalSearchRoutine } from "@openbot/ui/components/GlobalSearch";
 import type { AgentMessage, ComposerThreadMessageMatch } from "@openbot/ui/data";
 import { accountUsageProviderRows } from "@openbot/ui/features/account/account-usage-view";
@@ -353,6 +353,7 @@ import type { HostPromptCacheTtlCalls } from "../settings/provider-prompt-cache"
 import { createCommunityCardVisibility } from "../sidebar/community-card";
 import { createSidebarAlertCards, SidebarAlertCards } from "../sidebar/SidebarAlertCards";
 import { ServerUpgradeOffer } from "../sidebar/server-upgrade-offer";
+import type { SidebarWorkspace } from "../sidebar/sidebar-workspace";
 import { isReaderAuthor } from "../team/reader-identity";
 import type { ServerVaultOptions } from "../vault/ServerVaultPanel";
 import { createVaultStore } from "../vault/stores/vault-store";
@@ -615,6 +616,25 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
     onJoin: () => setJoinOpen(true),
   });
   const [creating, setCreating] = createSignal(false);
+  const [sidebarWorkspace, setSidebarWorkspace] = createSignal<SidebarWorkspace>("chat");
+  const chatsShown = () => sidebarWorkspace() === "chat";
+  const workspaceAgents = createMemo(() =>
+    workspace.profiles().filter((profile) => workspace.preferences.workspaceOf(profile) === sidebarWorkspace()),
+  );
+  let lastWorkspaceHost: string | undefined;
+  createEffect(
+    () => {
+      const hostId = workspace.state.host?.hostId;
+      if (!workspace.state.agentsLoaded || hostId === lastWorkspaceHost) return null;
+      const selected = workspace.profiles().find((profile) => profile.id === workspace.state.selectedId);
+      return hostId && selected ? { hostId, workspace: workspace.preferences.workspaceOf(selected) } : null;
+    },
+    (selection) => {
+      if (!selection) return;
+      lastWorkspaceHost = selection.hostId;
+      setSidebarWorkspace(selection.workspace);
+    },
+  );
   const [agentAvatar, setAgentAvatar] = createSignal(newAgentAvatar());
   const [mobilePane, setMobilePane] = createSignal<WebMobilePane>("conversation");
   const [settingsRequest, setSettingsRequest] = createSignal<AgentSettingsRequest | null>(null);
@@ -2231,7 +2251,13 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
   const createSupported = () => workspace.state.status === "online" && workspace.state.host !== null;
   const firstAgent = () => workspace.state.agentsLoaded && workspace.profiles().length === 0 && createSupported();
   const agentFormOpen = () => creating() || (firstAgent() && !channelOpen());
-  const agentChatOpen = () => !tasksOpen() && !agentFormOpen() && !channelOpen() && !noHost() && !hostOffline();
+  const agentChatOpen = () =>
+    !tasksOpen() &&
+    !agentFormOpen() &&
+    !channelOpen() &&
+    !noHost() &&
+    !hostOffline() &&
+    workspaceAgents().some((agent) => agent.id === workspace.state.selectedId);
   const [serverSetupChoices, setServerSetupChoices] = createSignal<Record<string, CreationPreference>>({});
   const serverSetupChoice = () => {
     const id = server()?.id;
@@ -2806,6 +2832,8 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
     return openAgentChat(id);
   }
   async function openAgentChat(id: string) {
+    const profile = workspace.profiles().find((agent) => agent.id === id);
+    if (profile) setSidebarWorkspace(workspace.preferences.workspaceOf(profile));
     setCreating(false);
     setHeldUnreadAgentId(null);
     showAgents();
@@ -2814,6 +2842,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
     await workspace.select(id);
   }
   function openChannel(id: string, edit = false) {
+    setSidebarWorkspace("chat");
     userOpensChat("channel", id);
     setMobilePane("conversation");
     showAgents();
@@ -2867,9 +2896,16 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
     const others = workspace.state.hosts.filter((item) => item.hostId !== current);
     return others.find((item) => item.hostId === previousHostId())?.hostId ?? others[0]?.hostId;
   };
-  function showAgentsPage() {
+  function showWorkspacePage(view: SidebarWorkspace) {
     showAgents();
     setMobilePane("workspace");
+    if (sidebarWorkspace() === view) return;
+    setSidebarWorkspace(view);
+    setCreating(false);
+    channels.close();
+    const hidden = hiddenAgentIds();
+    const selected = workspaceAgents().find((agent) => !hidden.has(agent.id));
+    if (selected && !phone()) void openAgentChat(selected.id);
   }
   function setAgentHidden(agentId: string, hidden: boolean): void {
     const agent = workspace.state.agents.find((candidate) => candidate.id === agentId);
@@ -2918,10 +2954,11 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
     workspace.state.status === "online" &&
     workspace.state.capabilities.includes(AGENT_HIDDEN_CAPABILITY) &&
     canAdministerServer(workspace.state.host?.role);
-  function startCreate() {
+  function startCreate(view: SidebarWorkspace = sidebarWorkspace()) {
     setMobilePane("conversation");
     channels.close();
     showAgents();
+    setSidebarWorkspace(view);
     setCreating(true);
   }
   useWorkspaceShortcuts({
@@ -2944,7 +2981,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
   });
   const railPage = (): PageRailPage | null => {
     const current = page();
-    if (current === "agents") return "agents";
+    if (current === "agents") return chatsShown() ? "chats" : "agents";
     if (current === "server-settings") return serverSettingsShownSection() === "providers" ? "providers" : null;
     return current === "pricing" ? null : current;
   };
@@ -3056,7 +3093,8 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
               onPinChange={layout.setRailPinned}
               creditModels={creditModels()}
               usageRows={usageRows()}
-              onAgents={showAgentsPage}
+              onAgents={() => showWorkspacePage("agent")}
+              onChats={() => showWorkspacePage("chat")}
               onTasks={
                 tasksSupported()
                   ? (button) => {
@@ -3415,16 +3453,16 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                   <Show when={!planScreenShown() && !paywall.server()}>
                     <Sidebar
                       agentsConnecting={!noHost() && !workspace.state.agentsLoaded}
-                      channels={sidebarChannels().filter((channel) => !channel.archived)}
-                      deletedChannels={sidebarChannels().filter((channel) => channel.archived)}
+                      channels={chatsShown() ? sidebarChannels().filter((channel) => !channel.archived) : []}
+                      deletedChannels={chatsShown() ? sidebarChannels().filter((channel) => channel.archived) : []}
                       activeChannelId={tasksOpen() ? null : channels.state.selectedId}
                       onSelectChannel={openChannel}
                       onEditChannel={(id) => openChannel(id, true)}
                       onDeleteChannel={channels.deletionSupported() ? channels.remove : undefined}
                       onRestoreChannel={channels.deletionSupported() ? channels.restore : undefined}
-                      showingArchivedChannels={channelsListed() && channels.state.archived}
-                      onToggleArchivedChannels={channelsListed() ? channels.toggleArchived : undefined}
-                      onCreateChannel={channelsListed() ? channels.create : undefined}
+                      showingArchivedChannels={chatsShown() && channelsListed() && channels.state.archived}
+                      onToggleArchivedChannels={chatsShown() && channelsListed() ? channels.toggleArchived : undefined}
+                      onCreateChannel={chatsShown() && channelsListed() ? channels.create : undefined}
                       onMarkAllRead={
                         workspace.state.status === "online"
                           ? () => {
@@ -3463,7 +3501,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                         credits: creditsMenu(),
                         ...serverActionCallbacks,
                       }}
-                      agents={workspace.profiles()}
+                      agents={workspaceAgents()}
                       activeAgentId={sidebarActiveAgentId()}
                       agentThreads={sidebarThreads()}
                       people={[]}
@@ -3508,9 +3546,19 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                         void select(id);
                       }}
                       onSelectPerson={() => {}}
-                      onCreateAgent={startCreate}
+                      workspace={sidebarWorkspace()}
+                      onMoveToOtherWorkspace={(id) => {
+                        const next = chatsShown() ? "agent" : "chat";
+                        workspace.preferences.setAgentWorkspace(id, next);
+                        if (id === sidebarActiveAgentId()) setSidebarWorkspace(next);
+                      }}
+                      onCreateAgent={() => startCreate("agent")}
+                      onCreateChat={chatsShown() ? () => startCreate("chat") : undefined}
                       createSupported={createSupported()}
                       onEditAgent={(id) => {
+                        const profile = workspace.profiles().find((agent) => agent.id === id);
+                        if (profile)
+                          workspace.preferences.setAgentWorkspace(id, workspace.preferences.workspaceOf(profile));
                         setMobilePane("conversation");
                         void select(id);
                         setSettingsRequest({ agentId: id, nonce: Date.now() });
@@ -3553,13 +3601,13 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                         </>
                       }
                       emptyAction={
-                        firstAgent()
+                        createSupported() && workspace.state.agentsLoaded && workspaceAgents().length === 0
                           ? {
-                              label: t("sidebar.empty.firstAgent"),
+                              label: t(chatsShown() ? "sidebar.new.chat" : "sidebar.empty.firstAgent"),
                               avatarSeed: agentAvatar().avatarSeed,
                               avatarHue: agentAvatar().avatarHue,
                               avatarColor: agentAvatar().avatarColor ?? null,
-                              onSelect: startCreate,
+                              onSelect: () => startCreate(),
                             }
                           : undefined
                       }
@@ -3943,6 +3991,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
               <Show when={!tasksOpen() && agentFormOpen() && !serverOnboarding()}>
                 <WebAgentSettings
                   runtime={workspace.runtime}
+                  workspace={sidebarWorkspace()}
                   capabilities={workspace.state.capabilities}
                   first={firstAgent()}
                   preference={serverSetupChoice()}
@@ -3958,11 +4007,19 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                   }
                   onClose={() => setCreating(false)}
                   onSaved={async (agentId) => {
+                    workspace.preferences.setAgentWorkspace(agentId, sidebarWorkspace());
                     await workspace.refresh();
                     setAgentAvatar(newAgentAvatar());
                     await select(agentId);
                   }}
                 />
+              </Show>
+              <Show when={!tasksOpen() && !agentFormOpen() && !agentChatOpen() && !channelOpen() && createSupported()}>
+                <div class="direct-conversation-empty">
+                  <Button onClick={() => startCreate()}>
+                    {t(chatsShown() ? "sidebar.new.chat" : "sidebar.new.agent")}
+                  </Button>
+                </div>
               </Show>
               <Show when={!tasksOpen() && !agentFormOpen() && channelOpen()}>
                 <Show when={channels.state.selectedId} keyed>

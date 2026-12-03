@@ -11,6 +11,7 @@ import { createSignal, onCleanup, Show } from "solid-js";
 import { appPort } from "../../app-port";
 import { useLayout } from "../../layout";
 import { WorkflowsPage } from "../../lazy-views";
+import { useNavigation } from "../../navigation";
 import { usePlatform } from "../../platform";
 import { useCreditModels } from "../credits/credits-context";
 import { useCustomAgents } from "../custom-agents/custom-agents-context";
@@ -39,6 +40,7 @@ import { useWindowPage } from "./window-page-context";
 export function WorkspacePageRail(props: { hidden: boolean }) {
   const text = useText();
   const windowPage = useWindowPage();
+  const { openWorkspace } = useNavigation();
   const { openAppSettings, setSkillsMarketplaceOpen, setPendingPluginSlug, setPendingPluginConnect } = useSettings();
   const usage = useUsage();
   const creditModels = useCreditModels();
@@ -115,7 +117,7 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
   }
   const current = (): PageRailPage | null => {
     const page = windowPage.page();
-    if (page === "agents") return "agents";
+    if (page === "agents") return windowPage.sidebarWorkspace() === "chat" ? "chats" : "agents";
     if (page === "server-settings") {
       const providers =
         serverSettingsShownSection() === "providers" && serverSettingsTarget()?.id === activeServer()?.id;
@@ -156,7 +158,8 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
           setPendingPluginSlug(provider);
           setSkillsMarketplaceOpen(true);
         }}
-        onAgents={() => windowPage.showAgents()}
+        onAgents={() => openWorkspace("agent")}
+        onChats={() => openWorkspace("chat")}
         onWorkflows={() => windowPage.openWorkflows(null)}
         onPreloadWorkflows={() => void WorkflowsPage.preload()}
         onSchedule={windowPage.openSchedule}

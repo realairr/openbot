@@ -1,5 +1,10 @@
+import { INPUT_LIMITS } from "../input-limits";
 import { TEAM_PROTOCOL_CAPABILITY_LIMITS } from "./capability-limits";
-import { createProviderAwareCodec, decodeTeamProtocolSupportProviderAware } from "./provider-aware-codec";
+import {
+  createProviderAwareCodec,
+  decodeTeamProtocolSupportProviderAware,
+  type ProviderAwareProfile,
+} from "./provider-aware-codec";
 import { TEAM_REASONING_EFFORTS } from "./reasoning-efforts-v1";
 
 export type {
@@ -31,12 +36,17 @@ export const TEAM_PROTOCOL_V8Base_WEBSOCKET = "openbot-team-v8";
 export const decodeTeamProtocolSupportV8Base = (value: unknown) =>
   decodeTeamProtocolSupportProviderAware(value, TEAM_PROTOCOL_CAPABILITY_LIMITS[8]);
 
-const codec = createProviderAwareCodec({
+const profile: ProviderAwareProfile = {
   maximumCapabilities: TEAM_PROTOCOL_CAPABILITY_LIMITS[8],
   providers: "open",
   authKinds: "open",
   agentModel: /^[A-Za-z0-9][A-Za-z0-9._:/[\],=-]{0,159}$/u,
   reasoningEfforts: TEAM_REASONING_EFFORTS,
+};
+const codec = createProviderAwareCodec(profile);
+export const largeRosterEventCodec = createProviderAwareCodec({
+  ...profile,
+  maximumRosterEntries: INPUT_LIMITS.agents,
 });
 
 export const decodeTeamProtocolV8BaseEvent = codec.decodeEvent;

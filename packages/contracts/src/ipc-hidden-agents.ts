@@ -8,6 +8,7 @@ export interface HiddenAgent {
 }
 
 export interface HiddenAgentsSnapshot {
+  /** Most recent user message first. */
   agents: HiddenAgent[];
 }
 
@@ -56,16 +57,24 @@ export function parseSetAgentHiddenInput(value: unknown): SetAgentHiddenInput {
  */
 export interface ArchiveInactiveAgentsInput {
   exceptAgentIds: string[];
+  persistentAgentIds?: string[];
 }
 
 export function parseArchiveInactiveAgentsInput(value: unknown): ArchiveInactiveAgentsInput {
   if (
     !isDynamicRecord(value) ||
-    Object.keys(value).some((key) => key !== "exceptAgentIds") ||
+    Object.keys(value).some((key) => key !== "exceptAgentIds" && key !== "persistentAgentIds") ||
     !Array.isArray(value.exceptAgentIds) ||
     value.exceptAgentIds.length > INPUT_LIMITS.agents ||
-    !value.exceptAgentIds.every(isIdentifier)
+    !value.exceptAgentIds.every(isIdentifier) ||
+    (value.persistentAgentIds !== undefined &&
+      (!Array.isArray(value.persistentAgentIds) ||
+        value.persistentAgentIds.length > INPUT_LIMITS.agents ||
+        !value.persistentAgentIds.every(isIdentifier)))
   )
     throw new Error("Invalid archive request.");
-  return { exceptAgentIds: value.exceptAgentIds };
+  return {
+    exceptAgentIds: value.exceptAgentIds,
+    ...(value.persistentAgentIds === undefined ? {} : { persistentAgentIds: value.persistentAgentIds }),
+  };
 }

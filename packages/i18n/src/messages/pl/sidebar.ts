@@ -20,6 +20,8 @@ export const messages = {
   "sidebar.new.sharedMemory": "Wspólna pamięć…",
   "sidebar.new.menu": "Nowy agent lub folder",
   "sidebar.new.menuWithChannel": "Nowy agent, kanał lub folder",
+  "sidebar.new.chatMenu": "Nowy czat lub folder",
+  "sidebar.new.chatMenuWithChannel": "Nowy czat, kanał lub folder",
   "sidebar.markAllRead": "Oznacz wszystko jako przeczytane",
   "sidebar.filter.button": "Filtruj czaty",
   "sidebar.filter.buttonActive": {
@@ -117,6 +119,8 @@ export const messages = {
   "sidebar.agentMenu.hide": "Ukryj agenta",
   "sidebar.agentMenu.restore": "Przywróć",
   "sidebar.agentMenu.restoreTo": "Przywróć do: {section}",
+  "sidebar.workspace.moveToAgents": "Przenieś do Agentów",
+  "sidebar.workspace.moveToChats": "Przenieś do Czatów",
   "sidebar.agentMenu.openWindow": "Otwórz w nowym oknie",
   "sidebar.agentMenu.newThread": "Nowy wątek",
   "sidebar.agentMenu.inWindow": "Otwarty we własnym oknie",

@@ -1,6 +1,7 @@
 import type { CentralAuthUser } from "@openbot/contracts/ipc";
 import { AGENT_TASKS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-tasks-v1";
 import { CRM_CAPABILITY } from "@openbot/contracts/team-protocol/crm-v1";
+import { Button } from "@openbot/ui";
 import {
   ConversationLoadNotice,
   ServerConnectionNotice,
@@ -40,6 +41,7 @@ import { useServers } from "./features/servers/servers-context";
 import { serversPort } from "./features/servers/servers-port";
 import { WorkspaceServerRail } from "./features/servers/WorkspaceServerRail";
 import { useSettings } from "./features/settings/settings-context";
+import { useSidebar } from "./features/sidebar/sidebar-context";
 import { WorkspaceSidebar } from "./features/sidebar/WorkspaceSidebar";
 import { TasksPanel } from "./features/tasks/TasksPanel";
 import { createHostRestartToasts, type HostRestartView, noteServerAgents } from "./features/updates/host-restart-toast";
@@ -89,6 +91,7 @@ export function WorkspaceShell(props: {
   const windowAgentDock = () => agentDockPlacement() === "window" && activeServer() !== undefined;
   const { agentSetupOpen, serverOnboardingOpen, activeAgent, agentList, agentListSettled, openAgentSetup } =
     useAgents();
+  const { workspaceOf } = useSidebar();
   const { conversations, retryConversation } = useConversation();
   const activeConversation = () => conversations[activeAgent()?.id ?? ""];
   const { activeDirectMember } = useDirectMessages();
@@ -98,7 +101,8 @@ export function WorkspaceShell(props: {
     if (agentSetupOpen()) return "agent-setup";
     if (channelOpen()) return "channel";
     if (activeDirectMember()) return "direct";
-    return "agent";
+    const selected = activeAgent();
+    return selected && workspaceOf(selected) === windowPage.sidebarWorkspace() ? "agent" : "empty";
   });
   const agentChatOpen = () => middlePane() === "agent";
   if (chatWindow) {
@@ -334,7 +338,7 @@ export function WorkspaceShell(props: {
       newAgent: () => {
         if (!activeServer() || platform.landingPreview) return false;
         channels.close();
-        openAgentSetup();
+        openAgentSetup(windowPage.sidebarWorkspace());
         return true;
       },
       toggleSidebar: () => {
@@ -429,6 +433,13 @@ export function WorkspaceShell(props: {
           </Show>
           <Show when={agentChatOpen() && !chatHeld()}>
             <WorkspaceConversation account={props.account} />
+          </Show>
+          <Show when={middlePane() === "empty" && scope.loaded() && !platform.landingPreview}>
+            <div class="direct-conversation-empty">
+              <Button onClick={() => openAgentSetup(windowPage.sidebarWorkspace())}>
+                {t(windowPage.sidebarWorkspace() === "chat" ? "sidebar.new.chat" : "sidebar.new.agent")}
+              </Button>
+            </div>
           </Show>
           <Show when={middlePane() === "channel"}>
             <WorkspaceChannelConversation account={props.account} />

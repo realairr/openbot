@@ -14,6 +14,8 @@ import { useChannels } from "./features/channels/channels-context";
 import { useConversation } from "./features/conversation/conversation-context";
 import { useDirectMessages } from "./features/conversation/direct-messages-context";
 import { useServers } from "./features/servers/servers-context";
+import { useSidebar } from "./features/sidebar/sidebar-context";
+import type { SidebarWorkspace } from "./features/sidebar/sidebar-workspace";
 import { usePresence } from "./features/team/team-context";
 import { useWindowPage } from "./features/window/window-page-context";
 import { usePlatform } from "./platform";
@@ -35,16 +37,21 @@ const Navigation = createSimpleContext({
       agentSetupOpen,
       setAgentSetupOpen,
       setAgentSetupError,
+      cancelAgentSetup,
       creatingAgent,
       setSettingsRequest,
       setExplicitlyOpenedAgentChatId,
       appendUiError,
+      userHiddenAgentIds,
     } = useAgents();
     const { activeDirectMember, setDirectTyping, clearDirectSelection, openDirectConversation } = useDirectMessages();
     const channels = useChannels();
     const agentTasks = useAgentTasks();
     const agentThreads = useAgentThreads();
     const windowPage = useWindowPage();
+    const { workspaceOf } = useSidebar();
+    const recentWorkspaceSelection = new Map<SidebarWorkspace, string>();
+    let workspaceChosen = false;
     const scopeIsCurrent = createScopeGuard();
     const {
       pruneInactiveAgentHistory,
@@ -77,6 +84,13 @@ const Navigation = createSimpleContext({
         void appPort().openChatWindow({ serverId: chatWindow.serverId, agentId });
         return false;
       }
+      const profile = agentList().find((agent) => agent.id === agentId);
+      if (profile) {
+        const workspace = workspaceOf(profile);
+        workspaceChosen = true;
+        windowPage.setSidebarWorkspace(workspace);
+        recentWorkspaceSelection.set(workspace, agentId);
+      }
       windowPage.showAgents();
       channels.close();
       const previousAgentId = activeAgentId();
@@ -92,9 +106,35 @@ const Navigation = createSimpleContext({
       return true;
     }
 
+    createEffect(activeAgent, (agent) => {
+      if (!agent || workspaceChosen || platform.chatWindow) return;
+      workspaceChosen = true;
+      const workspace = workspaceOf(agent);
+      windowPage.setSidebarWorkspace(workspace);
+      recentWorkspaceSelection.set(workspace, agent.id);
+    });
+
+    function openWorkspace(workspace: SidebarWorkspace): void {
+      if (creatingAgent()) return;
+      workspaceChosen = true;
+      windowPage.showAgents();
+      if (windowPage.sidebarWorkspace() === workspace) return;
+      windowPage.setSidebarWorkspace(workspace);
+      cancelAgentSetup();
+      channels.close();
+      clearDirectSelection();
+      const available = agentList().filter(
+        (agent) => workspaceOf(agent) === workspace && !userHiddenAgentIds().has(agent.id),
+      );
+      const last = recentWorkspaceSelection.get(workspace);
+      const selected = available.find((agent) => agent.id === last) ?? available[0];
+      if (selected) openAgent(selected.id);
+    }
+
     async function selectDirectMember(memberId: string): Promise<void> {
       if (agentSetupOpen() && creatingAgent()) return;
       if (!peopleEnabled || !currentTeamMember() || !directPeople().some((member) => member.id === memberId)) return;
+      windowPage.setSidebarWorkspace("chat");
       windowPage.showAgents();
       channels.close();
       const previousAgentId = activeAgentId();
@@ -286,6 +326,7 @@ const Navigation = createSimpleContext({
     });
 
     return {
+      openWorkspace,
       selectAgent,
       openCreatedAgent,
       selectDirectMember,

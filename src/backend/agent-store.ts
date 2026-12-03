@@ -990,6 +990,34 @@ export class AgentStore {
     return true;
   }
 
+  updateInactivityArchive(
+    inactive: ReadonlySet<string>,
+    protectedAgents: ReadonlySet<string>,
+    hiddenAt: string,
+  ): boolean {
+    const previous = this.#state.agents;
+    let changed = false;
+    const next = previous.map<StoredAgent>((agent) => {
+      if (protectedAgents.has(agent.id) && agent.hiddenReason === "inactivity") {
+        const { hiddenAt: _hiddenAt, hiddenReason: _hiddenReason, ...visible } = agent;
+        changed = true;
+        return visible;
+      }
+      if (agent.hiddenAt !== undefined || !inactive.has(agent.id) || protectedAgents.has(agent.id)) return agent;
+      changed = true;
+      return { ...agent, hiddenAt, hiddenReason: "inactivity" };
+    });
+    if (!changed) return false;
+    this.#state.agents = next;
+    try {
+      this.#persist("agents.inactivity-archive-updated");
+    } catch (error) {
+      this.#state.agents = previous;
+      throw error;
+    }
+    return true;
+  }
+
   /** Whether the agent is hidden. An unknown agent is not hidden. */
   isHidden(agentId: string): boolean {
     return this.#state.agents.some((agent) => agent.id === agentId && agent.hiddenAt !== undefined);

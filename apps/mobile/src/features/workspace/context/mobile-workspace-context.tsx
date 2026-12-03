@@ -2642,10 +2642,16 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
         : NO_AGENTS,
     [activeServerHasPreferences, agents, activeServer.id, hiddenAgentIds],
   );
-  const hiddenAgents = useMemo(
-    () => agents.filter((agent) => agent.serverId === activeServer.id && hiddenAgentIds.includes(agent.id)),
-    [agents, activeServer.id, hiddenAgentIds],
-  );
+  const hiddenAgents = useMemo(() => {
+    const hostOrder = new Map(hostHiddenIds.map((id, index) => [id, index]));
+    return agents
+      .filter((agent) => agent.serverId === activeServer.id && hiddenAgentIds.includes(agent.id))
+      .sort(
+        (left, right) =>
+          (hostOrder.get(left.id) ?? hostOrder.size) - (hostOrder.get(right.id) ?? hostOrder.size) ||
+          (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""),
+      );
+  }, [agents, activeServer.id, hiddenAgentIds, hostHiddenIds]);
   const state = useMemo<MobileWorkspaceState>(() => {
     const serverChecks = (
       capabilities: ServerCapabilities,

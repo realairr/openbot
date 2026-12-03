@@ -1028,13 +1028,21 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
   }
 
   function hiddenAgents(): HiddenAgentsSnapshot {
-    return {
-      agents: agents
-        .flatMap((agent) => (agent.hiddenAt === undefined ? [] : [{ agentId: agent.id, hiddenAt: agent.hiddenAt }]))
-        .sort(
-          (left, right) => left.hiddenAt.localeCompare(right.hiddenAt) || left.agentId.localeCompare(right.agentId),
-        ),
-    };
+    const hidden = agents.flatMap((agent) => {
+      if (agent.hiddenAt === undefined) return [];
+      const lastMessageAt =
+        getSnapshot(agent.id)
+          .messages.filter((message) => message.author === "user" && message.itemType !== AGENT_WELCOME_ITEM_TYPE)
+          .map((message) => message.createdAt)
+          .sort()
+          .at(-1) ?? "";
+      return [{ agentId: agent.id, hiddenAt: agent.hiddenAt, lastMessageAt }];
+    });
+    hidden.sort(
+      (left, right) =>
+        right.lastMessageAt.localeCompare(left.lastMessageAt) || left.agentId.localeCompare(right.agentId),
+    );
+    return { agents: hidden.map(({ agentId, hiddenAt }) => ({ agentId, hiddenAt })) };
   }
 
   function emitTasks(agentId: string): void {
@@ -2292,9 +2300,13 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
         return snapshot;
       },
       // Fork: the preview hides what the roster has not touched for three days, except the ids named.
-      archiveInactiveAgents: async ({ exceptAgentIds }) => {
+      archiveInactiveAgents: async ({ exceptAgentIds, persistentAgentIds }) => {
         const cutoff = Date.now() - 3 * 24 * 60 * 60 * 1000;
-        const except = new Set(exceptAgentIds);
+        const except = new Set([
+          ...exceptAgentIds,
+          ...(persistentAgentIds ?? []),
+          ...sidebarPins.items.flatMap((pin) => (pin.kind === "agent" ? [pin.id] : [])),
+        ]);
         for (const agent of agents) {
           if (agent.hiddenAt !== undefined || except.has(agent.id)) continue;
           if (!agent.updatedAt || Number.isNaN(Date.parse(agent.updatedAt))) continue;

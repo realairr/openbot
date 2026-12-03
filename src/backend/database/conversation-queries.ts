@@ -124,6 +124,22 @@ export class ConversationQueries {
     );
   }
 
+  readLatestUserMessageAt(threadId: string): string | null {
+    const row = databaseRow(
+      this.#core
+        .statement(
+          `SELECT created_at FROM projection_thread_messages
+           WHERE thread_id = ? AND author = 'user' AND COALESCE(${VISIBLE_ITEM_TYPE}, '') NOT IN (
+             '${AGENT_WELCOME_ITEM_TYPE}', '${CHANNEL_RESUME_ITEM_TYPE}', 'routine'
+           )
+           AND COALESCE(json_extract(message_json, '$.source'), 'user') = 'user'
+           ORDER BY created_at DESC, ordinal DESC, message_id DESC LIMIT 1`,
+        )
+        .get(threadId),
+    );
+    return row ? requiredStringColumn(row, "created_at") : null;
+  }
+
   readLatestTurnId(turnIds: string[]): string | null {
     if (turnIds.length === 0) return null;
     const row = databaseRow(

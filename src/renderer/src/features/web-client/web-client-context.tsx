@@ -2293,8 +2293,10 @@ export function createWebWorkspace(
     },
     async duplicateAgent(agentId: string): Promise<void> {
       if (state.status !== "online" || !state.capabilities.includes("agent-duplication")) return;
-      if (!state.agents.some((agent) => agent.id === agentId)) return;
+      const source = state.agents.find((agent) => agent.id === agentId);
+      if (!source) return;
       if (state.duplicatingAgentIds.includes(agentId)) return;
+      const category = preferences.workspaceOf(source);
       const current = generation;
       setState((draft) => {
         draft.duplicatingAgentIds = [...draft.duplicatingAgentIds, agentId];
@@ -2303,6 +2305,7 @@ export function createWebWorkspace(
       try {
         const result = await runtime.duplicateAgent(agentId);
         if (disposed || current !== generation) return;
+        preferences.setAgentWorkspace(result.agent.id, category);
         setState((draft) => {
           draft.agents = [result.agent, ...draft.agents.filter((agent) => agent.id !== result.agent.id)];
           if (result.layout.revision >= draft.sidebarLayout.revision) draft.sidebarLayout = result.layout;

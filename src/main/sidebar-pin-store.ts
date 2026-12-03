@@ -52,6 +52,14 @@ export class SidebarPinStore {
     };
   }
 
+  pinnedAgentIds(): Set<string> {
+    return new Set(
+      Object.values(this.#members).flatMap(({ items }) =>
+        items.flatMap((pin) => (pin.kind === "agent" ? [pin.id] : [])),
+      ),
+    );
+  }
+
   readonly set = Effect.fn("SidebarPins.set")(function* (
     this: SidebarPinStore,
     key: string,

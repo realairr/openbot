@@ -30,6 +30,7 @@ import {
   decodeTeamProtocolV8BaseHttpRequest,
   decodeTeamProtocolV8BaseHttpResponse,
   encodeTeamProtocolV8BaseEvent,
+  largeRosterEventCodec,
   type TeamProtocolV8BaseEventDecodeResult,
   type TeamProtocolV8BaseJsonObject,
   type TeamProtocolV8BaseJsonValue,
@@ -40,13 +41,16 @@ export type TeamProtocolV8BaseCurrentEventDecodeResult =
   | { kind: "known"; event: AgentEvent | TeamRealtimeEvent }
   | Exclude<TeamProtocolV8BaseEventDecodeResult, { kind: "known" }>;
 
-export function decodeTeamProtocolV8BaseCurrentEvent(value: unknown): TeamProtocolV8BaseCurrentEventDecodeResult {
+export function decodeTeamProtocolV8BaseCurrentEvent(
+  value: unknown,
+  largeRoster = false,
+): TeamProtocolV8BaseCurrentEventDecodeResult {
   if (isDynamicRecord(value) && value.type === "turn-progress") {
     const wireValue: TeamProtocolV8BaseJsonValue = JSON.parse(JSON.stringify(value));
     const current = toCurrentAgentKeys(wireValue);
     return isAgentEvent(current) ? { kind: "known", event: current } : { kind: "invalid", type: value.type };
   }
-  const decoded = decodeTeamProtocolV8BaseEvent(value);
+  const decoded = largeRoster ? largeRosterEventCodec.decodeEvent(value) : decodeTeamProtocolV8BaseEvent(value);
   if (decoded.kind !== "known") return decoded;
   const decodedValue: TeamProtocolV8BaseJsonValue = JSON.parse(JSON.stringify(decoded.event));
   let current: unknown;
@@ -116,6 +120,7 @@ export function encodeTeamProtocolV8BaseCurrentEvent(
     queueHold?: boolean;
     queueHoldSignIn?: boolean;
     errorLink?: boolean;
+    largeRoster?: boolean;
   } = {},
 ): string | null {
   if (event.type === "turn-progress") return JSON.stringify(toWireAgentKeys(JSON.parse(JSON.stringify(event))));
@@ -126,9 +131,13 @@ export function encodeTeamProtocolV8BaseCurrentEvent(
       : eventValue;
   const wireValue = toWireAgentKeys(currentValue);
   const downconvertedValue = options.preserveSemanticTags ? wireValue : downconvertCurrentTags(wireValue);
-  const decoded = decodeTeamProtocolV8BaseEvent(downconvertedValue);
+  const decoded = options.largeRoster
+    ? largeRosterEventCodec.decodeEvent(downconvertedValue)
+    : decodeTeamProtocolV8BaseEvent(downconvertedValue);
   if (decoded.kind !== "known") return null;
-  const encoded = encodeTeamProtocolV8BaseEvent(decoded.event);
+  const encoded = options.largeRoster
+    ? largeRosterEventCodec.encodeEvent(decoded.event)
+    : encodeTeamProtocolV8BaseEvent(decoded.event);
   const promptMultiSelect = options.promptMultiSelect === true && eventHasPromptQuestions(event.type);
   const contextUsage = options.contextUsage === true && event.type === "runtime-snapshot";
   const backgroundWork = options.backgroundWork === true && event.type === "runtime-snapshot";

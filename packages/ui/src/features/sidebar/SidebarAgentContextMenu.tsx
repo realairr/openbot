@@ -2,11 +2,13 @@ import {
   AppWindow,
   Bell,
   BellOff,
+  Bot,
   CheckCheck,
   CircleDot,
   ContextMenu,
   Copy,
   MessageCirclePlus,
+  MessageSquare,
   Moon,
   Pin,
   PinOff,
@@ -93,6 +95,21 @@ export function SidebarAgentContextMenu(menuProps: { agent: AgentProfile; pinned
           )}
         </Show>
         <SidebarMoveToSubmenu chatId={menuProps.agent.id} />
+        <Show when={props.onMoveToOtherWorkspace}>
+          {(move) => (
+            <ContextMenu.Item onSelectAfterClose={() => move()(menuProps.agent.id)}>
+              <Show
+                when={props.workspace === "chat"}
+                fallback={<MessageSquare class="agent-context-icon size-4" aria-hidden="true" />}
+              >
+                <Bot class="agent-context-icon size-4" aria-hidden="true" />
+              </Show>
+              <span>
+                {t(props.workspace === "chat" ? "sidebar.workspace.moveToAgents" : "sidebar.workspace.moveToChats")}
+              </span>
+            </ContextMenu.Item>
+          )}
+        </Show>
         <ContextMenu.Item onSelect={() => props.onEditAgent(menuProps.agent.id)}>
           <EditIcon />
           <span>{t("sidebar.agentMenu.edit")}</span>

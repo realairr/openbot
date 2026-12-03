@@ -218,6 +218,10 @@ export class OpenBotDatabase {
     return this.#conversations.readTurnConversation(agentId, threadId, turnId);
   }
 
+  readLatestUserMessageAt(threadId: string): string | null {
+    return this.#conversations.readLatestUserMessageAt(threadId);
+  }
+
   readLatestTurnId(turnIds: string[]): string | null {
     return this.#conversations.readLatestTurnId(turnIds);
   }

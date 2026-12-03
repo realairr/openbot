@@ -3920,13 +3920,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   listHiddenAgents(): HiddenAgentsSnapshot {
-    return {
-      agents: this.listAgents()
-        .flatMap((agent) => (agent.hiddenAt === undefined ? [] : [{ agentId: agent.id, hiddenAt: agent.hiddenAt }]))
-        .sort(
-          (left, right) => left.hiddenAt.localeCompare(right.hiddenAt) || left.agentId.localeCompare(right.agentId),
-        ),
-    };
+    const hidden = this.listAgents().flatMap((agent) => {
+      if (agent.hiddenAt === undefined) return [];
+      const lastMessageAt = agent.threadId ? this.#store.database.readLatestUserMessageAt(agent.threadId) : null;
+      return [{ agentId: agent.id, hiddenAt: agent.hiddenAt, lastMessageAt: lastMessageAt ?? "" }];
+    });
+    hidden.sort(
+      (left, right) =>
+        right.lastMessageAt.localeCompare(left.lastMessageAt) || left.agentId.localeCompare(right.agentId),
+    );
+    return { agents: hidden.map(({ agentId, hiddenAt }) => ({ agentId, hiddenAt })) };
   }
 
   readonly setAgentHidden = Effect.fn("AgentService.setAgentHidden")(function* (
@@ -3951,17 +3954,20 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * Fork: hides the chats and subagents untouched for three days, so the sidebar shows only live
    * work and the Subagents section stays in reach. The Hidden group keeps them with thread, files,
    * memories and section, and the context between chats is untouched. Skips routine owners, running
-   * or queued work, waiting agents, and the ids the caller names, such as the open chat.
+   * or queued work, waiting agents, pinned chats, and the ids the caller names, such as the open chat.
    */
   readonly archiveInactiveAgents = Effect.fn("AgentService.archiveInactiveAgents")(function* (
     this: AgentService,
     input: ArchiveInactiveAgentsInput,
+    pinned: ReadonlySet<string>,
   ) {
-    const cutoff = Date.now() - INACTIVE_ARCHIVE_MS;
-    const except = new Set(input.exceptAgentIds);
-    const candidates = yield* lifecycleStep("find inactive agents", () => {
-      const found: string[] = [];
-      for (const candidate of this.#store.list()) {
+    const now = new Date();
+    const cutoff = now.getTime() - INACTIVE_ARCHIVE_MS;
+    const protectedAgents = new Set([...pinned, ...(input.persistentAgentIds ?? [])]);
+    const except = new Set([...input.exceptAgentIds, ...protectedAgents]);
+    const changed = yield* lifecycleStep("archive inactive agents", () => {
+      const inactive = new Set<string>();
+      for (const candidate of this.listAgents()) {
         if (candidate.hiddenAt !== undefined || except.has(candidate.id)) continue;
         if (!candidate.updatedAt || Number.isNaN(Date.parse(candidate.updatedAt))) continue;
         if (Date.parse(candidate.updatedAt) > cutoff) continue;
@@ -3977,13 +3983,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.#threads.mainContextBusy(agent)
         )
           continue;
-        found.push(candidate.id);
+        inactive.add(candidate.id);
       }
-      return found;
+      return this.#store.updateInactivityArchive(inactive, protectedAgents, now.toISOString());
     });
-    let snapshot = this.listHiddenAgents();
-    for (const agentId of candidates) {
-      snapshot = yield* this.setAgentHidden({ agentId, hidden: true }, "inactivity");
+    const snapshot = this.listHiddenAgents();
+    if (changed) {
+      this.#emit({ type: "hidden-agents-changed", agents: snapshot.agents });
+      this.#emit({ type: "agents-changed", agents: this.listAgents() });
     }
     return snapshot;
   }).bind(this);
@@ -7456,7 +7463,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!task) this.#mailboxSync.syncMailboxMessages(snapshot);
     // The setup message is hidden, so the agent's welcome is the first preview.
     if (!task && !welcome) {
-      const restored = yield* this.#store
+      yield* this.#store
         .updatePreview(
           agent.id,
           displayMessageReferences(
@@ -7471,11 +7478,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           Effect.catch((failure) =>
             Effect.sync(() => {
               this.#emitError("message_preview_failed", failure.cause, agent.id);
-              return false;
             }),
           ),
         );
-      if (restored) this.#emit({ type: "hidden-agents-changed", agents: this.listHiddenAgents().agents });
     }
     // Fork: a chat still called "New chat" takes its name from the user's first message, so the list
     // never shows a row of "New chat".
@@ -7505,6 +7510,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!task) {
       this.#emit({ type: "agents-changed", agents: this.listAgents() });
       this.#conversation.emitConversation(snapshot);
+      if (!welcome && (agent.hiddenAt !== undefined || this.#store.isHidden(agent.id)))
+        this.#emit({ type: "hidden-agents-changed", agents: this.listHiddenAgents().agents });
     }
     this.#mailboxSync.emitQueue(agent.id);
     this.#usageLimits.retry(agent.id);

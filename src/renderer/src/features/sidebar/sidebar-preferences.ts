@@ -1,4 +1,5 @@
 import type { SidebarPin, SidebarPinsSnapshot } from "@openbot/contracts/ipc";
+import type { AgentProfile } from "@openbot/ui/data";
 import {
   normalizeSidebarPinnedItems,
   reownSidebarPinnedItems,
@@ -15,6 +16,12 @@ import {
 } from "./sidebar-pins-storage";
 import { readSidebarCollapsed, type SidebarCollapsedByServer, writeSidebarCollapsed } from "./sidebar-sections-storage";
 import { readSidebarTabs, type SidebarTabsByServer, writeSidebarTabs } from "./sidebar-tabs-storage";
+import {
+  defaultSidebarWorkspace,
+  readSidebarWorkspaces,
+  type SidebarWorkspace,
+  writeSidebarWorkspaces,
+} from "./sidebar-workspace";
 
 export function createSidebarPreferences(options: { scope: () => string; sync?: SidebarPinSync }) {
   let pinsByServer = readSidebarPins();
@@ -23,12 +30,26 @@ export function createSidebarPreferences(options: { scope: () => string; sync?: 
     readSidebarCollapsed(),
   );
   const [sidebarTabsByServer, setSidebarTabsByServer] = createSignal<SidebarTabsByServer>(readSidebarTabs());
+  const [sidebarWorkspaces, setSidebarWorkspaces] = createSignal(readSidebarWorkspaces());
   const pendingScopes = readPendingSidebarPinScopes();
   const localChanges = new Map<string, number>();
 
   const pinnedSidebarItems = createMemo(() => sidebarPinsByServer()[options.scope()] ?? []);
   const collapsedSidebarSectionIds = createMemo(() => sidebarCollapsedByServer()[options.scope()] ?? []);
   const sidebarTabIds = createMemo((): readonly string[] | undefined => sidebarTabsByServer()[options.scope()]);
+
+  function workspaceOf(agent: Pick<AgentProfile, "id" | "description" | "title">): SidebarWorkspace {
+    return sidebarWorkspaces()[options.scope()]?.[agent.id] ?? defaultSidebarWorkspace(agent);
+  }
+
+  function setAgentWorkspace(agentId: string, workspace: SidebarWorkspace): void {
+    const serverId = options.scope();
+    const saved = readSidebarWorkspaces();
+    const inScope = { ...sidebarWorkspaces()[serverId], ...saved[serverId], [agentId]: workspace };
+    const next = { ...sidebarWorkspaces(), ...saved, [serverId]: inScope };
+    writeSidebarWorkspaces(next);
+    setSidebarWorkspaces(next);
+  }
 
   function setSidebarTabIds(tabIds: string[]): void {
     const serverId = options.scope();
@@ -165,6 +186,8 @@ export function createSidebarPreferences(options: { scope: () => string; sync?: 
   }
 
   return {
+    workspaceOf,
+    setAgentWorkspace,
     collapsedSidebarSectionIds,
     toggleSidebarSection,
     collapseSidebarSection,

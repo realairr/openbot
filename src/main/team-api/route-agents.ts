@@ -239,11 +239,11 @@ export async function routeAgents(
     requireCompatibleDefault();
     const input = agentCreate(await readJson(request));
     requireVisibleProvider(input);
-    const welcome = capabilities.has(AGENT_WELCOME_CAPABILITY);
+    const welcome = capabilities.has(AGENT_WELCOME_CAPABILITY) && input.description !== "Chat";
     const created = await runCauseEffect(
       agents.createAgent(input, undefined, undefined, memberSender(member), welcome),
     );
-    await assignToChats(sidebarLayout, agents, created.id);
+    if (input.description === "Chat") await assignToChats(sidebarLayout, agents, created.id).catch(() => undefined);
     return json(201, created);
   }
 

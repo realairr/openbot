@@ -6,6 +6,19 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.80.4] - 2026-12-03
+
+### Added
+
+- Open Chats from the speech bubble and Agents from the robot. Move entries between the views from their context menu.
+- Persistent agents stay visible during inactivity cleanup. Agents explicitly marked as hidden by inactivity are restored.
+
+### Fixed
+
+- Pinned chats stay visible during inactivity cleanup. Pinned chats explicitly marked as hidden by inactivity are restored with their history.
+- Hidden chats are ordered by the last user message, newest first.
+- Updated clients receive more than 100 chats and agents from updated servers.
+
 ## [0.80.3] - 2026-11-27
 
 ### Added

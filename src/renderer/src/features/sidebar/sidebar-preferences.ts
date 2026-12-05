@@ -1,4 +1,4 @@
-import type { SidebarPin, SidebarPinsSnapshot } from "@openbot/contracts/ipc";
+import type { SidebarLayoutSnapshot, SidebarPin, SidebarPinsSnapshot } from "@openbot/contracts/ipc";
 import type { AgentProfile } from "@openbot/ui/data";
 import {
   normalizeSidebarPinnedItems,
@@ -17,15 +17,19 @@ import {
 import { readSidebarCollapsed, type SidebarCollapsedByServer, writeSidebarCollapsed } from "./sidebar-sections-storage";
 import { readSidebarTabs, type SidebarTabsByServer, writeSidebarTabs } from "./sidebar-tabs-storage";
 import {
+  classifySidebarView,
   defaultSidebarWorkspace,
-  isTemporaryAgent,
   readSidebarWorkspaces,
   type SidebarView,
   type SidebarWorkspace,
   writeSidebarWorkspaces,
 } from "./sidebar-workspace";
 
-export function createSidebarPreferences(options: { scope: () => string; sync?: SidebarPinSync }) {
+export function createSidebarPreferences(options: {
+  scope: () => string;
+  layout: () => SidebarLayoutSnapshot;
+  sync?: SidebarPinSync;
+}) {
   let pinsByServer = readSidebarPins();
   const [sidebarPinsByServer, setSidebarPinsByServer] = createSignal<SidebarPinsByServer>(pinsByServer);
   const [sidebarCollapsedByServer, setSidebarCollapsedByServer] = createSignal<SidebarCollapsedByServer>(
@@ -41,11 +45,12 @@ export function createSidebarPreferences(options: { scope: () => string; sync?: 
   const sidebarTabIds = createMemo((): readonly string[] | undefined => sidebarTabsByServer()[options.scope()]);
 
   function workspaceOf(agent: Pick<AgentProfile, "id" | "description" | "title">): SidebarWorkspace {
-    return sidebarWorkspaces()[options.scope()]?.[agent.id] ?? defaultSidebarWorkspace(agent);
+    const view = viewOf(agent);
+    return view === "subagent" ? defaultSidebarWorkspace(agent) : view;
   }
 
   function viewOf(agent: Pick<AgentProfile, "id" | "description" | "title">): SidebarView {
-    return isTemporaryAgent(agent) ? "subagent" : workspaceOf(agent);
+    return classifySidebarView(agent, options.layout(), sidebarWorkspaces()[options.scope()]?.[agent.id]);
   }
 
   function setAgentWorkspace(agentId: string, workspace: SidebarWorkspace): void {

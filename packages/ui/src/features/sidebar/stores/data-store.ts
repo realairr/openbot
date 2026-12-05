@@ -52,11 +52,19 @@ export function createSidebarDataStore(deps: {
   const personById = createMemo(() => new Map(props.people.map((member) => [member.id, member])));
   const channels = () => props.channels ?? [];
   const channelById = createMemo(() => new Map(channels().map((channel) => [channel.id, channel])));
+  const customSectionById = createMemo(
+    () =>
+      new Map(
+        props.layout.sections
+          .filter((section) => !props.hiddenSectionIds?.has(section.id))
+          .map((section) => [section.id, section]),
+      ),
+  );
   const [chosenListFilter, setListFilter] = createSignal<SidebarListFilter>(SIDEBAR_NO_LIST_FILTER);
   const listFilter = createMemo((): SidebarListFilter => {
     const filter = chosenListFilter();
     if (filter.folders.length === 0) return filter;
-    const known = new Set(props.layout.sections.map((section) => section.id));
+    const known = customSectionById();
     const folders =
       known.size === 0 ? [] : filter.folders.filter((id) => id === SIDEBAR_UNASSIGNED_SECTION_ID || known.has(id));
     return folders.length === filter.folders.length ? filter : { ...filter, folders };
@@ -337,7 +345,6 @@ export function createSidebarDataStore(deps: {
     heldPeopleIds = new Set(people.map((member) => member.id));
     return people;
   });
-  const customSectionById = createMemo(() => new Map(props.layout.sections.map((section) => [section.id, section])));
   const collapsedSectionIds = createMemo(() => new Set(props.collapsedSectionIds));
   const filteredChatsBySection = createMemo(() => {
     const groups = new Map<string, SidebarChatItem[]>();
@@ -473,7 +480,7 @@ export function createSidebarDataStore(deps: {
 
   const filterFolders = createMemo(
     (): SidebarFolderNode[] => {
-      if (props.layout.sections.length === 0) return [];
+      if (customSectionById().size === 0) return [];
       const parents = folderParents();
       const build = (parentId: string | null): SidebarFolderNode[] =>
         props.layout.order

@@ -224,6 +224,7 @@ import {
 import { matchesShortcut } from "../../keyboard-shortcut-preference";
 import { queuedDeliveriesInOrder } from "../../queue-reconciliation";
 import { backgroundWorkKey } from "../conversation/background-work-key";
+import { hiddenAgentViewSections } from "../sidebar/sidebar-workspace";
 import "katex/contrib/copy-tex";
 import "../../selection-copy";
 import type { CreationPreference } from "@openbot/ui/features/agents/agent-creation-model";
@@ -3514,6 +3515,11 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                       channelPreviewsPending={!channels.state.listed}
                       agentMoods={sidebarAgentMoods()}
                       layout={workspace.state.sidebarLayout}
+                      hiddenSectionIds={
+                        sidebarWorkspace() === "agent"
+                          ? hiddenAgentViewSections(workspace.state.sidebarLayout, workspaceAgents())
+                          : undefined
+                      }
                       layoutMutable={
                         workspace.state.status === "online" && workspace.state.capabilities.includes("sidebar-layout")
                       }

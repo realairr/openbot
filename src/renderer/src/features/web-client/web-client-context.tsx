@@ -781,6 +781,7 @@ export function createWebWorkspace(
   };
   const preferences = createSidebarPreferences({
     scope: pinScope,
+    layout: () => state.sidebarLayout,
     sync: {
       supports: (scope) => pinScopes.has(scope),
       read: async (scope) => openHostPins(scope).read(),

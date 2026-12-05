@@ -1,3 +1,4 @@
+import { type SidebarLayoutSnapshot, sidebarFolderAncestors, sidebarFolderParents } from "@openbot/contracts/ipc";
 import type { AgentProfile } from "@openbot/ui/data";
 import { z } from "zod";
 
@@ -35,4 +36,53 @@ export function defaultSidebarWorkspace(agent: Pick<AgentProfile, "description" 
 
 export function isTemporaryAgent(agent: Pick<AgentProfile, "description">): boolean {
   return /^(?:parent|compact):/iu.test(agent.description.trim());
+}
+
+function legacyFolderView(name: string | undefined): "chat" | "subagent" | undefined {
+  switch (name?.trim().toLowerCase()) {
+    case "chats":
+    case "czaty":
+      return "chat";
+    case "subagents":
+    case "subagenci":
+      return "subagent";
+  }
+}
+
+export function classifySidebarView(
+  agent: Pick<AgentProfile, "id" | "description" | "title">,
+  layout: SidebarLayoutSnapshot,
+  chosen?: SidebarWorkspace,
+): SidebarView {
+  const sectionId = layout.agentAssignments[agent.id];
+  const folder = sectionId && layout.sections.find((section) => section.id === sectionId);
+  const legacyView = legacyFolderView(folder ? folder.name : undefined);
+  if (legacyView === "subagent" || isTemporaryAgent(agent)) return "subagent";
+  return chosen ?? legacyView ?? defaultSidebarWorkspace(agent);
+}
+
+export function hiddenAgentViewSections(
+  layout: SidebarLayoutSnapshot,
+  agents: readonly Pick<AgentProfile, "id">[],
+): ReadonlySet<string> {
+  const parents = sidebarFolderParents(layout);
+  const withAgents = new Set<string>();
+  for (const agent of agents) {
+    const folderId = layout.agentAssignments[agent.id];
+    if (!folderId) continue;
+    withAgents.add(folderId);
+    for (const ancestor of sidebarFolderAncestors(parents, folderId)) withAgents.add(ancestor);
+  }
+  const legacy = new Set(
+    layout.sections.filter((section) => legacyFolderView(section.name)).map((section) => section.id),
+  );
+  return new Set(
+    layout.sections
+      .filter(
+        ({ id }) =>
+          !withAgents.has(id) &&
+          (legacy.has(id) || sidebarFolderAncestors(parents, id).some((ancestor) => legacy.has(ancestor))),
+      )
+      .map(({ id }) => id),
+  );
 }

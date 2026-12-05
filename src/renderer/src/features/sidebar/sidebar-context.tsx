@@ -26,6 +26,7 @@ const Sidebar = createSimpleContext({
     );
     const preferences = createSidebarPreferences({
       scope: activeServerId,
+      layout: sidebarLayout,
       sync: {
         supports: (serverId) =>
           serverSupportsCapability(

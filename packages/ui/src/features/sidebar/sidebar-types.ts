@@ -83,6 +83,7 @@ export interface SidebarProps {
   channelPreviewsPending?: boolean | undefined;
   agentMoods: Record<string, AvatarMood>;
   layout: SidebarLayoutSnapshot;
+  hiddenSectionIds?: ReadonlySet<string> | undefined;
   layoutMutable?: boolean | undefined;
   chatOrder?: SidebarChatOrder | undefined;
   onChatOrderChange?: ((order: SidebarChatOrder) => void) | undefined;

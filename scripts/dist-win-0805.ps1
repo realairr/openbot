@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 # Git's tar in PATH is GNU tar, which reads a Windows path as a remote host; Windows' own tar must win.
 $env:PATH = 'C:\Windows\System32;' + $env:PATH
@@ -15,4 +15,3 @@ foreach ($step in $steps) {
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 Write-Output 'BUILD_SUCCESS'
-

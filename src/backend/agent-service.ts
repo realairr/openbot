@@ -8,6 +8,7 @@ import {
   agentProviderDescriptor,
   agentSteersTurns,
   customAgentIdOfModel,
+  isCursorComposerModel,
   OPENCODE_RECOMMENDED_FREE_MODELS,
 } from "@openbot/contracts/agent-providers";
 import { sortConversationMessages } from "@openbot/contracts/conversation-order";
@@ -563,6 +564,7 @@ const CODEX_SESSION_IDLE_RELEASE_MS = 5 * 60_000;
 const CODEX_IDLE_SESSION_LIMIT = 1;
 
 export type AgentUpdate = UpdateAgentInput & {
+  cursorComposerFastOptIn?: boolean;
   ownBrowserSession?: boolean;
   browserProfileId?: string | null;
   additionalFolders?: string[];
@@ -4043,7 +4045,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return this.#endpoints
       .runExclusive(() => {
         const before = this.#store.get(input.agentId);
-        return this.#applyAgentUpdate(this.#withAccountModel(input), initiatingAgentId, null, queueWhileBusy).pipe(
+        const cursorComposerSpeed =
+          initiatingAgentId === undefined &&
+          before?.provider === "cursor" &&
+          isCursorComposerModel(before.model) &&
+          input.provider === undefined &&
+          input.model === undefined &&
+          input.fastMode !== undefined;
+        const update = cursorComposerSpeed ? { ...input, cursorComposerFastOptIn: input.fastMode === true } : input;
+        return this.#applyAgentUpdate(this.#withAccountModel(update), initiatingAgentId, null, queueWhileBusy).pipe(
           Effect.tap((agent) => Effect.sync(() => this.#modelChosen(before, agent))),
         );
       })

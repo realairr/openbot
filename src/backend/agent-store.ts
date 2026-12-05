@@ -17,6 +17,7 @@ import {
 } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { isCursorComposerModel } from "@openbot/contracts/agent-providers";
 import { avatarFileExtension, isAvatarMimeType, isValidAvatarImage } from "@openbot/contracts/avatar-images";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type { AgentProfileDraft } from "@openbot/contracts/ipc";
@@ -87,6 +88,7 @@ type HiddenReason = "manual" | "inactivity";
 type StoredAgent = AgentSummary & {
   access: AgentAccess;
   computerUse: boolean;
+  cursorComposerFastOptIn?: true;
   hiddenReason?: HiddenReason;
   nameLocked?: boolean;
 };
@@ -721,6 +723,7 @@ export class AgentStore {
   updateAgent = Effect.fn("AgentStore.updateAgent")(function* (
     this: AgentStore,
     input: UpdateAgentInput & {
+      cursorComposerFastOptIn?: boolean;
       usageLimitReturn?: AgentUsageLimitReturn | null;
       pendingRuntime?: AgentPendingRuntime | null;
       pinnedAccountId?: string | null;
@@ -814,6 +817,15 @@ export class AgentStore {
         next.fastMode = input.fastMode;
       } else if (input.provider !== undefined && input.provider !== agent.provider && next.fastMode) {
         next.fastMode = false;
+      }
+      if (next.provider !== agent.provider || input.cursorComposerFastOptIn === false) {
+        delete next.cursorComposerFastOptIn;
+      } else if (
+        input.cursorComposerFastOptIn === true &&
+        next.provider === "cursor" &&
+        isCursorComposerModel(next.model)
+      ) {
+        next.cursorComposerFastOptIn = true;
       }
       if (input.leanMode !== undefined) {
         if (!isBoolean(input.leanMode)) throw new Error("Invalid lean mode value.");
@@ -928,6 +940,7 @@ export class AgentStore {
       if (next.allowNewChat === undefined) delete agent.allowNewChat;
       if (next.quickAcknowledgement === undefined) delete agent.quickAcknowledgement;
       if (next.memory === undefined) delete agent.memory;
+      if (next.cursorComposerFastOptIn === undefined) delete agent.cursorComposerFastOptIn;
       if (next.ultrafast === undefined) delete agent.ultrafast;
       if (next.avatarColor === undefined) delete agent.avatarColor;
       if (next.chatColor === undefined) delete agent.chatColor;
@@ -950,6 +963,7 @@ export class AgentStore {
         if (previous.allowNewChat === undefined) delete agent.allowNewChat;
         if (previous.quickAcknowledgement === undefined) delete agent.quickAcknowledgement;
         if (previous.memory === undefined) delete agent.memory;
+        if (previous.cursorComposerFastOptIn === undefined) delete agent.cursorComposerFastOptIn;
         if (previous.ultrafast === undefined) delete agent.ultrafast;
         if (previous.avatarColor === undefined) delete agent.avatarColor;
         if (previous.chatColor === undefined) delete agent.chatColor;
@@ -1773,7 +1787,16 @@ export class AgentStore {
   }
 }
 
-function agentSummary({ hiddenReason: _hiddenReason, nameLocked: _nameLocked, ...summary }: StoredAgent): AgentSummary {
+function agentSummary({
+  cursorComposerFastOptIn,
+  hiddenReason: _hiddenReason,
+  nameLocked: _nameLocked,
+  ...summary
+}: StoredAgent): AgentSummary {
+  if (summary.provider === "cursor") {
+    summary.fastMode = cursorComposerFastOptIn === true && isCursorComposerModel(summary.model);
+    delete summary.ultrafast;
+  }
   return summary;
 }
 
@@ -2072,6 +2095,7 @@ function isStoredAgent(value: unknown): value is PersistedStoredAgent {
     (record.ownBrowserSession === undefined || isBoolean(record.ownBrowserSession)) &&
     (record.browserProfileId === undefined || isBrowserProfileId(record.browserProfileId)) &&
     (record.fastMode === undefined || isBoolean(record.fastMode)) &&
+    (record.cursorComposerFastOptIn === undefined || record.cursorComposerFastOptIn === true) &&
     (record.leanMode === undefined || isBoolean(record.leanMode)) &&
     (record.ultrafast === undefined || isBoolean(record.ultrafast)) &&
     (record.busyMessageMode === undefined || isBusyMessageMode(record.busyMessageMode)) &&
@@ -2156,6 +2180,10 @@ function readStoredAgent(value: unknown): ReadStoredAgent | UnreadableStoredAgen
       : reset("browserProfileId", undefined);
   const fastMode =
     value.fastMode === undefined || isBoolean(value.fastMode) ? value.fastMode : reset("fastMode", undefined);
+  const cursorComposerFastOptIn =
+    value.cursorComposerFastOptIn === undefined || value.cursorComposerFastOptIn === true
+      ? value.cursorComposerFastOptIn
+      : reset("cursorComposerFastOptIn", undefined);
   const leanMode =
     value.leanMode === undefined || isBoolean(value.leanMode) ? value.leanMode : reset("leanMode", undefined);
   const ultrafast =
@@ -2252,6 +2280,7 @@ function readStoredAgent(value: unknown): ReadStoredAgent | UnreadableStoredAgen
     ...(ownBrowserSession === undefined ? {} : { ownBrowserSession }),
     ...(browserProfileId === undefined ? {} : { browserProfileId }),
     ...(fastMode === undefined ? {} : { fastMode }),
+    ...(cursorComposerFastOptIn === true ? { cursorComposerFastOptIn } : {}),
     ...(leanMode === undefined ? {} : { leanMode }),
     ...(ultrafast && fastMode ? { ultrafast } : {}),
     ...(busyMessageMode === undefined ? {} : { busyMessageMode }),

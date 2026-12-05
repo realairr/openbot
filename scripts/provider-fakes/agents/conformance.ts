@@ -46,6 +46,8 @@ const MISSING_ERRORS: Readonly<Partial<Record<string, (sessionId: string) => Acp
   }),
 };
 
+const cursor = process.env.FAKE_MISSING === "cursor";
+const fastSettings = new Map<string, string>();
 const hermes = process.env.FAKE_MISSING === "hermes";
 const antigravity = process.env.FAKE_MISSING === "antigravity";
 const devin = process.env.FAKE_MISSING === "devin";
@@ -78,6 +80,20 @@ function setup(sessionId: string) {
         currentValue: current,
         options: MODELS.map((model) => ({ value: model.modelId, name: model.name })),
       },
+      ...(cursor
+        ? [
+            {
+              id: "fast",
+              name: "Fast",
+              type: "select",
+              currentValue: fastSettings.get(sessionId) ?? "true",
+              options: [
+                { value: "false", name: "Standard" },
+                { value: "true", name: "Fast" },
+              ],
+            },
+          ]
+        : []),
     ],
     models: state,
     modes: hermes ? { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }] } : undefined,
@@ -141,6 +157,7 @@ serveFakeAcpAgent(
       const { sessionId = "", configId, value = "" } = request.params;
       logEntry({ event: "set", sessionId, configId, value });
       if (configId === "model") models.set(sessionId, value);
+      if (configId === "fast") fastSettings.set(sessionId, value);
       if (mistralModelSet)
         peer.fail(request, {
           code: -32602,
@@ -164,7 +181,13 @@ serveFakeAcpAgent(
     "session/prompt": (request, peer) => {
       const sessionId = request.params.sessionId ?? "";
       const text = promptText(request.params);
-      logEntry({ event: "prompt", sessionId, model: models.get(sessionId) ?? null, text });
+      logEntry({
+        event: "prompt",
+        sessionId,
+        model: models.get(sessionId) ?? null,
+        text,
+        ...(cursor ? { fast: fastSettings.get(sessionId) ?? "true" } : {}),
+      });
       if (text.trim() === "wait") {
         waiting.set(sessionId, () => peer.reply(request, { stopReason: "cancelled" }));
         return;

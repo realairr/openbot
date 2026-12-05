@@ -91,7 +91,7 @@ export function WorkspaceShell(props: {
   const windowAgentDock = () => agentDockPlacement() === "window" && activeServer() !== undefined;
   const { agentSetupOpen, serverOnboardingOpen, activeAgent, agentList, agentListSettled, openAgentSetup } =
     useAgents();
-  const { workspaceOf } = useSidebar();
+  const { viewOf } = useSidebar();
   const { conversations, retryConversation } = useConversation();
   const activeConversation = () => conversations[activeAgent()?.id ?? ""];
   const { activeDirectMember } = useDirectMessages();
@@ -102,7 +102,7 @@ export function WorkspaceShell(props: {
     if (channelOpen()) return "channel";
     if (activeDirectMember()) return "direct";
     const selected = activeAgent();
-    return selected && workspaceOf(selected) === windowPage.sidebarWorkspace() ? "agent" : "empty";
+    return selected && viewOf(selected) === windowPage.sidebarWorkspace() ? "agent" : "empty";
   });
   const agentChatOpen = () => middlePane() === "agent";
   if (chatWindow) {
@@ -338,7 +338,7 @@ export function WorkspaceShell(props: {
       newAgent: () => {
         if (!activeServer() || platform.landingPreview) return false;
         channels.close();
-        openAgentSetup(windowPage.sidebarWorkspace());
+        openAgentSetup(windowPage.sidebarWorkspace() === "chat" ? "chat" : "agent");
         return true;
       },
       toggleSidebar: () => {
@@ -434,9 +434,16 @@ export function WorkspaceShell(props: {
           <Show when={agentChatOpen() && !chatHeld()}>
             <WorkspaceConversation account={props.account} />
           </Show>
-          <Show when={middlePane() === "empty" && scope.loaded() && !platform.landingPreview}>
+          <Show
+            when={
+              middlePane() === "empty" &&
+              scope.loaded() &&
+              !platform.landingPreview &&
+              windowPage.sidebarWorkspace() !== "subagent"
+            }
+          >
             <div class="direct-conversation-empty">
-              <Button onClick={() => openAgentSetup(windowPage.sidebarWorkspace())}>
+              <Button onClick={() => openAgentSetup(windowPage.sidebarWorkspace() === "chat" ? "chat" : "agent")}>
                 {t(windowPage.sidebarWorkspace() === "chat" ? "sidebar.new.chat" : "sidebar.new.agent")}
               </Button>
             </div>

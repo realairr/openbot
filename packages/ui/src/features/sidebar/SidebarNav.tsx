@@ -49,7 +49,13 @@ export function SidebarNav() {
   return (
     <nav
       ref={setAgentListElement}
-      aria-label={t(props.workspace === "agent" ? "app.rail.agents" : "sidebar.nav.label")}
+      aria-label={t(
+        props.workspace === "subagent"
+          ? "agent.subagent.section"
+          : props.workspace === "agent"
+            ? "app.rail.agents"
+            : "sidebar.nav.label",
+      )}
       class={["agent-list", scrollFades.classes()]}
       style={{ "--agent-list-stuck-height": `${scrollFades.stuckHeight()}px` }}
       data-sidebar-dragging={draggingKind()}

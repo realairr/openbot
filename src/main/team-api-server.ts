@@ -116,6 +116,7 @@ import {
   CHANNEL_TASK_WAITS_CAPABILITY,
   COMPUTER_ACTIVITY_CAPABILITY,
   CONNECTORS_CAPABILITY,
+  CURSOR_COMPOSER_FAST_CAPABILITY,
   DISCORD_ACCESS_CAPABILITY,
   EVENTS_CAPABILITY,
   encodeTeamCapabilitiesV10,
@@ -3006,7 +3007,8 @@ export class TeamApiServer {
         if (capability === AGENT_BUILTIN_MEMORY_CAPABILITY) return this.#options.admin?.agentHost !== undefined;
         if (capability === AGENT_DEFAULTS_CAPABILITY) return this.#options.admin?.agentDefaults !== undefined;
         if (capability === AGENT_FAST_MODE_CAPABILITY) return this.#options.admin?.agentHost !== undefined;
-        if (capability === AGENT_SPEED_CAPABILITY) return this.#options.admin?.agentHost !== undefined;
+        if (capability === AGENT_SPEED_CAPABILITY || capability === CURSOR_COMPOSER_FAST_CAPABILITY)
+          return this.#options.admin?.agentHost !== undefined;
         if (capability === MODEL_STEERING_CAPABILITY) return this.#options.admin?.agentHost !== undefined;
         if (capability === WORKSPACE_ONLY_PROCESS_LIMIT_CAPABILITY) return !canConfineProcesses();
         if (capability === MAC_APPS_LIMIT_CAPABILITY) return process.platform !== "darwin";
@@ -3278,6 +3280,7 @@ function eventProtocol(capabilities: ReadonlySet<string>): 1 | 4 | 5 | 6 | 7 | 8
 }
 
 const EVENT_ENCODING_CAPABILITIES = [
+  CURSOR_COMPOSER_FAST_CAPABILITY,
   LARGE_AGENT_ROSTER_CAPABILITY,
   TEAM_CAPABILITY_BASELINE_CAPABILITY,
   TEAM_REASONING_EFFORTS_CAPABILITY,

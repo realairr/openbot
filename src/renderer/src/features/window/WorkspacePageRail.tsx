@@ -117,7 +117,10 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
   }
   const current = (): PageRailPage | null => {
     const page = windowPage.page();
-    if (page === "agents") return windowPage.sidebarWorkspace() === "chat" ? "chats" : "agents";
+    if (page === "agents") {
+      const view = windowPage.sidebarWorkspace();
+      return view === "subagent" ? "subagents" : view === "chat" ? "chats" : "agents";
+    }
     if (page === "server-settings") {
       const providers =
         serverSettingsShownSection() === "providers" && serverSettingsTarget()?.id === activeServer()?.id;
@@ -160,6 +163,7 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
         }}
         onAgents={() => openWorkspace("agent")}
         onChats={() => openWorkspace("chat")}
+        onSubagents={() => openWorkspace("subagent")}
         onWorkflows={() => windowPage.openWorkflows(null)}
         onPreloadWorkflows={() => void WorkflowsPage.preload()}
         onSchedule={windowPage.openSchedule}

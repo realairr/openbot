@@ -7,7 +7,7 @@ import { useAuth } from "../account/account-context";
 import { useServerSettings } from "../servers/server-settings";
 import { useServers } from "../servers/servers-context";
 import { useSettings } from "../settings/settings-context";
-import type { SidebarWorkspace } from "../sidebar/sidebar-workspace";
+import type { SidebarView } from "../sidebar/sidebar-workspace";
 import { useUsage } from "../usage/usage-context";
 
 export type WindowPage =
@@ -70,7 +70,7 @@ const context = createSimpleContext({
       leave();
     }
     const [creditsOpen, setCreditsOpen] = createSignal<{ serverId: string | null } | null>(null);
-    const [sidebarWorkspace, setSidebarWorkspace] = createSignal<SidebarWorkspace>("chat");
+    const [sidebarWorkspace, setSidebarWorkspace] = createSignal<SidebarView>("chat");
     function closeCredits() {
       if (untrack(creditsOpen)) setCreditsOpen(null);
     }

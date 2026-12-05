@@ -145,12 +145,12 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
     unpinSidebarItem,
     reorderPinnedSidebarItems,
     reorderSidebarPeople,
-    workspaceOf,
+    viewOf,
     setAgentWorkspace,
   } = useSidebar();
   const workspace = windowPage.sidebarWorkspace;
   const chatsShown = () => workspace() === "chat";
-  const workspaceAgents = createMemo(() => agentList().filter((agent) => workspaceOf(agent) === workspace()));
+  const workspaceAgents = createMemo(() => agentList().filter((agent) => viewOf(agent) === workspace()));
   const [mobileAppDismissed, setMobileAppDismissed] = createSignal(
     window.localStorage.getItem(MOBILE_APP_DISMISSED_STORAGE_KEY) === "true",
   );
@@ -341,11 +341,16 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
           openAgentSetup();
         }}
         workspace={workspace()}
-        onMoveToOtherWorkspace={(agentId) => {
-          const next = chatsShown() ? "agent" : "chat";
-          setAgentWorkspace(agentId, next);
-          if (agentId === activeAgentId()) windowPage.setSidebarWorkspace(next);
-        }}
+        createSupported={workspace() !== "subagent"}
+        onMoveToOtherWorkspace={
+          workspace() === "subagent"
+            ? undefined
+            : (agentId) => {
+                const next = chatsShown() ? "agent" : "chat";
+                setAgentWorkspace(agentId, next);
+                if (agentId === activeAgentId()) windowPage.setSidebarWorkspace(next);
+              }
+        }
         onCreateChat={
           chatsShown()
             ? () => {
@@ -426,7 +431,7 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
         onOpenMarketplace={() => setSkillsMarketplaceOpen(true)}
         agentsConnecting={agentListConnecting()}
         emptyAction={
-          workspaceAgents().length === 0 && agentListSettled()
+          workspace() !== "subagent" && workspaceAgents().length === 0 && agentListSettled()
             ? {
                 label: t(chatsShown() ? "sidebar.new.chat" : "sidebar.empty.firstAgent"),
                 avatarSeed: agentSetupDraft().avatarSeed,
@@ -434,7 +439,7 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
                 avatarColor: agentSetupDraft().avatarColor ?? null,
                 onSelect: () => {
                   channels.close();
-                  openAgentSetup(workspace());
+                  openAgentSetup(chatsShown() ? "chat" : "agent");
                 },
               }
             : undefined

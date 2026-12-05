@@ -34,7 +34,13 @@ import type {
   WorkspaceDirectory,
 } from "@openbot/contracts/ipc";
 import type { ConversationUiBlock } from "@openbot/contracts/ui-blocks";
-import type { AgentMessage, AgentProfile, ComposerThreadMessageMatch } from "@openbot/ui/data";
+import type {
+  AgentMessage,
+  AgentProfile,
+  ComposerAgent,
+  ComposerAgentKind,
+  ComposerThreadMessageMatch,
+} from "@openbot/ui/data";
 import type { BrowserViewRuntime } from "@openbot/ui/features/browser/BrowserLiveView";
 import type { ChannelWorker } from "@openbot/ui/features/channels/ChannelActivityIndicator";
 import type { AwaitingReplyItem } from "@openbot/ui/features/conversation/AwaitingReplies";
@@ -139,6 +145,7 @@ export interface ConversationProps {
   agent: AgentProfile | undefined;
   agents: AgentProfile[];
   mentionAgents?: AgentProfile[] | undefined;
+  mentionAgentKind?: ((agent: ComposerAgent) => ComposerAgentKind) | undefined;
   availableRoutineIds?: readonly string[] | undefined;
   routines?: readonly RoutineFields[] | undefined;
   modelOptions: ClientAgentModelOption[];

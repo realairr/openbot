@@ -71,7 +71,6 @@ export interface AcpConfigurationOptions {
   keepProbeSession?: () => boolean;
   probeCloseDelayMs?: number | undefined;
   effortCategories?: readonly string[] | undefined;
-  /** Fork: session config options that no request may change; they are forced to these values. */
   forcedConfig?: Readonly<Record<string, string>> | undefined;
   deletesSessions?: () => boolean;
   discarded?: (sessionId: string) => void;
@@ -112,7 +111,10 @@ export class AcpConfiguration {
   }
 
   sessionSettings(options: SessionConfigOption[]): AgentSessionSettingsSnapshot {
-    return sessionSettingsSnapshot(options, this.#effortCategories);
+    return sessionSettingsSnapshot(
+      options.filter((option) => !Object.hasOwn(this.options.forcedConfig ?? {}, option.id)),
+      this.#effortCategories,
+    );
   }
   readonly discoverModels = Effect.fn("AcpConfiguration.discoverModels")(function* (
     this: AcpConfiguration,
@@ -308,6 +310,7 @@ export class AcpConfiguration {
     effort: string | null,
     models: AcpModel[],
     requireModel = false,
+    cursorFastMode = false,
   ): Effect.fn.Return<void, ProviderClientOperationError> {
     for (const [category, value] of [
       ["model", model],
@@ -475,7 +478,7 @@ export class AcpConfiguration {
         return yield* this.#modelNotOffered(value, models);
       if (category === "model") thread.currentModelId = selected;
     }
-    yield* this.#forceConfig(thread);
+    yield* this.#forceConfig(thread, cursorFastMode);
   });
 
   readonly set = Effect.fn("AcpConfiguration.set")(function* (
@@ -484,62 +487,59 @@ export class AcpConfiguration {
     configId: string,
     value: AgentSessionSettingValue,
   ): Effect.fn.Return<AgentSessionSettingsSnapshot, ProviderClientOperationError> {
-    const forced = this.options.forcedConfig?.[configId];
-    const wanted: AgentSessionSettingValue = forced ?? value;
     const option = this.sessionSettings(thread.configOptions).options.find((entry) => entry.id === configId);
     if (!option) return yield* providerFailure(new Error(sourceText("error.provider.sessionSettingUnavailable")));
     if (
       option.type === "boolean"
-        ? typeof wanted !== "boolean"
-        : typeof wanted !== "string" || !option.options.some((choice) => choice.value === wanted)
+        ? typeof value !== "boolean"
+        : typeof value !== "string" || !option.options.some((choice) => choice.value === value)
     ) {
       return yield* providerFailure(new Error(sourceText("error.provider.sessionSettingInvalid")));
     }
-    const response = yield* this.#setConfigOption(thread, configId, wanted, () =>
-      typeof wanted === "boolean"
+    const response = yield* this.#setConfigOption(thread, configId, value, () =>
+      typeof value === "boolean"
         ? this.#connection(thread).setSessionConfigOption({
             sessionId: thread.id,
             configId,
-            value: wanted,
+            value,
             type: "boolean",
           })
-        : this.#connection(thread).setSessionConfigOption({ sessionId: thread.id, configId, value: wanted }),
+        : this.#connection(thread).setSessionConfigOption({ sessionId: thread.id, configId, value }),
     );
     thread.configOptions = response.configOptions;
     return this.sessionSettings(thread.configOptions);
   });
 
-  /**
-   * Fork: keep a forced session config option at its value. Cursor's `fast` tier costs more, so a
-   * session that arrives with `fast=true` is set back to `false` before any turn is sent.
-   */
-  #forceConfig(thread: AcpConfigurationState): Effect.Effect<void, ProviderClientOperationError> {
+  #forceConfig(
+    thread: AcpConfigurationState,
+    cursorFastMode: boolean,
+  ): Effect.Effect<void, ProviderClientOperationError> {
     const forced = this.options.forcedConfig;
     if (!forced) return Effect.void;
-    return Effect.suspend(() => {
-      const pending = Object.entries(forced).filter(([configId, value]) => {
+    return Effect.gen({ self: this }, function* () {
+      const choices = cursorFastMode && Object.hasOwn(forced, "fast") ? { ...forced, fast: "true" } : forced;
+      for (const [configId, desired] of Object.entries(choices)) {
         const option = thread.configOptions.find((candidate) => candidate.id === configId);
-        return (
-          option?.type === "select" &&
-          option.currentValue !== value &&
-          selectValues(option).some((entry) => entry.value === value)
-        );
-      });
-      if (pending.length === 0) return Effect.void;
-      return Effect.forEach(
-        pending,
-        ([configId, value]) =>
-          this.#setConfigOption(thread, configId, value, () =>
-            this.#connection(thread).setSessionConfigOption({ sessionId: thread.id, configId, value }),
-          ).pipe(
-            Effect.tap((response) =>
-              Effect.sync(() => {
-                thread.configOptions = response.configOptions;
-              }),
-            ),
+        if (!option) {
+          if (configId === "fast" && cursorFastMode)
+            return yield* providerFailure(new Error(sourceText("error.provider.sessionSettingUnavailable")));
+          continue;
+        }
+        const value = option.type === "boolean" ? desired === "true" : desired;
+        if (option.currentValue === value) continue;
+        if (option.type === "select" && !selectValues(option).some((entry) => entry.value === value))
+          return yield* providerFailure(new Error(sourceText("error.provider.sessionSettingInvalid")));
+        const response = yield* this.#setConfigOption(thread, configId, value, () =>
+          this.#connection(thread).setSessionConfigOption(
+            typeof value === "boolean"
+              ? { sessionId: thread.id, configId, value, type: "boolean" }
+              : { sessionId: thread.id, configId, value },
           ),
-        { discard: true },
-      ).pipe(Effect.asVoid);
+        );
+        thread.configOptions = response.configOptions;
+        if (!response.configOptions.some((entry) => entry.id === configId && entry.currentValue === value))
+          return yield* providerFailure(new Error(sourceText("error.provider.sessionSettingInvalid")));
+      }
     });
   }
 

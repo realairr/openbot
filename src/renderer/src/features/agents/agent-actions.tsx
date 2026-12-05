@@ -129,7 +129,7 @@ const AgentActions = createSimpleContext({
       try {
         const newAgent = addNewAgent(await requestNewAgent(submitted));
         setAgentWorkspace(newAgent.id, "agent");
-        openCreatedAgent(newAgent.id);
+        openCreatedAgent(newAgent.id, "agent");
         const properties = analyticsAgentProperties(newAgent.id);
         analytics.track("agent_action", { action: "create", result: "succeeded", ...(properties ?? {}) });
       } catch (error) {
@@ -165,7 +165,7 @@ const AgentActions = createSimpleContext({
           }),
         );
         setAgentWorkspace(newAgent.id, "chat");
-        openCreatedAgent(newAgent.id);
+        openCreatedAgent(newAgent.id, "chat");
       } catch (error) {
         const { t, errorMessage } = currentText();
         setAgentSetupError(errorMessage(error, t("agent.error.createFailed")));
@@ -227,8 +227,7 @@ const AgentActions = createSimpleContext({
             ...(parentId ? { description: `parent:${parentId}` } : {}),
           }),
         );
-        setAgentWorkspace(newAgent.id, "agent");
-        openCreatedAgent(newAgent.id);
+        openCreatedAgent(newAgent.id, parentId ? "subagent" : "agent");
         const sectionName = t("agent.subagent.section");
         const section = sidebarLayout().sections.find(
           (item) => item.name === sectionName || item.name === "Subagents" || item.name === "Subagenci",

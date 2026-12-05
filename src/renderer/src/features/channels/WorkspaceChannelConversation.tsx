@@ -27,6 +27,7 @@ import { useServerSettings } from "../servers/server-settings";
 import { useServers } from "../servers/servers-context";
 import { appSettingRowOpener } from "../settings/setting-link-targets";
 import { useSettings } from "../settings/settings-context";
+import { useSidebar } from "../sidebar/sidebar-context";
 import { isReaderAuthor } from "../team/reader-identity";
 import { usePresence } from "../team/team-context";
 import { useWindowPage } from "../window/window-page-context";
@@ -47,6 +48,7 @@ function DesktopChannelConversation(props: { channelId: string; account: () => C
   const channels = useChannels();
   const platform = usePlatform();
   const scope = useServerScope();
+  const { viewOf } = useSidebar();
   const connectors = useConnectors();
   const { selectAgent, messageFocusRequest, globalSearchOpen } = useNavigation();
   const auth = useAuth();
@@ -142,6 +144,7 @@ function DesktopChannelConversation(props: { channelId: string; account: () => C
       agentStatus={shownAgentStatus()}
       agent={undefined}
       agents={agentList()}
+      mentionAgentKind={viewOf}
       mentionAgents={view.mentionAgents()}
       modelOptions={[]}
       messages={view.messages()}

@@ -108,7 +108,7 @@ export interface SidebarProps {
   onCreateAgent: () => void;
   /** Starts an empty chat at once, in the default project folder when one is set. */
   onCreateChat?: (() => void) | undefined;
-  workspace?: "agent" | "chat" | undefined;
+  workspace?: "agent" | "chat" | "subagent" | undefined;
   onMoveToOtherWorkspace?: ((agentId: string) => void) | undefined;
   /** Asks for a project folder, remembers it as the default, and starts an empty chat in it. */
   onCreateChatInFolder?: (() => void) | undefined;

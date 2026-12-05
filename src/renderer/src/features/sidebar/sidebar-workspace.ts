@@ -2,6 +2,7 @@ import type { AgentProfile } from "@openbot/ui/data";
 import { z } from "zod";
 
 export type SidebarWorkspace = "chat" | "agent";
+export type SidebarView = SidebarWorkspace | "subagent";
 
 const STORAGE_KEY = "openbot:sidebar-workspaces:v1";
 const workspaceByAgent = z.record(z.string(), z.enum(["chat", "agent"]));

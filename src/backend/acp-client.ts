@@ -2631,6 +2631,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       getString(params, "effort"),
       this.#models,
       requireModel,
+      this.provider === "cursor" && isRecord(params) && params.cursorFastMode === true,
     );
     const overrides = getRecord(params, "sessionSettings");
     for (const [configId, value] of Object.entries(overrides ?? {})) {

@@ -24,6 +24,7 @@ import {
 import { normalizedSearchText, snippetAround } from "../../components/global-search-text";
 import type {
   ComposerAgent,
+  ComposerAgentKind,
   ComposerBrowserTab,
   ComposerMcpServer,
   ComposerSkill,
@@ -97,6 +98,7 @@ import { isSendShortcutKey, type SendShortcut } from "./send-shortcut";
 interface ComposerEditorProps {
   agentId: string | undefined;
   agents: ComposerAgent[];
+  mentionAgentKind?: ((agent: ComposerAgent) => ComposerAgentKind) | undefined;
   skills?: ComposerSkill[] | undefined;
   mcpServers?: ComposerMcpServer[] | undefined;
   attachments?: DraftAttachment[] | undefined;
@@ -1235,7 +1237,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
                   </Show>
                 )}
                 optionValue={pickerOptionKey}
-                optionTextValue={(option) => pickerOptionText(option, t)}
+                optionTextValue={(option) => pickerOptionText(option, t, props.mentionAgentKind)}
                 selectionMode="single"
                 disallowEmptySelection={true}
                 allowDuplicateSelectionEvents={true}
@@ -1252,7 +1254,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
                   const option = item.rawValue;
                   const optionIndex = () =>
                     matchingOptions().findIndex((candidate) => pickerOptionKey(candidate) === item.key);
-                  const badge = pickerOptionBadge(option, t);
+                  const badge = pickerOptionBadge(option, t, props.mentionAgentKind);
                   return (
                     <Listbox.Item
                       ref={(element) => pickerOptionElements.set(pickerOptionKey(option), element)}
@@ -1260,7 +1262,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
                       id={pickerOptionId(option)}
                       data-option-key={pickerOptionKey(option)}
                       data-filtering={pickerQuery() ? "" : undefined}
-                      aria-label={pickerOptionText(option, t)}
+                      aria-label={pickerOptionText(option, t, props.mentionAgentKind)}
                       class={[
                         "mention-picker-option",
                         {

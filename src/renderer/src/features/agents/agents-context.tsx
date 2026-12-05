@@ -246,7 +246,7 @@ const Agents = createSimpleContext({
       if (profiles.length === 0 && !agentSetupOpen()) {
         resetAgentSetupDraft();
         setAgentSetupError(null);
-        setAgentSetupKind(windowPage.sidebarWorkspace());
+        setAgentSetupKind(windowPage.sidebarWorkspace() === "chat" ? "chat" : "agent");
         setAgentSetupOpen(true);
       }
       hostAccounts.schedule();

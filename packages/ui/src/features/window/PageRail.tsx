@@ -24,6 +24,7 @@ import {
   Plug,
   Settings,
   Sparkles,
+  Split,
   Store,
   toast,
   Waypoints,
@@ -509,6 +510,7 @@ function MediaCreditsButton(props: { row: MediaCreditsRailRow; onOpen: (button: 
 export type PageRailPage =
   | "agents"
   | "chats"
+  | "subagents"
   | "workflows"
   | "tasks"
   | "schedule"
@@ -548,6 +550,7 @@ export interface PageRailProps {
   onMediaCredits?: ((provider: MediaCreditsRailRow["provider"]) => void) | undefined;
   onAgents: () => void;
   onChats?: (() => void) | undefined;
+  onSubagents?: (() => void) | undefined;
   onWorkflows?: (() => void) | undefined;
   onPreloadWorkflows?: (() => void) | undefined;
   onTasks?: ((button: HTMLElement) => void) | undefined;
@@ -861,6 +864,13 @@ export function PageRail(props: PageRailProps) {
             {(open) => (
               <RailButton label={t("agent.chat.section")} current={props.current === "chats"} onClick={open()}>
                 <MessageSquare aria-hidden="true" />
+              </RailButton>
+            )}
+          </Show>
+          <Show when={props.onSubagents}>
+            {(open) => (
+              <RailButton label={t("agent.subagent.section")} current={props.current === "subagents"} onClick={open()}>
+                <Split aria-hidden="true" />
               </RailButton>
             )}
           </Show>

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isCursorComposerModel } from "@openbot/contracts/agent-providers";
 import {
   AGENT_EXCHANGE_ITEM_TYPE,
   AGENT_PROVIDERS,
@@ -1088,6 +1089,7 @@ export class DrainScheduler {
         Effect.gen({ self: this }, function* () {
           yield* drainStep(requireServedModel(this.#providers.configRevision(client)));
           const sandboxPolicy = yield* codexSandboxPolicy(agent, this.#store.sharedRoot, this.#threads.writeAreas());
+          const current = this.#store.get(agent.id) ?? agent;
           return yield* this.#threads
             .requestWithArchivedThreadRecovery(
               agent,
@@ -1097,9 +1099,10 @@ export class DrainScheduler {
                 threadId: providerThreadId,
                 model: agent.model,
                 effort: agent.reasoningEffort,
-                sessionSettings: sessionSettingsOverrides(
-                  this.#store.list().find((current) => current.id === agent.id) ?? agent,
-                ),
+                sessionSettings: sessionSettingsOverrides(current),
+                ...(client.provider === "cursor" && isCursorComposerModel(agent.model)
+                  ? { cursorFastMode: current.provider === "cursor" && current.fastMode === true }
+                  : {}),
                 clientUserMessageId: delivery.id,
                 ...((context.resumeAfterUsageLimit || planNote !== undefined) && client.provider !== "codex"
                   ? { clientTurnId: randomUUID() }

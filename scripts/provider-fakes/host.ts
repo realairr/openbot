@@ -60,7 +60,15 @@ const TURN_TIMEOUT_MS = 300_000;
 export async function runTurn(
   client: AgentClient,
   thread: string,
-  options: { model?: string; effort?: string; text?: string; images?: readonly string[]; timeoutMs?: number } = {},
+  options: {
+    model?: string;
+    effort?: string;
+    text?: string;
+    images?: readonly string[];
+    timeoutMs?: number;
+    cursorFastMode?: boolean;
+    sessionSettings?: Record<string, string | boolean>;
+  } = {},
 ): Promise<TurnResult> {
   const result: TurnResult = { reply: "", error: null, status: null };
   let finished = false;
@@ -99,6 +107,8 @@ export async function runTurn(
           threadId: thread,
           ...(options.model ? { model: options.model } : {}),
           ...(options.effort ? { effort: options.effort } : {}),
+          ...(options.cursorFastMode === undefined ? {} : { cursorFastMode: options.cursorFastMode }),
+          ...(options.sessionSettings ? { sessionSettings: options.sessionSettings } : {}),
           input,
         },
         (value) => value,

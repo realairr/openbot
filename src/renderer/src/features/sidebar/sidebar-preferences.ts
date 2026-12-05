@@ -18,7 +18,9 @@ import { readSidebarCollapsed, type SidebarCollapsedByServer, writeSidebarCollap
 import { readSidebarTabs, type SidebarTabsByServer, writeSidebarTabs } from "./sidebar-tabs-storage";
 import {
   defaultSidebarWorkspace,
+  isTemporaryAgent,
   readSidebarWorkspaces,
+  type SidebarView,
   type SidebarWorkspace,
   writeSidebarWorkspaces,
 } from "./sidebar-workspace";
@@ -40,6 +42,10 @@ export function createSidebarPreferences(options: { scope: () => string; sync?: 
 
   function workspaceOf(agent: Pick<AgentProfile, "id" | "description" | "title">): SidebarWorkspace {
     return sidebarWorkspaces()[options.scope()]?.[agent.id] ?? defaultSidebarWorkspace(agent);
+  }
+
+  function viewOf(agent: Pick<AgentProfile, "id" | "description" | "title">): SidebarView {
+    return isTemporaryAgent(agent) ? "subagent" : workspaceOf(agent);
   }
 
   function setAgentWorkspace(agentId: string, workspace: SidebarWorkspace): void {
@@ -187,6 +193,7 @@ export function createSidebarPreferences(options: { scope: () => string; sync?: 
 
   return {
     workspaceOf,
+    viewOf,
     setAgentWorkspace,
     collapsedSidebarSectionIds,
     toggleSidebarSection,

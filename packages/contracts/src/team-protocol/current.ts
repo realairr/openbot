@@ -309,6 +309,7 @@ export const TEAM_ZIP_ATTACHMENTS_CAPABILITY = "zip-attachments";
 export const TEAM_MP4_ATTACHMENTS_CAPABILITY = "mp4-attachments";
 export const TEAM_SVG_ATTACHMENTS_CAPABILITY = "svg-attachments";
 export const AGENT_HIDDEN_WORK_CAPABILITY = "agent-hidden-work";
+export const CURSOR_COMPOSER_FAST_CAPABILITY = "cursor-composer-fast-v1";
 export const LARGE_AGENT_ROSTER_CAPABILITY = "large-agent-roster-v1";
 export const TEAM_ANY_FILE_ATTACHMENTS_CAPABILITY = "any-file-attachments";
 export const MCP_ACCOUNTS_CAPABILITY = "mcp-accounts-v1";
@@ -892,6 +893,7 @@ const TEAM_CAPABILITY_REGISTRY = [
   [WATCH_RELAY_TEAM_CAPABILITY, V10],
   [WORKFLOWS_MEDIA_CLIPS_CAPABILITY, V10],
   [LARGE_AGENT_ROSTER_CAPABILITY, V10],
+  [CURSOR_COMPOSER_FAST_CAPABILITY, V10],
 ] as const satisfies readonly (readonly [string, TeamCapabilityPlacement])[];
 
 export const TEAM_CURRENT_CAPABILITIES = TEAM_CAPABILITY_REGISTRY.map(([capability]) => capability);

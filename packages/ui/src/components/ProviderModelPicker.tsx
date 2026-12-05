@@ -1,4 +1,5 @@
 import { ProviderLogo } from "@openbot/brand";
+import { isCursorComposerModel } from "@openbot/contracts/agent-providers";
 import type {
   AccountUsage,
   AccountUsageWindow,
@@ -553,12 +554,15 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
     if (!accounts.length || (railPool(props.provider) && currentAccount() === null)) return null;
     return providerAccountName(t, accounts, currentAccount() ?? DEFAULT_PROVIDER_ACCOUNT_ID);
   };
+  const cursorComposer = () => props.provider === "cursor" && isCursorComposerModel(props.value);
   const savedSpeed = (): Speed =>
     props.fastMode !== true ? "standard" : props.ultrafast === true ? "ultrafast" : "fast";
   const speed = (): Speed => {
     const model = selectedModel();
     const saved = savedSpeed();
-    if (saved === "standard" || !model?.fastServiceTier) return "standard";
+    if (saved === "standard") return "standard";
+    if (cursorComposer()) return "fast";
+    if (!model?.fastServiceTier) return "standard";
     return saved === "ultrafast" && model.ultrafastServiceTier ? "ultrafast" : "fast";
   };
   const triggerSpeed = (): Speed => {
@@ -1313,7 +1317,13 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
                         </div>
                       )}
                     </Show>
-                    <Show when={ownsSelection() && selectedModel()?.fastServiceTier && props.onFastModeChange}>
+                    <Show
+                      when={
+                        ownsSelection() &&
+                        (cursorComposer() || selectedModel()?.fastServiceTier) &&
+                        props.onFastModeChange
+                      }
+                    >
                       <div class="provider-model-effort">
                         <span>{t("provider.picker.speed")}</span>
                         <Select<SpeedOption>

@@ -1,7 +1,26 @@
 import type { DraftAttachment } from "@openbot/contracts/ipc";
 import type { AppTextKey } from "@openbot/i18n";
-import { Bot, Command, File, Folder, Plug, type Puzzle, ShieldCheck, Store, UsersRound } from "@openbot/ui";
-import type { ComposerAgent, ComposerBrowserTab, ComposerMcpServer, ComposerSkill, ComposerThread } from "../../data";
+import {
+  Bot,
+  Command,
+  File,
+  Folder,
+  MessageSquare,
+  Plug,
+  type Puzzle,
+  ShieldCheck,
+  Split,
+  Store,
+  UsersRound,
+} from "@openbot/ui";
+import type {
+  ComposerAgent,
+  ComposerAgentKind,
+  ComposerBrowserTab,
+  ComposerMcpServer,
+  ComposerSkill,
+  ComposerThread,
+} from "../../data";
 import type { TextValue } from "../../text";
 import { browserDisplayUrl } from "../browser/browser-suggestions";
 
@@ -49,8 +68,18 @@ export function pickerOptionKey(option: PickerOption): string {
   return option.type === "mcp" ? `mcp:${option.server.id}` : `attachment:${option.attachment.id}`;
 }
 
-export function pickerOptionText(option: PickerOption, t: TextValue["t"]): string {
-  if (option.type === "agent") return t("composer.picker.option.agent", { name: option.agent.name });
+export function pickerOptionText(
+  option: PickerOption,
+  t: TextValue["t"],
+  agentKind?: (agent: ComposerAgent) => ComposerAgentKind,
+): string {
+  if (option.type === "agent") {
+    const kind = agentKind?.(option.agent);
+    const name = option.agent.name;
+    if (kind === "chat") return t("composer.picker.option.chat", { name });
+    if (kind === "subagent") return t("composer.picker.option.subagent", { name });
+    return t("composer.picker.option.agent", { name });
+  }
   if (option.type === "everyone") return t("composer.picker.everyone");
   if (option.type === "skill") {
     const name = option.showSlug ? `${option.skill.name} ${option.skill.slug}` : option.skill.name;
@@ -134,10 +163,16 @@ export function measurePickerFrame(editor: HTMLElement): PickerFrame {
 export function pickerOptionBadge(
   option: PickerOption,
   t: TextValue["t"],
+  agentKind?: (agent: ComposerAgent) => ComposerAgentKind,
 ): { label: string; icon?: typeof Puzzle } | null {
   if (option.type === "tab") return null;
   if (option.type === "thread") return { label: t(THREAD_STATE_LABELS[threadStateLabel(option.thread)]) };
-  if (option.type === "agent") return { label: t("composer.picker.badge.agent"), icon: Bot };
+  if (option.type === "agent") {
+    const kind = agentKind?.(option.agent);
+    if (kind === "chat") return { label: t("composer.picker.badge.chat"), icon: MessageSquare };
+    if (kind === "subagent") return { label: t("composer.picker.badge.subagent"), icon: Split };
+    return { label: t("composer.picker.badge.agent"), icon: Bot };
+  }
   if (option.type === "everyone") return { label: t("composer.picker.badge.channel"), icon: UsersRound };
   if (option.type === "attachment") return { label: t("composer.picker.badge.file"), icon: File };
   if (option.type === "command") return { label: t("composer.picker.badge.command"), icon: Command };

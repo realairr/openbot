@@ -289,6 +289,8 @@ export interface AgentProfile {
   preview: string;
 }
 
+export type ComposerAgentKind = "agent" | "chat" | "subagent";
+
 export type ComposerAgent = Pick<
   AgentProfile,
   "id" | "name" | "title" | "description" | "avatarSeed" | "avatarHue" | "avatarColor" | "avatarUrl" | "chatColor"

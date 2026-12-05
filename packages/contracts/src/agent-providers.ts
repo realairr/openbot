@@ -625,6 +625,10 @@ export function isNewCustomAgentId(value: string): boolean {
 
 export const CUSTOM_AGENT_DEFAULT_MODEL = "default";
 
+export function isCursorComposerModel(model: string | null | undefined): boolean {
+  return typeof model === "string" && /^(?:cursor\/)?composer(?:[-_/.\s]|$)/iu.test(model);
+}
+
 export function customAgentIdOfModel(model: string): string | null {
   const slash = model.indexOf("/");
   if (slash <= 0) return null;

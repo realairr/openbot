@@ -15,7 +15,7 @@ import { useConversation } from "./features/conversation/conversation-context";
 import { useDirectMessages } from "./features/conversation/direct-messages-context";
 import { useServers } from "./features/servers/servers-context";
 import { useSidebar } from "./features/sidebar/sidebar-context";
-import type { SidebarWorkspace } from "./features/sidebar/sidebar-workspace";
+import type { SidebarView } from "./features/sidebar/sidebar-workspace";
 import { usePresence } from "./features/team/team-context";
 import { useWindowPage } from "./features/window/window-page-context";
 import { usePlatform } from "./platform";
@@ -49,8 +49,8 @@ const Navigation = createSimpleContext({
     const agentTasks = useAgentTasks();
     const agentThreads = useAgentThreads();
     const windowPage = useWindowPage();
-    const { workspaceOf } = useSidebar();
-    const recentWorkspaceSelection = new Map<SidebarWorkspace, string>();
+    const { viewOf } = useSidebar();
+    const recentWorkspaceSelection = new Map<SidebarView, string>();
     let workspaceChosen = false;
     const scopeIsCurrent = createScopeGuard();
     const {
@@ -73,11 +73,11 @@ const Navigation = createSimpleContext({
       return openAgent(agentId, tabId);
     }
 
-    function openCreatedAgent(agentId: string): boolean {
-      return openAgent(agentId);
+    function openCreatedAgent(agentId: string, view: SidebarView): boolean {
+      return openAgent(agentId, undefined, view);
     }
 
-    function openAgent(agentId: string, tabId?: string): boolean {
+    function openAgent(agentId: string, tabId?: string, createdView?: SidebarView): boolean {
       if (tabId !== undefined) agentThreads.open(agentId, tabId);
       const chatWindow = platform.chatWindow;
       if (chatWindow && agentId !== chatWindow.agentId) {
@@ -85,8 +85,8 @@ const Navigation = createSimpleContext({
         return false;
       }
       const profile = agentList().find((agent) => agent.id === agentId);
-      if (profile) {
-        const workspace = workspaceOf(profile);
+      const workspace = createdView ?? (profile ? viewOf(profile) : undefined);
+      if (workspace) {
         workspaceChosen = true;
         windowPage.setSidebarWorkspace(workspace);
         recentWorkspaceSelection.set(workspace, agentId);
@@ -109,12 +109,12 @@ const Navigation = createSimpleContext({
     createEffect(activeAgent, (agent) => {
       if (!agent || workspaceChosen || platform.chatWindow) return;
       workspaceChosen = true;
-      const workspace = workspaceOf(agent);
+      const workspace = viewOf(agent);
       windowPage.setSidebarWorkspace(workspace);
       recentWorkspaceSelection.set(workspace, agent.id);
     });
 
-    function openWorkspace(workspace: SidebarWorkspace): void {
+    function openWorkspace(workspace: SidebarView): void {
       if (creatingAgent()) return;
       workspaceChosen = true;
       windowPage.showAgents();
@@ -124,7 +124,7 @@ const Navigation = createSimpleContext({
       channels.close();
       clearDirectSelection();
       const available = agentList().filter(
-        (agent) => workspaceOf(agent) === workspace && !userHiddenAgentIds().has(agent.id),
+        (agent) => viewOf(agent) === workspace && !userHiddenAgentIds().has(agent.id),
       );
       const last = recentWorkspaceSelection.get(workspace);
       const selected = available.find((agent) => agent.id === last) ?? available[0];

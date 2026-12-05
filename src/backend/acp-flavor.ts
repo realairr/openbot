@@ -174,10 +174,6 @@ export interface AcpFlavor {
   childSessionUpdates?: true;
   retryNotice?: (method: string, params: DynamicRecord) => AcpRetryNotice | null;
   clientMeta?: DynamicRecord;
-  /**
-   * Fork: session config options that no request may change. Cursor's `fast` tier costs more,
-   * so every session is forced to `fast=false` before a turn is sent.
-   */
   forcedConfig?: Readonly<Record<string, string>>;
   replyEvent?: (method: string, params: DynamicRecord) => AcpReplyEvent | null;
   retryUpdate?: (update: SessionUpdate) => AcpRetryUpdate | null;

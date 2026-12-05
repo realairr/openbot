@@ -18,6 +18,7 @@ import {
 } from "@openbot/contracts/ipc";
 import { AGENT_FAST_MODE_CAPABILITY } from "@openbot/contracts/team-protocol/agent-fast-mode-v1";
 import { AGENT_SPEED_CAPABILITY } from "@openbot/contracts/team-protocol/agent-speed-v1";
+import { CURSOR_COMPOSER_FAST_CAPABILITY } from "@openbot/contracts/team-protocol/current";
 import { dialogShown, toast } from "@openbot/ui";
 import type { QuestionPromptComposerAnswer } from "@openbot/ui/components/QuestionPromptBubble";
 import type { AgentMessage } from "@openbot/ui/data";
@@ -1582,8 +1583,10 @@ export function createConversationViewScope(props: ConversationProps) {
   };
   const fastModeChange = () =>
     props.server?.kind === "local" ||
-    serverSupportsCapability(props.server, AGENT_SPEED_CAPABILITY) ||
-    serverSupportsCapability(props.server, AGENT_FAST_MODE_CAPABILITY)
+    (settingsProvider() === "cursor"
+      ? serverSupportsCapability(props.server, CURSOR_COMPOSER_FAST_CAPABILITY)
+      : serverSupportsCapability(props.server, AGENT_SPEED_CAPABILITY) ||
+        serverSupportsCapability(props.server, AGENT_FAST_MODE_CAPABILITY))
       ? (next: boolean, nextUltrafast: boolean) => requestFastMode(next, nextUltrafast)
       : undefined;
   const [fastModeConfirmation, setFastModeConfirmation] = createSignal<string>();

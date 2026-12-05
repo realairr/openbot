@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.80.5] - 2026-12-05
+
+### Added
+
+- Open manual subagents in their own sidebar view and distinguish chats, agents and subagents in mentions.
+- Choose Standard or Fast for Cursor Composer. Fast requires an explicit choice after updating.
+
 ## [0.80.4] - 2026-12-03
 
 ### Added

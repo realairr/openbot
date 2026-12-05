@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.80.6] - 2026-12-05
+
+### Fixed
+
+- Keep legacy chats and subagents out of the Agents view.
+
 ## [0.80.5] - 2026-12-05
 
 ### Added

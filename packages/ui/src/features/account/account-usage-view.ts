@@ -71,7 +71,8 @@ export function accountUsageProviderRows(
     rows.set(usageRowKey(limit.id, accountId), usageRow(limit.id, accountId, accountsOf(limit.id), limit, text));
   }
   for (const provider of providers ?? []) {
-    if (!isAgentProvider(provider.id) || provider.state !== "available" || provider.id === "opencode") continue;
+    if (!isAgentProvider(provider.id) || provider.id === "opencode") continue;
+    if (provider.state !== "available" && provider.id !== "antigravity") continue;
     const accounts = accountsOf(provider.id);
     const ids = accounts.length
       ? accounts.flatMap((account) =>
@@ -128,18 +129,12 @@ function usageRow(
       resetsAtLabel: formatUsageReset(window.resetsAt, text),
     };
   };
-  // Fork: Cursor keeps its two plan windows on the rail and the card. The split-plan total
-  // (tertiary) stays out, so the two windows keep their rings and bars.
-  const reported = limit
-    ? provider === "cursor"
-      ? reportedUsageWindows({ primary: limit.primary, secondary: limit.secondary })
-      : reportedUsageWindows(limit)
-    : [];
+  const reported = limit ? reportedUsageWindows(limit) : [];
   const ownWindows = reported.map((window) =>
     windowRow(
       window,
       // One window alone is the whole plan.
-      provider === "cursor" && limit?.primary && limit?.secondary
+      provider === "cursor" && limit?.primary && limit?.secondary && window !== limit.tertiary
         ? text.t(window === limit?.primary ? "account.usage.window.cursorModels" : "account.usage.window.otherModels")
         : limit?.freeRequests
           ? text.t("account.usage.window.freeRequests", {

@@ -1732,11 +1732,13 @@ export async function createApplicationServices({
     },
   });
   let updateCheckWait: Fiber.Fiber<void> | null = null;
+  let nvidiaModelRefresh: Fiber.Fiber<void> | null = null;
   let modelReasoningWait: Fiber.Fiber<void> | null = null;
   teardown.push(TEARDOWN_ORDER.providerRuntimes, "the provider runtimes", () =>
     runCauseEffect(
       Effect.gen(function* () {
         if (updateCheckWait) yield* Fiber.interrupt(updateCheckWait);
+        if (nvidiaModelRefresh) yield* Fiber.interrupt(nvidiaModelRefresh);
         if (modelReasoningWait) yield* Fiber.interrupt(modelReasoningWait);
         yield* providerRuntimes.stop();
       }),
@@ -3004,6 +3006,16 @@ export async function createApplicationServices({
     providerRuntimes,
     refreshModelReasoning: () => modelReasoning.refresh().pipe(Effect.map(({ changed }) => changed)),
   });
+  nvidiaModelRefresh = Effect.runFork(
+    Effect.gen(function* () {
+      while (true) {
+        yield* customProviderChanges
+          .refreshNvidiaModels()
+          .pipe(Effect.catch(() => Effect.sync(() => logger.warn("Could not refresh the NVIDIA NIM model catalog."))));
+        yield* Effect.sleep("6 hours");
+      }
+    }),
+  );
   modelReasoningWait = Effect.runFork(
     Effect.gen(function* () {
       for (const wait of MODEL_REASONING_RETRY_WAITS_MS) {

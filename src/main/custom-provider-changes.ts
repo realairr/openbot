@@ -1,16 +1,20 @@
 import {
+  CUSTOM_PROVIDER_LIMITS,
   type CustomProviderHarness,
   type CustomProviderRestart,
   type CustomProviderResult,
   type CustomProviderSummary,
+  composedCustomModelId,
   DEFAULT_CUSTOM_PROVIDER_HARNESS,
+  isAgentModel,
   type SaveCustomProviderInput,
   type UpdateCustomProviderInput,
 } from "@openbot/contracts/ipc";
 import { Effect, Semaphore } from "effect";
 import { AgentLifecycleFailed, type AgentService } from "../backend/agent-service";
 import type { CustomProviderStore } from "./custom-provider-store";
-import { type ProviderRuntimeFailure, runtimeSync, toProviderRuntimeFailure } from "./provider-runtime-effects";
+import { probeModels } from "./model-server-probe";
+import { ProviderRuntimeFailure, runtimeSync, toProviderRuntimeFailure } from "./provider-runtime-effects";
 import type { ProviderRuntimeManager } from "./provider-runtime-manager";
 
 export interface CustomProviderChangeDependencies {
@@ -22,13 +26,14 @@ export interface CustomProviderChangeDependencies {
     | "reloadCustomProviderConfig"
     | "startHarnessForMovedAgents"
   >;
-  customProviders: Pick<CustomProviderStore, "list" | "save" | "checkUpdate" | "update" | "remove">;
+  customProviders: Pick<CustomProviderStore, "list" | "configs" | "save" | "checkUpdate" | "update" | "remove">;
   providerRuntimes: Pick<ProviderRuntimeManager, "startCustomProviderHarness">;
   refreshModelReasoning?: () => Effect.Effect<boolean>;
 }
 
 export interface CustomProviderChanges {
   list(): CustomProviderSummary[];
+  refreshNvidiaModels(): Effect.Effect<void, ProviderRuntimeFailure>;
   save(input: SaveCustomProviderInput): Effect.Effect<CustomProviderResult, ProviderRuntimeFailure>;
   update(input: UpdateCustomProviderInput): Effect.Effect<CustomProviderResult, ProviderRuntimeFailure>;
   peerUpdate(input: UpdateCustomProviderInput): Effect.Effect<CustomProviderResult, ProviderRuntimeFailure>;
@@ -115,6 +120,30 @@ export function createCustomProviderChanges({
   };
 
   return {
+    refreshNvidiaModels: () =>
+      serialize(() =>
+        Effect.gen(function* () {
+          const endpoint = customProviders
+            .configs()
+            .find(
+              ({ baseUrl, apiKey }) => baseUrl.replace(/\/+$/u, "") === "https://integrate.api.nvidia.com/v1" && apiKey,
+            );
+          if (!endpoint) return;
+          const discovered = yield* probeModels(endpoint, 12_000).pipe(
+            Effect.mapError((cause) => new ProviderRuntimeFailure({ cause })),
+          );
+          const saved = new Set(endpoint.models.map(({ id }) => id));
+          // Retain configured models so a catalog change cannot switch an existing chat to a fallback.
+          const models = [
+            ...endpoint.models,
+            ...discovered
+              .filter(({ id }) => !saved.has(id) && isAgentModel(composedCustomModelId(endpoint.id, id)))
+              .map(({ id }) => ({ id, name: id })),
+          ].slice(0, CUSTOM_PROVIDER_LIMITS.models);
+          if (models.length === endpoint.models.length) return;
+          yield* update({ id: endpoint.id, name: endpoint.name, baseUrl: endpoint.baseUrl, models });
+        }),
+      ),
     list: () => customProviders.list(),
     save: (input) =>
       serialize(() =>

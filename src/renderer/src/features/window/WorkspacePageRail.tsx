@@ -13,6 +13,7 @@ import { useLayout } from "../../layout";
 import { WorkflowsPage } from "../../lazy-views";
 import { useNavigation } from "../../navigation";
 import { usePlatform } from "../../platform";
+import { useProviders } from "../../providers";
 import { useCreditModels } from "../credits/credits-context";
 import { useCustomAgents } from "../custom-agents/custom-agents-context";
 import { discordPresenceEnabled, setDiscordPresenceEnabled } from "../discord-presence/discord-presence-preference";
@@ -56,6 +57,11 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
     return info && info.platform !== "darwin" ? { variant: info.variant } : undefined;
   };
   const usageRows = usePlanLimitRows();
+  const { activeCustomProviders } = useProviders();
+  const nvidiaConfigured = () =>
+    activeCustomProviders()?.some(
+      ({ baseUrl }) => baseUrl.replace(/\/+$/u, "") === "https://integrate.api.nvidia.com/v1",
+    );
   // Fork: FreeLLMAPI on the user's own server, every 5 minutes. A failed read keeps the last one.
   const [freeLlm, setFreeLlm] = createSignal<FreeLlmBudget | null>(null);
   const [freeLlmOpen, setFreeLlmOpen] = createSignal(false);
@@ -140,6 +146,9 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
         pinned={layout.railPinned()}
         onPinChange={layout.setRailPinned}
         usageRows={usageRows()}
+        onNvidiaLimits={
+          nvidiaConfigured() ? () => void appPort().openUrl("https://build.nvidia.com/settings/api-keys") : undefined
+        }
         customAgentUsage={localAgentUsage()}
         freeLlm={(() => {
           const budget = freeLlm();

@@ -6,6 +6,19 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.80.9] - 2026-12-06
+
+### Added
+
+- Refresh the NVIDIA NIM model catalog at startup and every six hours, keeping models already
+  saved so existing chats do not change model.
+
+### Fixed
+
+- Read the Gemini plan usage on Windows, and show every provider limit in the rail without
+  hiding entries in a menu.
+- Point the cursor at the API key field after a Vault save, so the key can be entered at once.
+
 ## [0.80.8] - 2026-12-06
 
 ### Fixed

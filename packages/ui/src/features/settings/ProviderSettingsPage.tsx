@@ -2704,7 +2704,11 @@ function CustomEndpointsPage(props: ProviderSettingsPageProps) {
                         url: endpoint().baseUrl,
                         count: endpoint().models.length,
                       })}
-                      {endpoint().hasApiKey ? ` · ${t("customProvider.list.apiKeySaved")}` : ""}
+                      {endpoint().hasApiKey
+                        ? ` · ${t("customProvider.list.apiKeySaved")}`
+                        : endpoint().keyUnreadable
+                          ? ` · ${t("customProvider.list.apiKeyUnreadable")}`
+                          : ""}
                       {props.customProviderHarnesses ? ` · ${runsOn(endpoint())}` : ""}
                     </ItemDescription>
                   </ItemContent>

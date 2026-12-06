@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SaveCustomProviderInput } from "@openbot/contracts/ipc";
@@ -141,5 +141,60 @@ describe("CustomProviderStore redaction", () => {
     await runCauseEffect(store().load());
 
     expect(redactText(`${apiKey} ${header}`)).toBe("[redacted] [redacted]");
+  });
+});
+
+describe("CustomProviderStore unreadable secret", () => {
+  const foreignCipher: CustomProviderCipher = {
+    canPersist: () => true,
+    encrypt: () => Buffer.from("foreign"),
+    decrypt: () => {
+      throw new Error("The secret belongs to another key.");
+    },
+  };
+
+  async function savedThenReopened() {
+    const saving = store();
+    await runCauseEffect(saving.load());
+    await runCauseEffect(saving.save(input(unprefixed("studio"), unprefixed("tenant"))));
+    const reopened = new CustomProviderStore({
+      path: join(directory, "custom-providers.json"),
+      cipher: foreignCipher,
+    });
+    await runCauseEffect(reopened.load());
+    return reopened;
+  }
+
+  const sealedSecret = async () => {
+    const file: { providers: { secret: string }[] } = JSON.parse(
+      await readFile(join(directory, "custom-providers.json"), "utf8"),
+    );
+    return file.providers[0]?.secret;
+  };
+
+  it("reports a saved secret it cannot decrypt instead of calling it missing", async () => {
+    const reopened = await savedThenReopened();
+
+    expect(reopened.list()).toMatchObject([{ id: "studio", hasApiKey: false, keyUnreadable: true }]);
+    expect(reopened.configs()).toMatchObject([{ id: "studio", apiKey: null, keyUnreadable: true }]);
+  });
+
+  it("keeps the unreadable secret and its flag when models change", async () => {
+    const reopened = await savedThenReopened();
+    const before = await sealedSecret();
+    await runCauseEffect(
+      reopened.update({
+        id: "studio",
+        name: "Studio",
+        baseUrl: "https://llm.example.test/v1",
+        models: [
+          { id: "studio-large", name: "Studio Large" },
+          { id: "studio-small", name: "Studio Small" },
+        ],
+      }),
+    );
+
+    expect(await sealedSecret()).toBe(before);
+    expect(reopened.list()).toMatchObject([{ hasApiKey: false, keyUnreadable: true }]);
   });
 });

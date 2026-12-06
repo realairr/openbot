@@ -14,6 +14,7 @@ export interface CustomProviderConfig {
   readonly headers: readonly CustomProviderHeader[];
   readonly harness?: CustomProviderHarness;
   readonly withoutReasoning?: readonly string[];
+  readonly keyUnreadable?: boolean;
 }
 
 export type CustomProviderSource = () => readonly CustomProviderConfig[];

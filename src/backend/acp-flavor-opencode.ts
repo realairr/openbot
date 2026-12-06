@@ -97,7 +97,9 @@ function openCodeAuthRequired(
     return sourceText(
       endpoint.hasCredentials
         ? "error.provider.customEndpointAccessRefused"
-        : "error.provider.customEndpointKeyMissing",
+        : endpoint.keyUnreadable
+          ? "error.provider.customEndpointKeyUnreadable"
+          : "error.provider.customEndpointKeyMissing",
       { provider: endpoint.name },
     );
   if (model?.toLowerCase().startsWith("opencode/") && isFreeOpencodeModel(model, model))

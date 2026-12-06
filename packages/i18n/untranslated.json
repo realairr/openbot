@@ -7263,5 +7263,21 @@
   ],
   "webClient.extension.done": ["ar", "de", "es", "fr", "he", "it", "ja", "ko", "nl", "pl", "pt", "ru", "tr", "zh"],
   "webClient.extension.failed": ["ar", "de", "es", "fr", "he", "it", "ja", "ko", "nl", "pl", "pt", "ru", "tr", "zh"],
-  "webClient.extension.title": ["ar", "de", "es", "fr", "he", "it", "ja", "ko", "nl", "pl", "pt", "ru", "tr", "zh"]
+  "webClient.extension.title": ["ar", "de", "es", "fr", "he", "it", "ja", "ko", "nl", "pl", "pt", "ru", "tr", "zh"],
+  "error.provider.customEndpointKeyUnreadable": [
+    "ar",
+    "de",
+    "es",
+    "fr",
+    "he",
+    "it",
+    "ja",
+    "ko",
+    "nl",
+    "pt",
+    "ru",
+    "tr",
+    "zh"
+  ],
+  "customProvider.list.apiKeyUnreadable": ["ar", "de", "es", "fr", "he", "it", "ja", "ko", "nl", "pt", "ru", "tr", "zh"]
 }

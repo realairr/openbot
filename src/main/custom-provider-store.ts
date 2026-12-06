@@ -72,6 +72,7 @@ interface ProviderSecret {
 interface Entry {
   readonly stored: StoredEntry;
   readonly secret: ProviderSecret | null;
+  readonly secretUnreadable?: boolean;
 }
 
 function registerProviderSecrets(entries: readonly Entry[]): void {
@@ -118,7 +119,11 @@ export class CustomProviderStore {
       }
       this.#readOnly = false;
       const entries = yield* Effect.forEach(file.providers, (stored) =>
-        this.#openSecret(stored.secret).pipe(Effect.map((secret) => ({ stored, secret }))),
+        this.#openSecret(stored.secret).pipe(
+          Effect.map((secret) =>
+            secret === null && stored.secret ? { stored, secret, secretUnreadable: true } : { stored, secret },
+          ),
+        ),
       );
       registerProviderSecrets(entries);
       this.#entries = entries;
@@ -126,11 +131,12 @@ export class CustomProviderStore {
   }
 
   list(): CustomProviderSummary[] {
-    return this.#entries.map(({ stored, secret }) => ({
+    return this.#entries.map(({ stored, secret, secretUnreadable }) => ({
       id: stored.id,
       name: stored.name,
       baseUrl: stored.baseUrl,
       hasApiKey: Boolean(secret?.apiKey),
+      ...(secretUnreadable ? { keyUnreadable: true } : {}),
       headerNames: (secret?.headers ?? []).map((header) => header.name),
       models: stored.models.map(copyModel),
       harness: harnessOf(stored),
@@ -138,7 +144,7 @@ export class CustomProviderStore {
   }
 
   configs(): readonly CustomProviderConfig[] {
-    return this.#entries.map(({ stored, secret }) => ({
+    return this.#entries.map(({ stored, secret, secretUnreadable }) => ({
       id: stored.id,
       name: stored.name,
       baseUrl: stored.baseUrl,
@@ -146,6 +152,7 @@ export class CustomProviderStore {
       models: stored.models.map(copyModel),
       headers: secret?.headers ?? [],
       harness: harnessOf(stored),
+      ...(secretUnreadable ? { keyUnreadable: true } : {}),
     }));
   }
 
@@ -194,6 +201,7 @@ export class CustomProviderStore {
           ...storedHarness(input.harness ?? current.stored.harness),
         },
         secret,
+        ...(keepKey && current.secretUnreadable && !secret ? { secretUnreadable: true } : {}),
       };
       return this.#entries.map((entry, position) => (position === index ? next : entry));
     });

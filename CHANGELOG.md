@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.80.10] - 2026-12-06
+
+### Fixed
+
+- Say that a custom endpoint's saved API key cannot be read on this computer, and ask for it
+  again, instead of claiming the endpoint has no key. The provider list marks that entry too.
+
 ## [0.80.9] - 2026-12-06
 
 ### Added

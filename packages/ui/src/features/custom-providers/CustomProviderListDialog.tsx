@@ -91,7 +91,11 @@ export function CustomProviderListDialog(props: CustomProviderListDialogProps) {
                               <ItemTitle>{provider.name}</ItemTitle>
                               <ItemDescription>
                                 {provider.baseUrl}
-                                {provider.hasApiKey ? ` · ${t("customProvider.list.apiKeySaved")}` : ""}
+                                {provider.hasApiKey
+                                  ? ` · ${t("customProvider.list.apiKeySaved")}`
+                                  : provider.keyUnreadable
+                                    ? ` · ${t("customProvider.list.apiKeyUnreadable")}`
+                                    : ""}
                               </ItemDescription>
                             </ItemContent>
                             <Show when={props.onDelete}>

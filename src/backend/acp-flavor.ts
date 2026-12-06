@@ -40,6 +40,7 @@ export interface AcpReplyEvent {
 export interface AcpCustomEndpoint {
   readonly name: string;
   readonly hasCredentials: boolean;
+  readonly keyUnreadable?: boolean;
   readonly stallMs?: number;
   readonly contextWindow?: number;
 }

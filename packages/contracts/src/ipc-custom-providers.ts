@@ -138,6 +138,7 @@ export interface CustomProviderSummary {
   name: string;
   baseUrl: string;
   hasApiKey: boolean;
+  keyUnreadable?: boolean;
   headerNames?: string[];
   models: CustomProviderModel[];
   harness?: CustomProviderHarness;
@@ -174,6 +175,7 @@ export function isCustomProviderSummary(value: unknown): value is CustomProvider
     isBoundedString(value.name, INPUT_LIMITS.agentName) &&
     isBoundedString(value.baseUrl, CUSTOM_PROVIDER_LIMITS.baseUrl) &&
     typeof value.hasApiKey === "boolean" &&
+    (value.keyUnreadable === undefined || typeof value.keyUnreadable === "boolean") &&
     (value.headerNames === undefined || isHeaderNames(value.headerNames)) &&
     (value.harness === undefined || isCustomProviderHarness(value.harness)) &&
     Array.isArray(value.models) &&

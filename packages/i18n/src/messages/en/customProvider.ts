@@ -253,6 +253,7 @@ export const messages = defineMessages("customProvider", {
   "customProvider.list.empty": "No custom endpoints yet.",
   "customProvider.list.label": "Custom endpoints",
   "customProvider.list.apiKeySaved": "API key saved",
+  "customProvider.list.apiKeyUnreadable": "API key unreadable, enter it again",
   "customProvider.list.runsOn": "Runs on {name}",
   "customProvider.list.editLabel": "Edit {name}",
   "customProvider.list.deleteLabel": "Delete {name}",

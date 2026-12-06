@@ -264,6 +264,7 @@ export const messages = {
   "customProvider.list.empty": "Brak własnych endpointów.",
   "customProvider.list.label": "Własne endpointy",
   "customProvider.list.apiKeySaved": "Klucz API zapisany",
+  "customProvider.list.apiKeyUnreadable": "Klucz API nieczytelny, wpisz go ponownie",
   "customProvider.list.runsOn": "Działa w {name}",
   "customProvider.list.editLabel": "Edytuj: {name}",
   "customProvider.list.deleteLabel": "Usuń: {name}",

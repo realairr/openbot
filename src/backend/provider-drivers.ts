@@ -1030,6 +1030,7 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
                 version: cli.version,
                 appDataDir: antigravityAppDataDir({ ...process.env, ...context.accountEnvironment }),
                 model,
+                providerVariables: context.providerEnvironment?.("antigravity") ?? {},
               }).pipe(Effect.mapError((failure) => providerFailure(failure.cause))),
       }),
     createProfileClient: (cli, timeout, context) =>

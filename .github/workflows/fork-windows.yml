@@ -1,0 +1,76 @@
+name: Fork Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "integration/windows-*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Check types
+        run: bun run --parallel typecheck:node typecheck:renderer
+
+      - name: Install remote desktop runtime
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun scripts/install-remote-desktop-runtime.ts win32 x64
+
+      - name: Install provider runtimes
+        run: |
+          bun scripts/install-codex-runtime.ts win32 x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun scripts/install-claude-runtime.ts win32 x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun scripts/install-grok-runtime.ts win32 x64
+
+      - name: Build unsigned Windows installer
+        run: bun run dist:win
+
+      - name: Verify the package and updater files
+        run: |
+          bun run verify:package:win --require-update-metadata
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun run verify:update-artifacts windows
+
+      - name: Write installer checksum
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installers = @(Get-ChildItem -LiteralPath dist -Filter '*.exe' -File)
+          if ($installers.Count -ne 1) { throw 'Expected one Windows installer.' }
+          $checksum = (Get-FileHash -LiteralPath $installers[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath dist/SHA256SUMS.txt -Encoding ascii -Value "$checksum  $($installers[0].Name)"
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: OpenBot-Windows-x64
+          path: |
+            dist/*.exe
+            dist/*.exe.blockmap
+            dist/latest.yml
+            dist/SHA256SUMS.txt
+          if-no-files-found: error

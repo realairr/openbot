@@ -462,7 +462,8 @@ export function createSidebarDataStore(deps: {
   function sectionLabel(sectionId: string): string {
     const { t } = currentText();
     if (sectionId === SIDEBAR_PEOPLE_SECTION_ID) return t("sidebar.section.people");
-    if (sectionId === SIDEBAR_UNASSIGNED_SECTION_ID) return t("sidebar.section.unassigned");
+    if (sectionId === SIDEBAR_UNASSIGNED_SECTION_ID)
+      return t(props.workspace === "chat" ? "agent.chat.section" : "sidebar.section.unassigned");
     const names = sidebarFolderAncestors(folderParents(), sectionId).flatMap((ancestorId) => {
       const name = customSectionById().get(ancestorId)?.name;
       return name === undefined ? [] : [name];

@@ -26,7 +26,7 @@ export function MenuMark(props: { on: boolean; mixed?: boolean }) {
 }
 
 function FolderCheck(props: { node: SidebarFolderNode }) {
-  const { filterFolders, listFilter, listFilterCount, setListFilter } = useSidebarScope();
+  const { filterFolders, listFilter, listFilterCount, props: sidebar, setListFilter } = useSidebarScope();
   const { t } = useText();
   const mark = () => sidebarFolderMark(props.node, listFilter().folders);
   return (
@@ -42,7 +42,9 @@ function FolderCheck(props: { node: SidebarFolderNode }) {
       }
     >
       <MenuMark on={mark() === "on"} mixed={mark() === "mixed"} />
-      <span>{props.node.name ?? t("sidebar.section.unassigned")}</span>
+      <span>
+        {props.node.name ?? t(sidebar.workspace === "chat" ? "agent.chat.section" : "sidebar.section.unassigned")}
+      </span>
       <span class="ui-menu-trailing">{listFilterCount({ folders: sidebarFolderTreeIds(props.node) })}</span>
     </DropdownMenu.CheckboxItem>
   );

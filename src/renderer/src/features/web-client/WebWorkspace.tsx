@@ -224,7 +224,7 @@ import {
 import { matchesShortcut } from "../../keyboard-shortcut-preference";
 import { queuedDeliveriesInOrder } from "../../queue-reconciliation";
 import { backgroundWorkKey } from "../conversation/background-work-key";
-import { hiddenAgentViewSections } from "../sidebar/sidebar-workspace";
+import { chatViewLayout, hiddenAgentViewSections } from "../sidebar/sidebar-workspace";
 import "katex/contrib/copy-tex";
 import "../../selection-copy";
 import type { CreationPreference } from "@openbot/ui/features/agents/agent-creation-model";
@@ -3514,7 +3514,9 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                       channelWaits={sidebarChannelWaitStates()}
                       channelPreviewsPending={!channels.state.listed}
                       agentMoods={sidebarAgentMoods()}
-                      layout={workspace.state.sidebarLayout}
+                      layout={
+                        chatsShown() ? chatViewLayout(workspace.state.sidebarLayout) : workspace.state.sidebarLayout
+                      }
                       hiddenSectionIds={
                         sidebarWorkspace() === "agent"
                           ? hiddenAgentViewSections(workspace.state.sidebarLayout, workspaceAgents())

@@ -25,9 +25,12 @@ export function SidebarAgentSection(sectionProps: { sectionId: string; depth: nu
   const custom = () => customSectionById().get(sectionId());
   const children = () => (custom() ? sectionChildren(sectionId()) : []);
   const name = () =>
-    sectionId() === SIDEBAR_UNASSIGNED_SECTION_ID ? t("sidebar.section.unassigned") : (custom()?.name ?? "");
+    sectionId() === SIDEBAR_UNASSIGNED_SECTION_ID
+      ? t(props.workspace === "chat" ? "agent.chat.section" : "sidebar.section.unassigned")
+      : (custom()?.name ?? "");
   const headed = () =>
-    (Boolean(custom()) || props.layout.sections.length > 0) && !(listFiltered() && custom() && chats().length === 0);
+    (Boolean(custom()) || props.workspace === "chat" || props.layout.sections.length > 0) &&
+    !(listFiltered() && custom() && chats().length === 0);
   const collapsed = () => headed() && sectionIsCollapsed(sectionId());
   return (
     <Show when={name() && (chats().length > 0 || custom())}>

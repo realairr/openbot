@@ -52,7 +52,9 @@ function SidebarEditTabsMenu() {
                 >
                   <MenuMark on={chosen(sidebarFolderTabId(folder.id))} />
                   <Folder class="agent-context-icon size-4" aria-hidden="true" />
-                  <span>{folder.name ?? t("sidebar.section.unassigned")}</span>
+                  <span>
+                    {folder.name ?? t(props.workspace === "chat" ? "agent.chat.section" : "sidebar.section.unassigned")}
+                  </span>
                   <span class="ui-menu-trailing">
                     {listFilterCount({ ...SIDEBAR_NO_LIST_FILTER, folders: sidebarFolderTreeIds(folder) })}
                   </span>
@@ -72,7 +74,9 @@ function SidebarTabTrigger(props: { tab: SidebarTab }) {
   const unread = () => sidebarTabs.tabUnreadCount(props.tab);
   const name = () => {
     if (props.tab.id === SIDEBAR_ALL_TAB_ID) return t("sidebar.tabs.all");
-    return props.tab.folder?.name ?? t("sidebar.section.unassigned");
+    return (
+      props.tab.folder?.name ?? t(sidebar.workspace === "chat" ? "agent.chat.section" : "sidebar.section.unassigned")
+    );
   };
   return (
     <SlidingTabs.Trigger value={props.tab.id} class="sidebar-tab" tabindex={sidebar.compact ? -1 : undefined}>

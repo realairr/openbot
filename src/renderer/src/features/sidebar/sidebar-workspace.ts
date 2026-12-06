@@ -86,3 +86,23 @@ export function hiddenAgentViewSections(
       .map(({ id }) => id),
   );
 }
+
+/** Merge the old automatic Chats folder into the default chat list for display. */
+export function chatViewLayout(layout: SidebarLayoutSnapshot): SidebarLayoutSnapshot {
+  const merged = new Set(
+    layout.sections.filter((section) => legacyFolderView(section.name) === "chat").map((section) => section.id),
+  );
+  if (merged.size === 0) return layout;
+  return {
+    ...layout,
+    sections: layout.sections
+      .filter((section) => !merged.has(section.id))
+      .map((section) => {
+        if (!section.parentId || !merged.has(section.parentId)) return section;
+        const { parentId: _parentId, ...root } = section;
+        return root;
+      }),
+    order: layout.order.filter((id) => !merged.has(id)),
+    agentAssignments: Object.fromEntries(Object.entries(layout.agentAssignments).filter(([, id]) => !merged.has(id))),
+  };
+}

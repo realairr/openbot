@@ -52,7 +52,7 @@ export function SidebarMoveToSubmenu(menuProps: { chatId: string }) {
               >
                 <Check class="agent-context-icon size-4" aria-hidden="true" />
               </Show>
-              <span>{t("sidebar.section.unassigned")}</span>
+              <span>{t(props.workspace === "chat" ? "agent.chat.section" : "sidebar.section.unassigned")}</span>
             </ContextMenu.Item>
             <ContextMenu.Separator />
             <ContextMenu.Item onSelectAfterClose={() => startCreateSection(menuProps.chatId)}>

@@ -806,7 +806,7 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
                   return id && id !== DEFAULT_PROVIDER_ACCOUNT_ID ? id : null;
                 };
                 const status = () => entryStatus(key);
-                // Fork: OpenRouter's tab can show only its free (`:free`) models.
+                // Fork: filter models explicitly marked free by the provider.
                 const [freeOnly, setFreeOnly] = createSignal(false);
                 const models = createMemo(() =>
                   pickerModels(entryModelOptions(key), props.customProviders).filter(
@@ -1123,7 +1123,7 @@ export function ProviderModelPicker(props: ProviderModelPickerProps) {
                         </Show>
                       </div>
                     </Show>
-                    <Show when={provider === "openrouter"}>
+                    <Show when={provider === "openrouter" || provider === "cline"}>
                       <div class="provider-model-effort">
                         <span>{t("provider.picker.freeOnly")}</span>
                         <Switch

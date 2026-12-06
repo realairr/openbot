@@ -254,6 +254,7 @@ export function pickerModels(
         free:
           (model.provider === "opencode" && isFreeOpencodeModel(model.id, name)) ||
           (model.provider === "openrouter" && model.id.endsWith(":free")) ||
+          (model.provider === "cline" && model.id.startsWith("cline-free/")) ||
           (piEndpointModel && isFreeOpencodeModelName(name)),
         variants: variants.has(model.id)
           ? [{ id: model.id, name: t("app.modelVariant.default") }, ...(variants.get(model.id) ?? [])]

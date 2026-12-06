@@ -48,7 +48,7 @@ import { DevWorktreeLabel } from "./DevWorktreeLabel";
 import { createSidebarAlertCards, SidebarAlertCards } from "./SidebarAlertCards";
 import { ServerUpgradeOffer } from "./server-upgrade-offer";
 import { useSidebar } from "./sidebar-context";
-import { hiddenAgentViewSections } from "./sidebar-workspace";
+import { chatViewLayout, hiddenAgentViewSections } from "./sidebar-workspace";
 
 const MOBILE_APP_DISMISSED_STORAGE_KEY = "openbot:mobile-app-card-dismissed";
 const CHROME_EXTENSION_DISMISSED_STORAGE_KEY = "openbot:chrome-extension-card-dismissed";
@@ -313,7 +313,7 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
         channelWaits={channelWaits()}
         channelPreviewsPending={!channels.state.listed}
         agentMoods={agentMoods()}
-        layout={sidebarLayout()}
+        layout={chatsShown() ? chatViewLayout(sidebarLayout()) : sidebarLayout()}
         hiddenSectionIds={
           workspace() === "agent" ? hiddenAgentViewSections(sidebarLayout(), workspaceAgents()) : undefined
         }

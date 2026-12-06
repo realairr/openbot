@@ -69,7 +69,7 @@ function providerLabel(id: string): string {
 function groupLabel(service: string): string {
   const separator = service.lastIndexOf("/");
   if (separator < 0) return service;
-  return `${service.slice(0, separator)} · ${providerLabel(service.slice(separator + 1))}`;
+  return `${service.slice(0, separator)} Â· ${providerLabel(service.slice(separator + 1))}`;
 }
 
 function openRouterLab(id: string): string {
@@ -239,13 +239,13 @@ export function pickerModels(
         if (name.startsWith(`${service}: `)) name = name.slice(service.length + 2);
       }
       if (model.provider === "hermes") {
-        const provider = name.indexOf(" · ");
+        const provider = name.indexOf(" Â· ");
         if (provider > 0) {
           service = name.slice(0, provider);
           name = name.slice(provider + 3);
         }
       }
-      name = name.replace(/^[\s:–—-]+/, "") || model.id;
+      name = name.replace(/^[\s:â€“â€”-]+/, "") || model.id;
       return {
         id: model.id,
         provider: model.provider,
@@ -254,7 +254,7 @@ export function pickerModels(
         free:
           (model.provider === "opencode" && isFreeOpencodeModel(model.id, name)) ||
           (model.provider === "openrouter" && model.id.endsWith(":free")) ||
-          (model.provider === "cline" && model.id.startsWith("cline-free/")) ||
+          (model.provider === "cline" && (model.id.startsWith("cline-free/") || /\(free\)$/iu.test(name.trim()))) ||
           (piEndpointModel && isFreeOpencodeModelName(name)),
         variants: variants.has(model.id)
           ? [{ id: model.id, name: t("app.modelVariant.default") }, ...(variants.get(model.id) ?? [])]

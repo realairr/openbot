@@ -6,6 +6,16 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.80.7] - 2026-12-06
+
+### Added
+
+- Filter the Cline model list to show free models only.
+
+### Fixed
+
+- Show chats from the old Chats folder together with the other chats.
+
 ## [0.80.6] - 2026-12-05
 
 ### Fixed

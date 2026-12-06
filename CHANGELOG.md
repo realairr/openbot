@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.80.8] - 2026-12-06
+
+### Fixed
+
+- Include Cline models marked (free) in the free model filter.
+
 ## [0.80.7] - 2026-12-06
 
 ### Added

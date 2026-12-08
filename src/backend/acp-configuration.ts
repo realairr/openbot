@@ -397,7 +397,17 @@ export class AcpConfiguration {
           (candidate) =>
             value.startsWith(`${candidate.value}-`) && isReasoningEffort(value.slice(candidate.value.length + 1)),
         );
-      if (notListed && !this.options.modelNotOffered) return yield* this.#modelNotOffered(value, models);
+      if (notListed && !this.options.modelNotOffered) {
+        // A session can list fewer models than the provider serves, for example after a slow start.
+        // The model may still be valid, so set it directly before saying the provider does not offer it.
+        yield* this.#setModel(thread, value).pipe(
+          Effect.catch((failure) =>
+            this.#modelSetRefused(failure.cause) ? this.#modelNotOffered(value, models) : Effect.fail(failure),
+          ),
+        );
+        thread.currentModelId = value;
+        continue;
+      }
       const selected = offered ?? (notListed ? value : undefined);
       if (!selected) continue;
       if (
@@ -541,6 +551,16 @@ export class AcpConfiguration {
           return yield* providerFailure(new Error(sourceText("error.provider.sessionSettingInvalid")));
       }
     });
+  }
+
+  #modelSetRefused(cause: unknown): boolean {
+    if (!(cause instanceof RequestError)) return false;
+    if (isMethodNotFound(cause)) return true;
+    const refused = this.options.modelNotOffered;
+    if (refused) return refused(cause);
+    if (cause.code === -32602) return true;
+    const detail = isRecord(cause.data) && typeof cause.data.message === "string" ? cause.data.message : "";
+    return /\binvalid model\b|\bmodel[_ ]?not[_ ]?found\b|\bmodel not supported\b/iu.test(`${cause.message} ${detail}`);
   }
 
   #modelNotOffered(model: string, models: readonly AcpModel[]): Effect.Effect<never, ProviderClientOperationError> {

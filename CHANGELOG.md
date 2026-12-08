@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.80.11] - 2026-12-08
+
+### Fixed
+
+- Run a Cursor model that its session did not list, such as Composer 2.5 after a slow start, instead
+  of saying that Cursor does not offer it. A model that Cursor rejects still gets that message.
+
 ## [0.80.10] - 2026-12-06
 
 ### Fixed

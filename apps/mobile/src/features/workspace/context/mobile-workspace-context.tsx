@@ -3346,6 +3346,15 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
           (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""),
       );
   }, [agents, activeServer.id, hiddenAgentIds, hostHiddenIds]);
+  const localServerKind = useCallback(
+    (serverId: string) =>
+      localServerLinks.computers.has(serverId)
+        ? ("computer" as const)
+        : localServerLinks.parents.has(serverId)
+          ? ("onComputer" as const)
+          : null,
+    [localServerLinks],
+  );
   const state = useMemo<MobileWorkspaceState>(() => {
     const serverChecks = (
       capabilities: ServerCapabilities,
@@ -3575,6 +3584,7 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
     collapsedSectionIds,
     hiddenChannelIds,
     hostHiddenIds,
+    localServerKind,
     supportsPushNotifications,
   ]);
   const value = useMemo<MobileWorkspaceContextValue>(() => ({ ...state, ...actions }), [state, actions]);

@@ -419,30 +419,6 @@
   --message-plain-danger: var(--openbot-danger);
 }
 
-.ui-bubble.message-bubble-commentary {
-  color: var(--openbot-text-muted);
-}
-
-.message-entry-agent .ui-bubble.message-bubble-commentary {
-  max-width: min(100%, max(220px, 33%), 360px);
-}
-
-.message-entry-agent .ui-bubble.message-bubble-commentary > .ui-bubble-content {
-  padding: 3px 8px;
-  font-size: var(--openbot-text-xs);
-  line-height: 1.35;
-}
-
-.message-bubble-commentary .message-copy {
-  font-size: var(--openbot-text-xs);
-  line-height: 1.35;
-}
-
-.ui-bubble.message-bubble-answer.ui-bubble-variant-muted > .ui-bubble-content {
-  border-color: color-mix(in srgb, var(--openbot-text-muted) 42%, transparent);
-  background: var(--openbot-bg-surface-raised);
-}
-
 :root .ui-bubble.message-bubble-colored.message-bubble-solid.message-bubble-solid-dark-text {
   --message-solid-text: var(--openbot-paper-text);
 }

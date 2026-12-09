@@ -6,6 +6,22 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.88.0] - 2026-12-09
+
+### Added
+
+- Carry the fork's own work onto upstream 0.85: the memory switch, lean mode, the consolidated usage
+  rail with the Discord toggle and the FreeLLMAPI and NVIDIA entries, the OpenRouter route and provider
+  picker, the chats/agents/subagents tabs, full messages without the truncation button, and the chat
+  limit of 1000.
+- Upstream's new pages and features: dashboard, email and CRM, retry of a turn, plan steps, usage that
+  could not be read, the queue welcome, and the graphics switch on Windows.
+- Compact a chat before the provider's prompt cache expires, so the rebuild is cheap.
+- Show the OpenRouter credit balance in the usage card: what is left, what was spent of what was
+  bought, the NBP rate of the day and the time of the reading.
+- Tell provider accounts apart: "API key 1" and "API key 2", and the note that two accounts share an
+  email.
+
 ## [0.80.11] - 2026-12-08
 
 ### Fixed

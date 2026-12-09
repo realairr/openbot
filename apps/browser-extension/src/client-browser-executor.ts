@@ -651,6 +651,10 @@ export async function runCommand(command: ClientBrowserCommand, context: Command
         await context.allow("site", url, "");
         await chrome.tabs.remove(id);
         return result("Closed the tab.", null);
+      default: {
+        const unsupported: never = command;
+        throw new BrowserCommandError("failed", `OpenBot does not know ${String(unsupported)}.`);
+      }
     }
   } catch (error) {
     if (!(error instanceof DialogBlocks)) throw error;

@@ -27,6 +27,7 @@ import {
   Plug,
   Settings,
   Sparkles,
+  Split,
   Store,
   toast,
   Waypoints,
@@ -229,48 +230,52 @@ function UsageRings(props: {
     >
       <svg class="window-rail-usage-ring" viewBox={`0 0 ${RING.size} ${RING.size}`} fill="none" aria-hidden="true">
         <For each={windows()} keyed={false}>
-          {(window, index) => (
-            <g>
-              <circle
-                class="window-rail-usage-track"
-                cx={RING.size / 2}
-                cy={RING.size / 2}
-                r={outerRadius - index * RING.spacing}
-                stroke-width={RING.stroke}
-              />
-              <Show when={window().remainingPercent > 0}>
+          {(window, index) => {
+            // Fork: a ring fills with what is used, unless the window counts free requests left.
+            const percent = () => (window().showRemaining ? window().remainingPercent : window().usedPercent);
+            return (
+              <g>
                 <circle
-                  class="window-rail-usage-arc"
-                  data-usage-tone={window().tone}
+                  class="window-rail-usage-track"
                   cx={RING.size / 2}
                   cy={RING.size / 2}
                   r={outerRadius - index * RING.spacing}
                   stroke-width={RING.stroke}
-                  stroke-linecap="round"
-                  pathLength={100}
-                  stroke-dasharray={`${window().remainingPercent} 100`}
                 />
-              </Show>
-              <Show
-                when={paceShown() ? usagePaceRemainingPercent(window().durationMins, window().resetsAt, now()) : null}
-              >
-                {(pace) => {
-                  const tick = () => paceTick(outerRadius - index * RING.spacing, pace());
-                  return (
-                    <line
-                      class="window-rail-usage-pace"
-                      x1={tick().x1}
-                      y1={tick().y1}
-                      x2={tick().x2}
-                      y2={tick().y2}
-                      stroke-width={1.5}
-                      stroke-linecap="round"
-                    />
-                  );
-                }}
-              </Show>
-            </g>
-          )}
+                <Show when={percent() > 0}>
+                  <circle
+                    class="window-rail-usage-arc"
+                    data-usage-tone={window().tone}
+                    cx={RING.size / 2}
+                    cy={RING.size / 2}
+                    r={outerRadius - index * RING.spacing}
+                    stroke-width={RING.stroke}
+                    stroke-linecap="round"
+                    pathLength={100}
+                    stroke-dasharray={`${percent()} 100`}
+                  />
+                </Show>
+                <Show
+                  when={paceShown() ? usagePaceRemainingPercent(window().durationMins, window().resetsAt, now()) : null}
+                >
+                  {(pace) => {
+                    const tick = () => paceTick(outerRadius - index * RING.spacing, pace());
+                    return (
+                      <line
+                        class="window-rail-usage-pace"
+                        x1={tick().x1}
+                        y1={tick().y1}
+                        x2={tick().x2}
+                        y2={tick().y2}
+                        stroke-width={1.5}
+                        stroke-linecap="round"
+                      />
+                    );
+                  }}
+                </Show>
+              </g>
+            );
+          }}
         </For>
         <Show when={unavailable()}>
           <circle
@@ -889,6 +894,20 @@ export function PageRail(props: PageRailProps) {
           <RailButton label={t("app.rail.agents")} current={props.current === "agents"} onClick={props.onAgents}>
             <Bot aria-hidden="true" />
           </RailButton>
+          <Show when={props.onChats}>
+            {(open) => (
+              <RailButton label={t("agent.chat.section")} current={props.current === "chats"} onClick={open()}>
+                <MessageSquare aria-hidden="true" />
+              </RailButton>
+            )}
+          </Show>
+          <Show when={props.onSubagents}>
+            {(open) => (
+              <RailButton label={t("agent.subagent.section")} current={props.current === "subagents"} onClick={open()}>
+                <Split aria-hidden="true" />
+              </RailButton>
+            )}
+          </Show>
           <For each={pages().filter((page) => props.pinned.includes(page.id))} keyed={(page) => page.id}>
             {(page) => (
               <RailButton

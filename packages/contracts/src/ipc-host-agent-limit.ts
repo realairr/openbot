@@ -2,7 +2,9 @@ import { INPUT_LIMITS } from "./input-limits";
 import { integerInRange } from "./ipc-bounded-values";
 import { isDynamicRecord } from "./runtime-values";
 
-export const HOST_AGENT_LIMIT_DEFAULT = 100;
+// Fork: there is no practical host limit; upstream defaulted to 100 agents, which stopped large
+// histories from compacting (a /compact helper is an agent too).
+export const HOST_AGENT_LIMIT_DEFAULT = 100_000;
 export const HOST_AGENT_LIMIT_MAX = INPUT_LIMITS.hostAgents;
 
 export interface HostAgentLimit {

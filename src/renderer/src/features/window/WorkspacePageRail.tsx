@@ -12,6 +12,7 @@ import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { appPort } from "../../app-port";
 import { useLayout } from "../../layout";
 import { WorkflowsPage } from "../../lazy-views";
+import { useNavigation } from "../../navigation";
 import { usePlatform } from "../../platform";
 import { useProviders } from "../../providers";
 import { useCreditModels } from "../credits/credits-context";
@@ -53,6 +54,7 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
   const updates = useUpdates();
   const layout = useLayout();
   const whatsNew = useWhatsNew();
+  const { openWorkspace } = useNavigation();
   const { activeServer } = useServers();
   const { activeCustomProviders } = useProviders();
   const nvidiaConfigured = () =>
@@ -195,10 +197,9 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
           setPendingPluginSlug(provider);
           setSkillsMarketplaceOpen(true);
         }}
-        onAgents={() => {
-          windowPage.showAgents();
-          if (layout.sidebarClosed()) layout.setSidebarClosed(false);
-        }}
+        onAgents={() => openWorkspace("agent")}
+        onChats={() => openWorkspace("chat")}
+        onSubagents={() => openWorkspace("subagent")}
         onDashboard={dashboardRailAction()}
         onDashboardWindow={dashboardWindowAction()}
         onWorkflows={() => windowPage.openWorkflows(null)}

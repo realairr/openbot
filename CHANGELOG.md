@@ -6,6 +6,17 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.88.2] - 2026-12-09
+
+### Fixed
+
+- `/compact` nie zatrzymuje się na limicie 100 agentów („A host can have up to 100 agents”).
+  Domyślny limit hosta podniesiony do 100 000, a maksimum w ustawieniach serwera tak samo.
+- Pierścienie limitów na pasku znów pokazują zużycie: pełny pierścień = wykorzystany limit.
+  Liczba pozostałych darmowych żądań nadal rysuje się jako pozostała.
+- Wróciły przyciski **Czaty** i **Subagenci** na pasku obok **Agentów** — po scaleniu z upstreamem
+  został sam przycisk Agentów, więc czatów i subagentów nie dało się przełączyć.
+
 ## [0.88.1] - 2026-12-09
 
 ### Fixed

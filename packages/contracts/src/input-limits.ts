@@ -76,7 +76,8 @@ export const INPUT_LIMITS = {
   mimeType: 255,
   path: 4_096,
   agents: 1000,
-  hostAgents: 500,
+  // Fork: effectively no host limit; upstream used 500.
+  hostAgents: 100_000,
   sidebarSections: 100,
   sidebarSectionName: 40,
   browserTabs: 25,

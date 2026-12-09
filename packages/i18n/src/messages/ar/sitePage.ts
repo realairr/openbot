@@ -32,7 +32,7 @@ export const messages = {
   "sitePage.connect.failure.exchange": "لم يؤكد {name} الاتصال. أعد المحاولة.",
   "sitePage.connect.failure.enterprise": "اربط مساحة عمل Slack واحدة، لا مؤسسة كاملة.",
   "sitePage.connect.failure.takenSlack":
-    "يوجد خادم OpenBot آخر يرد بالفعل على مساحة عمل Slack هذه. افصله على ذلك الخادم، ثم أعد المحاولة.",
+    "يوجد خادم OpenBot آخر يرد بالفعل على مساحة عمل Slack هذه. افصله على ذلك الخادم، أو اطلب من مسؤول Slack إزالة تطبيق OpenBot من مساحة العمل. ثم أعد المحاولة.",
   "sitePage.connect.failure.takenDiscord":
     "يوجد خادم OpenBot آخر يرد بالفعل على خادم Discord هذا. افصله على ذلك الخادم، ثم أعد المحاولة.",
   "sitePage.connect.failure.unavailable": "لا يمكن لـ OpenBot الاتصال بـ {name} الآن. أعد المحاولة لاحقًا.",
@@ -459,7 +459,7 @@ export const messages = {
   "sitePage.site.plugins.summary": "تطبيقات ومهارات يمكن للوكيل استخدامها.",
   "sitePage.site.plugins.index": "تصفّح الإضافات",
   "sitePage.site.resources": "الموارد",
-  "sitePage.site.resources.summary": "الشيفرة المصدرية لـ OpenBot مفتوحة.",
+  "sitePage.site.resources.summary": "الشيفرة المصدرية لـ OpenBot متاحة على GitHub.",
   "sitePage.site.sourceCode": "الشيفرة المصدرية",
   "sitePage.site.download.description": "macOS وWindows وLinux",
   "sitePage.site.changelog": "سجل التغييرات",

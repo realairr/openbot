@@ -65,6 +65,7 @@ export interface AcpConfigurationOptions {
   setsConfigOnlyOnChange?: boolean;
   modelSetUnsaved?: ((error: RequestError) => boolean) | undefined;
   modelNotOffered?: ((error: RequestError) => boolean) | undefined;
+  listedModelRefused?: ((error: RequestError) => boolean) | undefined;
   modelConfigId?: string | undefined;
   configSetUnsaved?: ((error: RequestError) => boolean) | undefined;
   configConflict?: ((error: unknown) => boolean) | undefined;
@@ -372,7 +373,7 @@ export class AcpConfiguration {
             thread.configOptions = response.configOptions;
           } else {
             this.#modelConfigMissing.add(connection);
-            yield* this.#setModel(thread, value);
+            yield* this.#setModel(thread, value, models);
           }
         }
         thread.currentModelId = value;
@@ -380,7 +381,7 @@ export class AcpConfiguration {
       }
       if (!option) {
         if (category === "model" && thread.currentModelId !== value) {
-          yield* this.#setModel(thread, value);
+          yield* this.#setModel(thread, value, models);
           thread.currentModelId = value;
         }
         continue;
@@ -400,7 +401,7 @@ export class AcpConfiguration {
       if (notListed && !this.options.modelNotOffered) {
         // A session can list fewer models than the provider serves, for example after a slow start.
         // The model may still be valid, so set it directly before saying the provider does not offer it.
-        yield* this.#setModel(thread, value).pipe(
+        yield* this.#setModel(thread, value, models).pipe(
           Effect.catch((failure) =>
             this.#modelSetRefused(failure.cause) ? this.#modelNotOffered(value, models) : Effect.fail(failure),
           ),
@@ -451,7 +452,9 @@ export class AcpConfiguration {
         }),
       ).pipe(
         Effect.catch((failure) =>
-          notListed && failure.cause instanceof RequestError && this.options.modelNotOffered?.(failure.cause)
+          failure.cause instanceof RequestError &&
+          ((notListed && this.options.modelNotOffered?.(failure.cause)) ||
+            (category === "model" && this.options.listedModelRefused?.(failure.cause)))
             ? this.#modelNotOffered(value, models)
             : Effect.fail(failure),
         ),
@@ -574,7 +577,11 @@ export class AcpConfiguration {
     });
   }
 
-  #setModel(thread: AcpConfigurationState, value: string): Effect.Effect<void, ProviderClientOperationError> {
+  #setModel(
+    thread: AcpConfigurationState,
+    value: string,
+    models: readonly AcpModel[],
+  ): Effect.Effect<void, ProviderClientOperationError> {
     this.#processModel = null;
     return this.#timed("session/set_model", () =>
       this.#connection(thread).request("session/set_model", {
@@ -585,6 +592,8 @@ export class AcpConfiguration {
       Effect.asVoid,
       Effect.catch((failure) => {
         const unsaved = this.options.modelSetUnsaved;
+        if (failure.cause instanceof RequestError && this.options.listedModelRefused?.(failure.cause))
+          return this.#modelNotOffered(value, models);
         if (!(failure.cause instanceof RequestError && unsaved?.(failure.cause))) return Effect.fail(failure);
         logger.warn("An agent changed the session model but did not save it as its default.", {
           provider: this.options.provider,
@@ -661,7 +670,7 @@ export class AcpConfiguration {
 
 const METHOD_NOT_FOUND = -32601;
 
-function isMethodNotFound(error: unknown): boolean {
+export function isMethodNotFound(error: unknown): boolean {
   return error instanceof RequestError && error.code === METHOD_NOT_FOUND;
 }
 

@@ -1,17 +1,15 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
-import { EventEmitter, once } from "node:events";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { type AgentModelOption, type AgentSummary, LEGACY_AGENT_REASONING_EFFORTS } from "@openbot/contracts/ipc";
+import { type AgentEvent, type AgentModelOption, LEGACY_AGENT_REASONING_EFFORTS } from "@openbot/contracts/ipc";
 import {
   createTeamProtocolV2Request,
   decodeTeamProtocolSupportV9,
   decodeTeamProtocolV2AuthFrame,
-  decodeTeamProtocolV2EventFrame,
   decodeTeamProtocolV2RpcFrame,
   encodeTeamProtocolV2Frame,
   TEAM_APP_VERSION_HEADER,
@@ -22,8 +20,8 @@ import {
   teamProtocolV2AuthenticationTranscript,
 } from "@openbot/contracts/team-protocol";
 import {
+  CONVERSATION_DELTA_ITEM_TYPE_CAPABILITY,
   expandTeamCapabilitiesV10,
-  LARGE_AGENT_ROSTER_CAPABILITY,
   TEAM_PROTOCOL_V10_BASELINE_CAPABILITIES,
   TEAM_WEB_CLIENT_PROTOCOL,
   teamCapabilitiesForProtocol,
@@ -31,11 +29,15 @@ import {
   teamCapabilityLists,
   teamWebRtcClientProtocol,
 } from "@openbot/contracts/team-protocol/current";
+import { optionalTeamEvent } from "@openbot/contracts/team-protocol/optional-events";
 import {
   TEAM_REASONING_EFFORTS,
   TEAM_REASONING_EFFORTS_CAPABILITY,
 } from "@openbot/contracts/team-protocol/reasoning-efforts-v1";
-import { decodeTeamProtocolV8BaseCurrentEvent } from "@openbot/contracts/team-protocol/v8-base-adapter";
+import {
+  decodeTeamProtocolV8BaseCurrentEvent,
+  encodeTeamProtocolV8BaseCurrentEvent,
+} from "@openbot/contracts/team-protocol/v8-base-adapter";
 import { TEAM_LONG_CAPABILITY_LISTS_CAPABILITY, TEAM_PROTOCOL_V9 } from "@openbot/contracts/team-protocol/v9";
 import {
   decodeTeamProtocolSupportV10,
@@ -98,7 +100,6 @@ const { TeamStore } = await import("../src/main/team-store");
 const { TeamWebRtcBridge } = await import("../src/main/team-webrtc-bridge");
 const { TeamWebRtcHostPeer } = await import("../src/main/team-webrtc-host-peer");
 const { RemoteWorkflowError } = await import("../src/main/remote-service-effects");
-const { RemoteEventStream } = await import("../src/main/remote-server-event-stream");
 const { RemoteServerClient } = await import("../src/main/remote-server-client");
 const { AGENT_ACCESS_FILE, AgentAccessStore } = await import("../src/main/agent-access-store");
 
@@ -365,6 +366,8 @@ try {
       answerViewDialog: unused,
       importSignIn: unused,
       answerHttpSignIn: unused,
+      changeElementNotes: unused,
+      takeElementNotes: unused,
     },
     sidebarLayout: sidebar,
     agentAccess: access,
@@ -740,112 +743,50 @@ try {
     return { status: frame.error.status, code: frame.error.code };
   });
 
-  await step("A current peer receives the full list and runtime state above 100 entries", async () => {
-    assert.ok(protocol10Set.expanded.includes(LARGE_AGENT_ROSTER_CAPABILITY));
-    assert.ok(!protocol9List.includes(LARGE_AGENT_ROSTER_CAPABILITY));
-    const roster = Array.from({ length: 101 }, (_, index) => ({
-      ...source,
-      id: `agent-roster-${index}`,
-      avatarSeed: `roster-${index}`,
-    }));
-    const originalList = hostAgents.listAgents;
-    hostAgents.listAgents = () => roster;
-    const server = {
-      id: identity.serverId,
-      name: "Team protocol fixture",
-      apiUrl,
-      fingerprint: "fixture",
-      username: "test",
-      encryptedToken: "fixture",
-      remoteDesktopAvailable: false,
-      role: "member" as const,
+  await step("Conversation-delta itemType capability gates wire encoding and decoding", async () => {
+    assert.ok(teamCapabilitiesForProtocol(TEAM_PROTOCOL_V10).includes(CONVERSATION_DELTA_ITEM_TYPE_CAPABILITY));
+    assert.ok(!teamCapabilitiesForProtocol(TEAM_PROTOCOL_V9).includes(CONVERSATION_DELTA_ITEM_TYPE_CAPABILITY));
+    const deltaEvent: Extract<AgentEvent, { type: "conversation-delta" }> = {
+      type: "conversation-delta",
+      agentId: source.id,
+      threadId: "thread-1",
+      turnId: "turn-1",
+      messageId: "turn-1:reasoning",
+      delta: "First check the tag.",
+      createdAt: "2026-12-07T10:00:00.000Z",
+      revision: 4,
+      itemType: "commentary",
     };
-    const compatibility = await Effect.runPromise(desktop.negotiateCompatibility(apiUrl));
-    const onUnusedEvent = () => {};
-    const forward = new EventEmitter();
-    const events = new RemoteEventStream({
-      appVersion: CLIENT_VERSION,
-      servers: {
-        activeServerId: server.id,
-        servers: [server],
-        require: () => server,
-        find: () => server,
-        has: () => true,
-        token: () => token,
-      },
-      client: {
-        ensureCompatibility: () => Effect.succeed(compatibility),
-        requestProtocol: (value) => desktop.requestProtocol(value),
-      },
-      connections: {
-        markConnected: onUnusedEvent,
-        setState: onUnusedEvent,
-        setCompatibility: onUnusedEvent,
-        compatibilityFor: () => compatibility,
-        reportError: (_id, error) => forward.emit("error", error),
-        reportUnreachable: onUnusedEvent,
-      },
-      agents: {
-        refreshAgentState: () => Effect.void,
-        forward: (_id, event) =>
-          Effect.sync(() => {
-            forward.emit(event.type, event);
-          }),
-      },
-      transport: null,
-      onServerIdentity: onUnusedEvent,
-      onPresence: onUnusedEvent,
-      onDirectMessage: onUnusedEvent,
-      onDirectTyping: onUnusedEvent,
-      onHostRestart: onUnusedEvent,
-      onHostAppearance: onUnusedEvent,
-      onMachineAlert: onUnusedEvent,
-      onLiveVoice: onUnusedEvent,
-      onOffline: onUnusedEvent,
-      onChanged: onUnusedEvent,
-    });
-    try {
-      const relay = await connectWebRtc("peer-large-roster");
-      const lists = teamCapabilityLists(TEAM_PROTOCOL_V10, teamCapabilitiesForProtocol(TEAM_PROTOCOL_V10));
-      const from = relay.bridge.sent.length;
-      const relaySnapshot = relay.bridge.from("events", from, (data) => {
-        const frame = decodeTeamProtocolV2EventFrame(data);
-        if (frame.type !== "event" || !isRecord(frame.payload) || frame.payload.type !== "runtime-snapshot")
-          return null;
-        return frame;
-      });
-      const directSnapshot = once(forward, "runtime-snapshot");
-      await Effect.runPromise(events.start());
-      await relay.call("/v1/compatibility", lists);
-      await directSnapshot;
-      relay.bridge.emit(
-        "data",
-        "peer-large-roster",
-        "events",
-        encodeTeamProtocolV2Frame({
-          version: 2,
-          type: "event-control",
-          control: { type: "runtime-snapshot-request" },
-        }),
-      );
-      const [[snapshot], frame] = await Promise.all([directSnapshot, relaySnapshot]);
-      assert.equal(snapshot.snapshot.agents.length, roster.length);
-      assert.equal(decodeTeamProtocolV8BaseCurrentEvent(frame.payload).kind, "invalid");
-      const decoded = decodeTeamProtocolV8BaseCurrentEvent(frame.payload, true);
-      assert.ok(decoded.kind === "known" && decoded.event.type === "runtime-snapshot");
-      assert.equal(decoded.event.snapshot.agents.length, roster.length);
-      const changed = once(forward, "agents-changed");
-      hostAgents.emit("event", { type: "agents-changed", agents: roster });
-      const [rosterEvent] = await changed;
-      assert.deepEqual(
-        rosterEvent.agents.map((entry: AgentSummary) => entry.id),
-        roster.map((entry) => entry.id),
-      );
-      return { entries: roster.length };
-    } finally {
-      await Effect.runPromise(events.stop());
-      hostAgents.listAgents = originalList;
-    }
+    const taskDeltaEvent: Extract<AgentEvent, { type: "agent-task-conversation-delta" }> = {
+      type: "agent-task-conversation-delta",
+      taskId: "task-1",
+      agentId: source.id,
+      threadId: "thread-1",
+      turnId: "turn-1",
+      messageId: "turn-1:reasoning",
+      delta: "First check the tag.",
+      createdAt: "2026-12-07T10:00:00.000Z",
+      revision: 4,
+      itemType: "commentary",
+    };
+
+    const enabledEncoded = encodeTeamProtocolV8BaseCurrentEvent(deltaEvent, { deltaItemType: true });
+    assert.ok(enabledEncoded !== null);
+    const enabledWire = record(JSON.parse(enabledEncoded), "enabled delta");
+    assert.equal(enabledWire.itemType, "commentary");
+    assert.deepEqual(decodeTeamProtocolV8BaseCurrentEvent(enabledWire), { kind: "known", event: deltaEvent });
+
+    const legacyEncoded = encodeTeamProtocolV8BaseCurrentEvent(deltaEvent);
+    assert.ok(legacyEncoded !== null);
+    const legacyWire = record(JSON.parse(legacyEncoded), "legacy delta");
+    assert.equal(Object.hasOwn(legacyWire, "itemType"), false);
+    const { itemType: _droppedDeltaType, ...legacyDelta } = deltaEvent;
+    assert.deepEqual(decodeTeamProtocolV8BaseCurrentEvent(legacyWire), { kind: "known", event: legacyDelta });
+
+    assert.deepEqual(optionalTeamEvent(taskDeltaEvent, { deltaItemType: true }), taskDeltaEvent);
+    const { itemType: _droppedTaskType, ...legacyTaskDelta } = taskDeltaEvent;
+    assert.deepEqual(optionalTeamEvent(taskDeltaEvent), legacyTaskDelta);
+    return { capability: CONVERSATION_DELTA_ITEM_TYPE_CAPABILITY };
   });
 
   report.passed = report.steps.every((entry) => entry.passed);

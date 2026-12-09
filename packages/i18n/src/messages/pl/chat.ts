@@ -692,4 +692,5 @@ export const messages = {
   "chat.feedbackWithdrawn.badge": "Usunięte",
   "chat.feedbackWithdrawn.body":
     "Twojego zgłoszenia nie ma już na GitHubie. Aby wysłać poprawione zgłoszenie, poproś o to agenta.",
+  "chat.message.failedBeforeText": "Agent nie napisał odpowiedzi. Wyślij wiadomość, aby kontynuować.",
 } as const satisfies PartialTranslation<typeof source>;

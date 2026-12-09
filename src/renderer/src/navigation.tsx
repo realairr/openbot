@@ -200,7 +200,7 @@ const Navigation = createSimpleContext({
         selectAgent(agentId);
         return;
       }
-      if (!selectAgent(agentId) && platform.chatWindow) return;
+      if (!selectAgent(agentId) && platform.secondaryWindow) return;
       void openAgentMessage(agentId, messageId);
     }
 

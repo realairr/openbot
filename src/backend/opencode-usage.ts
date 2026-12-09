@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -50,22 +50,49 @@ const AuthFile = Schema.Struct({
   "opencode-go": Schema.optionalKey(Schema.Unknown),
   opencode: Schema.optionalKey(Schema.Unknown),
 });
-const StoredKey = Schema.Struct({
-  type: Schema.Literal("key"),
-  key: Schema.String,
-  metadata: Schema.optionalKey(Schema.NullOr(Schema.Struct({ server: Schema.optionalKey(Schema.Unknown) }))),
+const StoredMetadata = Schema.optionalKey(
+  Schema.NullOr(
+    Schema.Struct({ server: Schema.optionalKey(Schema.Unknown), orgID: Schema.optionalKey(Schema.Unknown) }),
+  ),
+);
+const StoredKey = Schema.Struct({ type: Schema.Literal("key"), key: Schema.String, metadata: StoredMetadata });
+const StoredSignIn = Schema.Struct({
+  type: Schema.Literal("oauth"),
+  access: Schema.String,
+  expires: Schema.Finite,
+  metadata: StoredMetadata,
 });
+const StoredCredential = Schema.Union([StoredKey, StoredSignIn]);
+type StoredCredential = typeof StoredCredential.Type;
+
+interface GoUsageCredential {
+  readonly token: string;
+  readonly workspace?: string;
+}
 
 export const readOpenCodeGoUsage = Effect.fn("OpenCode.readGoUsage")(function* (apiKey: string | null) {
-  const keys = apiKey ? [apiKey] : yield* readOwnKeys();
-  for (const key of keys) {
-    const usage = yield* readGoUsage(key);
+  const credentials = apiKey ? [{ token: apiKey }] : yield* readOwnCredentials();
+  for (const credential of credentials) {
+    const usage = yield* readGoUsage(credential);
     if (usage) return usage;
   }
   return NO_USAGE;
 });
 
-const readOwnKeys = Effect.fn("OpenCode.readOwnKeys")(function* () {
+function distinctCredentials(candidates: readonly (GoUsageCredential | undefined)[]): GoUsageCredential[] {
+  const credentials: GoUsageCredential[] = [];
+  for (const candidate of candidates) {
+    if (candidate && !credentials.some((credential) => credential.token === candidate.token))
+      credentials.push(candidate);
+  }
+  return credentials;
+}
+
+function keyCredential(key: string | undefined): GoUsageCredential | undefined {
+  return key ? { token: key } : undefined;
+}
+
+const readOwnCredentials = Effect.fn("OpenCode.readOwnCredentials")(function* () {
   const env = process.env;
   const dataDirectory = openCodeDataDirectory(env);
   const inlineAuth = env.OPENCODE_AUTH_CONTENT;
@@ -80,8 +107,17 @@ const readOwnKeys = Effect.fn("OpenCode.readOwnKeys")(function* () {
   const consoleFile = authFileApiKey(authFile, "opencode");
   const consoleFileKey = consoleFile?.servedByConsole ? consoleFile.key.trim() : undefined;
   const databasePath = openCodeDatabasePath(env);
-  const consoleKey = inlineAuth || !databasePath ? undefined : yield* readConsoleKey(databasePath);
-  return [...new Set([consoleKey, goKey, consoleFileKey].filter((key): key is string => Boolean(key)))];
+  const storedKeysPath = inlineAuth ? null : databasePath;
+  const consoleCredential = storedKeysPath ? yield* readConsoleServedCredential(storedKeysPath, "opencode") : undefined;
+  const storedGoCredential = storedKeysPath
+    ? yield* readConsoleServedCredential(storedKeysPath, OPENCODE_GO_PROVIDER)
+    : undefined;
+  return distinctCredentials([
+    consoleCredential,
+    storedGoCredential,
+    keyCredential(goKey),
+    keyCredential(consoleFileKey),
+  ]);
 });
 
 const AuthFileEntries = Schema.Record(Schema.String, Schema.Unknown);
@@ -102,8 +138,7 @@ const readAuthFileProviders = Effect.fn("OpenCode.readAuthFileProviders")(functi
 });
 
 const PROVIDER_CREDENTIAL_QUERY = "SELECT 1 FROM credential WHERE integration_id = ? AND active IS NOT 0 LIMIT 1";
-const OTHER_PROVIDER_CREDENTIAL_QUERY =
-  "SELECT 1 FROM credential WHERE integration_id != ? AND active IS NOT 0 LIMIT 1";
+const ACTIVE_CREDENTIAL_PROVIDERS_QUERY = "SELECT DISTINCT integration_id FROM credential WHERE active IS NOT 0";
 
 const hasStoredCredential = Effect.fn("OpenCode.hasStoredCredential")(function* (
   env: NodeJS.ProcessEnv,
@@ -126,14 +161,100 @@ export const hasOpenCodeProviderKey = Effect.fn("OpenCode.hasProviderKey")(funct
   return yield* hasStoredCredential(env, PROVIDER_CREDENTIAL_QUERY, provider);
 });
 
-function hasProviderKeyVariable(env: NodeJS.ProcessEnv): boolean {
-  return Object.entries(env).some(([name, value]) => name.toUpperCase().endsWith("_API_KEY") && Boolean(value?.trim()));
+const readStoredCredentialProviders = Effect.fn("OpenCode.readStoredCredentialProviders")(function* (
+  env: NodeJS.ProcessEnv,
+) {
+  const databasePath = openCodeDatabasePath(env);
+  if (env.OPENCODE_AUTH_CONTENT || !databasePath) return [];
+  return yield* Effect.try({
+    try: () =>
+      readOpenCodeDatabase(databasePath, (database) =>
+        database
+          .prepare(ACTIVE_CREDENTIAL_PROVIDERS_QUERY)
+          .all()
+          .flatMap((row) => (typeof row.integration_id === "string" ? [row.integration_id] : [])),
+      ),
+    catch: (cause) => new OpenCodeUsageFailed({ cause }),
+  }).pipe(Effect.orElseSucceed((): string[] => []));
+});
+
+export interface OpenCodeMediaProviders {
+  readonly paysForMedia: (provider: string) => boolean;
+  readonly paysForMediaKey: (variable: string) => boolean;
 }
 
-export const hasOpenCodeMediaSignIn = Effect.fn("OpenCode.hasMediaSignIn")(function* (env: NodeJS.ProcessEnv) {
-  if (hasProviderKeyVariable(env)) return true;
-  if ((yield* readAuthFileProviders(env)).some((provider) => provider !== OPENCODE_GO_PROVIDER)) return true;
-  return yield* hasStoredCredential(env, OTHER_PROVIDER_CREDENTIAL_QUERY, OPENCODE_GO_PROVIDER);
+const OPENCODE_CATALOG_KEYS = ["models-dev:v3:catalog", "models-dev:v2:catalog"] as const;
+
+const MEDIA_PROVIDERS_WITHOUT_CATALOG: OpenCodeMediaProviders = {
+  paysForMedia: (provider) => provider !== OPENCODE_GO_PROVIDER,
+  paysForMediaKey: () => true,
+};
+
+const CatalogMeta = Schema.fromJsonString(Schema.Struct({ digest: Schema.String }));
+const CatalogBody = Schema.Record(Schema.String, Schema.Unknown);
+const Catalog = Schema.fromJsonString(
+  Schema.Struct({ digest: Schema.String, body: Schema.Union([CatalogBody, Schema.fromJsonString(CatalogBody)]) }),
+);
+const decodeCatalogProvider = Schema.decodeUnknownOption(
+  Schema.Struct({
+    env: Schema.optionalKey(Schema.Array(Schema.String)),
+    models: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+  }),
+);
+const isMediaModel = Schema.is(Schema.Struct({ type: Schema.Literals(["image", "video"]) }));
+
+let catalogCache: { readonly source: string; readonly media: OpenCodeMediaProviders } | null = null;
+
+function mediaProvidersOf(body: typeof CatalogBody.Type): OpenCodeMediaProviders {
+  const providers = new Set(["opencode"]);
+  const keys = new Set(["OPENCODE_API_KEY"]);
+  for (const [id, entry] of Object.entries(body)) {
+    const provider = decodeCatalogProvider(entry);
+    if (Option.isNone(provider) || !Object.values(provider.value.models ?? {}).some(isMediaModel)) continue;
+    providers.add(id);
+    for (const name of provider.value.env ?? []) keys.add(name.toUpperCase());
+  }
+  return { paysForMedia: (provider) => providers.has(provider), paysForMediaKey: (variable) => keys.has(variable) };
+}
+
+function readCatalogMediaProviders(database: DatabaseSync, databasePath: string): OpenCodeMediaProviders {
+  const select = database.prepare("SELECT value FROM kv WHERE key = ?");
+  for (const key of OPENCODE_CATALOG_KEYS) {
+    const meta = Schema.decodeUnknownOption(CatalogMeta)(select.get(`${key}:meta`)?.value);
+    if (Option.isNone(meta)) continue;
+    const source = `${databasePath}\n${key}\n${meta.value.digest}`;
+    if (catalogCache?.source === source) return catalogCache.media;
+    const catalog = Schema.decodeUnknownOption(Catalog)(select.get(key)?.value);
+    const media = Option.isSome(catalog) ? mediaProvidersOf(catalog.value.body) : MEDIA_PROVIDERS_WITHOUT_CATALOG;
+    if (Option.isNone(catalog) || catalog.value.digest === meta.value.digest) catalogCache = { source, media };
+    return media;
+  }
+  return MEDIA_PROVIDERS_WITHOUT_CATALOG;
+}
+
+export const readOpenCodeMediaProviders = Effect.fn("OpenCode.readMediaProviders")(function* (env: NodeJS.ProcessEnv) {
+  const databasePath = openCodeDatabasePath(env);
+  if (!databasePath || !existsSync(databasePath)) return MEDIA_PROVIDERS_WITHOUT_CATALOG;
+  return yield* Effect.try({
+    try: () => readOpenCodeDatabase(databasePath, (database) => readCatalogMediaProviders(database, databasePath)),
+    catch: (cause) => new OpenCodeUsageFailed({ cause }),
+  }).pipe(Effect.orElseSucceed(() => MEDIA_PROVIDERS_WITHOUT_CATALOG));
+});
+
+function hasMediaKeyVariable(env: NodeJS.ProcessEnv, media: OpenCodeMediaProviders): boolean {
+  return Object.entries(env).some(([name, value]) => {
+    const variable = name.toUpperCase();
+    return variable.endsWith("_API_KEY") && media.paysForMediaKey(variable) && Boolean(value?.trim());
+  });
+}
+
+export const hasOpenCodeMediaSignIn = Effect.fn("OpenCode.hasMediaSignIn")(function* (
+  env: NodeJS.ProcessEnv,
+  media: OpenCodeMediaProviders,
+) {
+  if (hasMediaKeyVariable(env, media)) return true;
+  if ((yield* readAuthFileProviders(env)).some(media.paysForMedia)) return true;
+  return (yield* readStoredCredentialProviders(env)).some(media.paysForMedia);
 });
 
 const RefusedTurn = Schema.Struct({
@@ -183,7 +304,7 @@ function servedByOpenCodeConsole(server: unknown): boolean {
   return url !== null && `${url.origin}${url.pathname.replace(/\/+$/u, "")}` === OPENCODE_CONSOLE_URL;
 }
 
-function newestStoredKey(databasePath: string, integration: string) {
+function newestStoredCredential(databasePath: string, integration: string) {
   const row = readOpenCodeDatabase(databasePath, (database) =>
     database
       .prepare(
@@ -193,7 +314,20 @@ function newestStoredKey(databasePath: string, integration: string) {
       )
       .get(integration),
   );
-  return Schema.decodeUnknownOption(Schema.fromJsonString(StoredKey))(row?.value);
+  return Schema.decodeUnknownOption(Schema.fromJsonString(StoredCredential))(row?.value);
+}
+
+function signInExpired(expires: number, now: number): boolean {
+  return expires !== 0 && expires <= now;
+}
+
+function usageCredential(stored: StoredCredential, now: number): GoUsageCredential | undefined {
+  if (stored.type === "key") return keyCredential(stored.key.trim());
+  const orgID = stored.metadata?.orgID;
+  const workspace = typeof orgID === "string" ? orgID.trim() : "";
+  const token = stored.access.trim();
+  if (!token || !workspace || signInExpired(stored.expires, now)) return undefined;
+  return { token, workspace };
 }
 
 export const readOpenCodeStoredKey = Effect.fn("OpenCode.readStoredKey")(function* (
@@ -204,25 +338,33 @@ export const readOpenCodeStoredKey = Effect.fn("OpenCode.readStoredKey")(functio
   if (!databasePath) return null;
   return yield* Effect.try({
     try: () => {
-      const stored = newestStoredKey(databasePath, integration);
-      return Option.isSome(stored) ? stored.value.key.trim() || null : null;
+      const stored = newestStoredCredential(databasePath, integration);
+      return Option.isSome(stored) && stored.value.type === "key" ? stored.value.key.trim() || null : null;
     },
     catch: (cause) => new OpenCodeUsageFailed({ cause }),
   }).pipe(Effect.orElseSucceed(() => null));
 });
 
-const readConsoleKey = Effect.fn("OpenCode.readConsoleKey")(function* (databasePath: string) {
+const readConsoleServedCredential = Effect.fn("OpenCode.readConsoleServedCredential")(function* (
+  databasePath: string,
+  integration: "opencode" | typeof OPENCODE_GO_PROVIDER,
+) {
   return yield* Effect.try({
     try: () => {
-      const stored = newestStoredKey(databasePath, "opencode");
+      const stored = newestStoredCredential(databasePath, integration);
       if (Option.isNone(stored) || !servedByOpenCodeConsole(stored.value.metadata?.server)) return undefined;
-      return stored.value.key.trim() || undefined;
+      return usageCredential(stored.value, Date.now());
     },
     catch: (cause) => new OpenCodeUsageFailed({ cause }),
   }).pipe(Effect.orElseSucceed(() => undefined));
 });
 
-const readGoUsage = Effect.fn("OpenCode.readGoUsageWithKey")(function* (apiKey: string) {
+function goUsageHeaders(credential: GoUsageCredential): Record<string, string> {
+  const authorization = { Authorization: `Bearer ${credential.token}` };
+  return credential.workspace ? { ...authorization, "x-opencode-org-id": credential.workspace } : authorization;
+}
+
+const readGoUsage = Effect.fn("OpenCode.readGoUsageWithKey")(function* (credential: GoUsageCredential) {
   return yield* Effect.acquireUseRelease(
     Effect.sync(() => new AbortController()),
     (controller) =>
@@ -230,7 +372,7 @@ const readGoUsage = Effect.fn("OpenCode.readGoUsageWithKey")(function* (apiKey: 
         const response = yield* Effect.tryPromise({
           try: () =>
             fetch(OPENCODE_GO_USAGE_URL, {
-              headers: { Authorization: `Bearer ${apiKey}` },
+              headers: goUsageHeaders(credential),
               signal: AbortSignal.any([controller.signal, AbortSignal.timeout(OPENCODE_GO_USAGE_TIMEOUT_MS)]),
             }),
           catch: (cause) => new OpenCodeUsageFailed({ cause }),

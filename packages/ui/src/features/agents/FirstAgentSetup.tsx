@@ -190,6 +190,7 @@ function matchesSuggestion(draft: FirstAgentDraft, suggestion: FirstAgentSuggest
 
 export function FirstAgentSetup(props: FirstAgentSetupProps) {
   const { t, sourceText } = useText();
+
   let suggestionList: HTMLUListElement | undefined;
   let activeSuggestionPointer: number | null = null;
   let suggestionDragStartX = 0;

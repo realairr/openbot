@@ -385,6 +385,7 @@ export const CREDIT_MODEL_COSTS: readonly CreditModelCost[] = [
     unit: "image",
     credits: 0.8,
   },
+  { modelId: "nano-banana-3", name: "Nano Banana 3", maker: "google", kind: "image", unit: "image", credits: 0.8 },
   { modelId: "nano-banana-2.1", name: "Nano Banana 2.1", maker: "google", kind: "image", unit: "image", credits: 0.8 },
   { modelId: "grok-imagine", name: "Grok Imagine", maker: "xai", kind: "image", unit: "image", credits: 0.5 },
   { modelId: "seedream-5.5", name: "Seedream 5.5", maker: "bytedance", kind: "image", unit: "image", credits: 0.5 },
@@ -798,6 +799,7 @@ export function parseCreditCheckoutUrl(value: unknown): string | null {
 export type CreditActivityKind = "generation" | "purchase" | "move" | "free" | "expired" | "refund";
 export type CreditActivityStatus = "running" | "failed" | "canceled";
 export type CreditActivityActor = "you" | "member" | "openbot";
+export type CreditGrantSource = "license";
 
 export interface CreditActivityEntry {
   id: string;
@@ -811,6 +813,7 @@ export interface CreditActivityEntry {
   modelName?: string;
   maker?: string;
   status?: CreditActivityStatus;
+  source?: CreditGrantSource;
 }
 
 export interface CreditActivity {
@@ -830,6 +833,7 @@ const CREDIT_ACTIVITY_KINDS: readonly CreditActivityKind[] = [
 ];
 const CREDIT_ACTIVITY_STATUSES: readonly CreditActivityStatus[] = ["running", "failed", "canceled"];
 const CREDIT_ACTIVITY_ACTORS: readonly CreditActivityActor[] = ["you", "member", "openbot"];
+const CREDIT_GRANT_SOURCES: readonly CreditGrantSource[] = ["license"];
 const MAX_ACTIVITY_TEXT_LENGTH = 200;
 
 function isActivityText(value: unknown): value is string {
@@ -860,6 +864,7 @@ function parseActivityEntry(value: unknown): CreditActivityEntry | null {
   if (isActivityText(value.modelName)) entry.modelName = value.modelName;
   if (isActivityText(value.maker)) entry.maker = value.maker;
   if (isOneOf(CREDIT_ACTIVITY_STATUSES, value.status)) entry.status = value.status;
+  if (isOneOf(CREDIT_GRANT_SOURCES, value.source)) entry.source = value.source;
   return entry;
 }
 

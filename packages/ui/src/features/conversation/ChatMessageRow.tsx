@@ -8,6 +8,7 @@ import {
   MessageAvatar,
   MessageContent,
   MessageHeader,
+  Pin,
 } from "@openbot/ui";
 import type { JSX } from "@solidjs/web";
 import { children, createMemo, For, Show } from "solid-js";
@@ -36,6 +37,8 @@ export interface ChatMessageRowProps {
   author: ChatMessageAuthor;
   showAuthor?: boolean | undefined;
   showTime?: boolean | undefined;
+  showFull?: boolean | undefined;
+  open?: boolean | undefined;
   animate?: boolean;
   textAtOnce?: boolean | undefined;
   agents: AgentProfile[];
@@ -44,6 +47,7 @@ export interface ChatMessageRowProps {
   referencedAuthorName?: string | undefined;
   onOpenReference?: (() => void) | undefined;
   referenceState?: "loading" | "unavailable" | undefined;
+  pinned?: boolean | undefined;
   reactions?: readonly ConversationReaction[] | undefined;
   reactionOverflowCount?: number | undefined;
   onRemoveReaction?: (() => void) | undefined;
@@ -71,6 +75,7 @@ export interface ChatMessageRowProps {
   loadImageFile?: ((file: MessageImageFile) => Promise<string | null>) | undefined;
   onDownloadImageFile?: ((file: MessageImageFile) => void) | undefined;
   macWindowControls?: boolean | undefined;
+  remoteContent?: boolean | undefined;
 }
 
 export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
@@ -78,7 +83,6 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
   const own = () => props.author.kind === "you";
   const member = () => props.author.kind === "member";
   const person = () => own() || member();
-  const commentary = () => !person() && props.message.itemType === "commentary";
   const variant = createMemo(() => conversationBubbleVariant(props.message));
   const seed = () => props.author.agent?.avatarSeed ?? props.author.avatarSeed;
   const backdropBubbles = useBackdropBubbles();
@@ -100,20 +104,11 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
   };
   const bubbleClass = () => {
     const solid = solidColor();
-    const itemType = props.message.itemType;
-    const isCommentary = commentary();
     return {
       "message-bubble-member": member(),
-      "message-bubble-colored": !isCommentary && chatColor() !== undefined,
+      "message-bubble-colored": chatColor() !== undefined,
       "message-bubble-solid": solid !== undefined,
       "message-bubble-solid-dark-text": solid !== undefined && solidBubbleTakesDarkText(solid),
-      "message-bubble-commentary": isCommentary,
-      "message-bubble-answer":
-        !person() &&
-        (itemType === "agentMessage" || itemType === "final_answer") &&
-        !props.message.streaming &&
-        !props.message.status &&
-        props.message.body.trim().length > 0,
     };
   };
   const rowClass = () => [
@@ -174,6 +169,8 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
   const messageBody = (frame?: (content: JSX.Element, imagesOnly: () => boolean) => JSX.Element) => (
     <MessageBody
       frame={frame}
+      showFull={props.showFull}
+      open={props.open}
       animate={props.animate === true && props.textAtOnce !== true}
       message={props.message}
       referencedMessage={props.referencedMessage}
@@ -197,6 +194,7 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
       loadImageFile={props.loadImageFile}
       onDownloadImageFile={props.onDownloadImageFile}
       macWindowControls={props.macWindowControls}
+      remoteContent={props.remoteContent}
     />
   );
   const bubble = (content: JSX.Element): JSX.Element => (
@@ -258,6 +256,15 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
     </Bubble>
   );
   const beside = () => props.actionsBeside === true && !member();
+  const pinnedMark = (): JSX.Element => (
+    <Show when={props.pinned}>
+      <span class="message-pinned">
+        <Pin aria-hidden="true" />
+        {t("chat.row.pinned")}
+      </span>
+    </Show>
+  );
+  const markBelowBubble = () => props.actionRow === false || (beside() && own());
   const actionRow = (): JSX.Element => (
     <div class="message-action-row">
       {props.actions}
@@ -266,6 +273,7 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
           {props.message.time}
         </time>
       </Show>
+      <Show when={!markBelowBubble()}>{pinnedMark()}</Show>
       <Show when={steps.toArray().length > 0}>
         <div class="message-steps">{steps()}</div>
       </Show>
@@ -326,6 +334,7 @@ export function ChatMessageRow(props: ChatMessageRowProps): JSX.Element {
           </Show>
           <Show when={props.actionRow !== false && beside()}>{actionRow()}</Show>
         </div>
+        <Show when={markBelowBubble()}>{pinnedMark()}</Show>
         <Show when={props.actionRow !== false && !beside()}>{actionRow()}</Show>
       </MessageContent>
     </>

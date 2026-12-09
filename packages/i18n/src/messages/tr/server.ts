@@ -7,6 +7,7 @@ export const messages = {
   "server.connection.startTimeout": "{name} zamanında başlamadı",
   "server.connection.sleeping": "{name} uyku modunda",
   "server.connection.waking": "{name} başlatılıyor",
+  "server.connection.moving": "{name}, {plan} planına taşınıyor",
   "server.connection.startProgress": "{step} · {time}",
   "server.connection.providerLimit":
     "Bulut sağlayıcısı şu anda yeni başlatmaları sınırlıyor. OpenBot kısa süre içinde yeniden deneyecek.",
@@ -14,6 +15,9 @@ export const messages = {
   "server.connection.loading": "{name} yükleniyor",
   "server.connection.connecting": "{name} sunucusuna bağlanılıyor",
   "server.connection.reconnecting": "{name} sunucusuna yeniden bağlanılıyor",
+  "server.connection.unreachable": "{name} sunucusuna ulaşılamıyor",
+  "server.connection.unreachableHint":
+    "Bilgisayarının açık olduğundan ve OpenBot'un açık olduğundan emin olun. Öyleyse başka bir ağ deneyin.",
   "server.connection.blocked": "{name} için işleminiz gerekiyor",
   "server.connection.nextRetry": "Sonraki deneme {seconds} saniye içinde.",
   "server.connection.wakeHint": "Sunucuyu başlatmak için bu çalışma alanını kullanın veya Tekrar dene'yi seçin.",
@@ -172,6 +176,8 @@ export const messages = {
   "server.hosted.detail.create.key": "Tek seferlik oturum açma anahtarı ekleniyor",
   "server.hosted.detail.start.boot": "Makine açılıyor",
   "server.hosted.detail.start.restore": "Veriler geri yükleniyor",
+  "server.hosted.detail.start.moveSave": "Verileriniz kaydediliyor",
+  "server.hosted.detail.start.moveCopy": "Veriler yeni makineye kopyalanıyor",
   "server.hosted.detail.start.app": "OpenBot başlatılıyor",
   "server.hosted.detail.start.wait": "OpenBot'un yanıt vermesi bekleniyor",
   "server.hosted.detail.connect.signIn": "Sizin adınıza oturum açılıyor",
@@ -352,6 +358,13 @@ export const messages = {
   "server.settings.experimentalCrm": "CRM",
   "server.settings.experimentalCrmDescription":
     "CRM sayfasını sahiplere ve yöneticilere gösterin, ajanların CRM'i okumasına izin verin ve Stripe'ı eşitleyin. Kapattığınızda veriler kalır.",
+  "server.settings.experimentalEmail": "E-posta",
+  "server.settings.experimentalEmailDescription":
+    "E-posta sayfasını tüm üyelere gösterin ve posta kutularında yeni postaları denetleyin. Kapattığınızda hesaplar kalır.",
+  "server.settings.experimentalEmailDefault": "Varsayılan posta kutusu",
+  "server.settings.experimentalEmailDefaultDescription":
+    "E-posta sayfası bu posta kutusuyla açılır. Önceki sürümün uygulamaları yalnızca bu posta kutusunu gösterir.",
+  "server.settings.experimentalMailboxEmpty": "Önce bir posta kutusu bağla.",
   "server.settings.agentDefaultsTitle": "Ajan varsayılanları",
   "server.settings.threadsCard": "Mesaj dizileri ve saat dilimi",
   "server.settings.creditsCard": "Krediler",
@@ -409,9 +422,12 @@ export const messages = {
   "server.settings.signalHomeNoAnswer": "Yanıt yok",
   "server.settings.signalHomePlaceHelsinki1": "Helsinki 1",
   "server.settings.signalHomePlaceHelsinki2": "Helsinki 2",
-  "server.settings.signalHomePlaceSanJose": "San Jose",
+  "server.settings.signalHomePlaceSanJose1": "San Jose 1",
+  "server.settings.signalHomePlaceSanJose2": "San Jose 2",
   "server.settings.signalHomePlaceSydney": "Sidney",
   "server.settings.signalHomePlaceSingapore": "Singapur",
+  "server.settings.signalHomePlaceTokyo": "Tokyo",
+  "server.settings.signalHomePlaceSaoPaulo": "São Paulo",
   "server.settings.voiceModel.section": "Konuşma tanıma",
   "server.settings.voiceModel.description":
     "Bu sunucudaki ajanlar, altyazısı olmayan videoların sesini yazıya dökmek için bu modeli kullanır.",
@@ -429,6 +445,15 @@ export const messages = {
   "server.settings.agentTaskLimitDescription":
     "Kendi sınırı olmayan her ajanın aynı anda kaç mesaj dizisi çalıştırabileceği.",
   "server.settings.agentTaskLimitDefault": "Varsayılan ({count})",
+  "server.settings.agentLimit": "Bu sunucudaki ajanlar",
+  "server.settings.agentLimitDescription": {
+    one: "Bu sunucuda kaç ajan olabileceği. Şu anda {count} ajan var.",
+    other: "Bu sunucuda kaç ajan olabileceği. Şu anda {count} ajan var.",
+  },
+  "server.settings.agentLimitDefault": "Varsayılan ({count})",
+  "server.settings.agentLimitOldApps":
+    "Bu sunucuda {count} ajandan fazlası olduğunda, güncel olmayan OpenBot uygulamaları güncellenene kadar sunucuya bağlanamaz.",
+  "server.settings.agentLimitLoadFailed": "Bu sunucunun ajan sınırı yüklenemedi.",
   "server.settings.mediaApprovalCredits": "Şu miktarı aşınca sor",
   "server.settings.mediaApprovalCreditsUnit": "kredi",
   "server.settings.mediaApprovalCreditsLoadFailed": "Bu sunucunun kredi onay sınırı yüklenemedi.",
@@ -665,6 +690,9 @@ export const messages = {
   "server.update.autoInstallTitle": "Güncellemeleri otomatik olarak yükle",
   "server.update.autoInstallDescription":
     "{name}, ajanları boşta olduğunda indirilen güncellemeyle yeniden başlar. Üyelerin bağlantısı kısa bir süre için kesilir ve otomatik olarak tekrar bağlanır.",
+  "server.update.earlyAccessTitle": "Erken erişim",
+  "server.update.earlyAccessDescription": "{name}, her sürümü dağıtılırken sunucuların çoğundan önce alır.",
+  "server.update.earlyAccessUnstable": "Kararsız olabilir",
   "server.update.waitingFor": "{reasons} bekleniyor.",
   "server.update.disabledTitle": "Uzaktan güncellemeler kapalı",
   "server.update.disabledDescription":
@@ -731,6 +759,7 @@ export const messages = {
   "server.update.reason.browserControl": "bir ajan tarafından tarayıcı kontrolü",
   "server.update.reason.updateOperation": "başka bir güncelleme adımı",
   "server.update.reason.initialization": "OpenBot'un başlatılması",
+  "server.update.reason.openQuestion": "bir ajanın sorusuna yanıt",
   "server.update.reason.other": "diğer çalışmalar",
   "server.restartNotice.waitingTitle": "{name}, bir güncellemeyi yüklemek için yeniden başlatılacak",
   "server.restartNotice.waitingVersionTitle": "{name}, OpenBot {version} sürümünü yüklemek için yeniden başlatılacak",
@@ -746,6 +775,16 @@ export const messages = {
     "Doğal: ajanlar çalışırken kısa güncellemeler gönderir ve sohbet bunları gösterir. Klasik: ajanlar bitirdiklerinde bir kez yanıt verir.",
   "server.settings.responseStyleNatural": "Doğal",
   "server.settings.responseStyleClassic": "Klasik",
+  "server.settings.customBehavior": "Özel davranış",
+  "server.settings.customBehaviorDescription":
+    "Her ajana kendinizi ve nasıl davranması gerektiğini anlatın. Ajanlar bu metinleri bu sunucudaki her üyenin sohbetlerinde de kullanır.",
+  "server.settings.aboutUser": "Hakkımda",
+  "server.settings.aboutUserResize": "Hakkımda alanını yeniden boyutlandır",
+  "server.settings.aboutUserPlaceholder": "Adınız, işiniz ve ajanların sizin hakkınızda bilmesi gerekenler.",
+  "server.settings.sharedRules": "Her ajan için kurallar",
+  "server.settings.sharedRulesResize": "Kuralları yeniden boyutlandır",
+  "server.settings.sharedRulesPlaceholder": "Örneğin: İngiliz İngilizcesiyle yaz. E-posta göndermeden önce sor.",
+  "server.settings.sharedInstructionsLoadFailed": "Hakkımda ve kurallar yüklenemedi.",
   "server.settings.personalityLoadFailed": "Sunucu kişiliği yüklenemedi.",
   "server.ownerTransfer.title": "Sahiplik",
   "server.ownerTransfer.ownerTitle": "Bu sunucunun sahibisiniz",
@@ -780,4 +819,8 @@ export const messages = {
   "server.ownerTransfer.accepted": "Artık {server} sunucusunun sahibisiniz",
   "server.ownerTransfer.acceptFailed": "Devir kabul edilemedi.",
   "server.ownerTransfer.declineFailed": "Devir reddedilemedi.",
+  "server.settings.privacyTitle": "Gizlilik",
+  "server.settings.remoteChatContent": "Sohbetlerde uzak içeriği yükle",
+  "server.settings.remoteChatContentDescription":
+    "Sohbetlerde başka sitelerden içerik yükleyen görselleri, site simgelerini, diyagramları ve sayfaları göster. Kapalıyken bu içerik yalnızca bir tıklamadan sonra yüklenir, böylece diğer siteler bir sohbetin ne zaman açıldığını öğrenmez. Bu, bu sunucudaki herkes için geçerlidir.",
 } as const satisfies PartialTranslation<typeof source>;

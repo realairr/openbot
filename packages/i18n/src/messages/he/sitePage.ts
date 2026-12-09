@@ -33,7 +33,7 @@ export const messages = {
   "sitePage.connect.failure.exchange": "{name} לא אישר את החיבור. יש לנסות שוב.",
   "sitePage.connect.failure.enterprise": "יש לחבר סביבת עבודה אחת של Slack, לא ארגון שלם.",
   "sitePage.connect.failure.takenSlack":
-    "שרת OpenBot אחר כבר משיב בסביבת העבודה הזו של Slack. יש לנתק אותה בשרת ההוא ולנסות שוב.",
+    "שרת OpenBot אחר כבר משיב בסביבת העבודה הזו של Slack. יש לנתק אותה בשרת ההוא, או לבקש ממנהל Slack להסיר את אפליקציית OpenBot מסביבת העבודה. לאחר מכן יש לנסות שוב.",
   "sitePage.connect.failure.takenDiscord":
     "שרת OpenBot אחר כבר משיב בשרת ה-Discord הזה. יש לנתק אותו בשרת ההוא ולנסות שוב.",
   "sitePage.connect.failure.unavailable": "OpenBot אינו יכול להתחבר אל {name} כעת. יש לנסות שוב מאוחר יותר.",
@@ -460,7 +460,7 @@ export const messages = {
   "sitePage.site.plugins.summary": "אפליקציות ומיומנויות שסוכן יכול להשתמש בהן.",
   "sitePage.site.plugins.index": "עיון בתוספים",
   "sitePage.site.resources": "משאבים",
-  "sitePage.site.resources.summary": "קוד המקור של OpenBot פתוח.",
+  "sitePage.site.resources.summary": "קוד המקור של OpenBot זמין ב-GitHub.",
   "sitePage.site.sourceCode": "קוד מקור",
   "sitePage.site.download.description": "macOS, Windows ו-Linux",
   "sitePage.site.changelog": "יומן שינויים",

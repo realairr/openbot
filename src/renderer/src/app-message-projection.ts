@@ -9,12 +9,12 @@ import {
   CONVERSATION_PLAN_ITEM_TYPE,
   CONVERSATION_SUBAGENTS_ITEM_TYPE,
   hostedSiteConversationEvent,
-  isAgentReasoningCommentary,
   isChannelChangeMarker,
   isContextResetMarker,
   isNoAnswerNotice,
   isPlanContinuationMarker,
-  isSessionImportMarker,
+  isPlanStoppedNotice,
+  isTurnFailureNotice,
   isVaultChangeMarker,
   marketplaceSuggestionEvent,
   mcpSignInEvent,
@@ -201,7 +201,7 @@ export function toAgentMessages(
       continue;
     }
     if (message.itemType === AGENT_WELCOME_ITEM_TYPE || message.itemType === CHANNEL_RESUME_ITEM_TYPE) continue;
-    if (message.author !== "assistant" || !isAgentReasoningCommentary(message)) {
+    if (message.author !== "assistant" || message.itemType !== "commentary") {
       result.push(convert(message, index));
       continue;
     }
@@ -265,7 +265,6 @@ export function agentProfilesEqual(left: AgentProfile, right: AgentProfile): boo
     left.quickAcknowledgement === right.quickAcknowledgement &&
     left.memory === right.memory &&
     left.fastMode === right.fastMode &&
-    left.leanMode === right.leanMode &&
     left.ultrafast === right.ultrafast &&
     left.ownBrowserSession === right.ownBrowserSession &&
     left.browserProfileId === right.browserProfileId &&
@@ -276,6 +275,8 @@ export function agentProfilesEqual(left: AgentProfile, right: AgentProfile): boo
     left.avatarHue === right.avatarHue &&
     (left.avatarColor ?? null) === (right.avatarColor ?? null) &&
     left.chatColor === right.chatColor &&
+    left.liveVoice === right.liveVoice &&
+    left.spokenVoice === right.spokenVoice &&
     left.avatarUrl === right.avatarUrl &&
     marketplaceSourcesEqual(left.marketplaceSource, right.marketplaceSource) &&
     left.updatedAt === right.updatedAt &&
@@ -424,24 +425,22 @@ function chatActionMarker(
       ...(message.exchange.senderTaskId === undefined ? {} : { senderTaskId: message.exchange.senderTaskId }),
     };
   }
-  if (isContextResetMarker(message))
-    return {
-      kind: "context-reset",
-      timestamp: message.createdAt,
-      text: message.text,
-      ...(message.compactBriefing ? { briefing: message.compactBriefing } : {}),
-    };
+  if (isContextResetMarker(message)) return { kind: "context-reset", timestamp: message.createdAt };
   const switchReason = modelSwitchReason(message);
   if (switchReason)
     return { kind: "model-switch", reason: switchReason, text: message.text, timestamp: message.createdAt };
   if (isChannelChangeMarker(message))
     return { kind: "channel-change", text: message.text, timestamp: message.createdAt };
   if (isVaultChangeMarker(message)) return { kind: "vault-change", text: message.text, timestamp: message.createdAt };
-  if (isSessionImportMarker(message))
-    return { kind: "session-import", text: message.text, timestamp: message.createdAt };
   if (isPlanContinuationMarker(message))
-    return { kind: "plan-continuation", text: message.text, timestamp: message.createdAt };
-  if (isNoAnswerNotice(message)) return { kind: "no-answer", text: message.text, timestamp: message.createdAt };
+    return {
+      kind: "plan-continuation",
+      text: message.text,
+      stopped: isPlanStoppedNotice(message),
+      timestamp: message.createdAt,
+    };
+  if (isNoAnswerNotice(message) || isTurnFailureNotice(message))
+    return { kind: "no-answer", text: message.text, timestamp: message.createdAt };
   const signInProvider = signInFailureProvider(message);
   if (signInProvider)
     return { kind: "sign-in-failure", provider: signInProvider, text: message.text, timestamp: message.createdAt };

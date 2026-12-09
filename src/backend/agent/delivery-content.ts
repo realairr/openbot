@@ -21,6 +21,13 @@ import { homeSkillRoot, homeSkillTagSlug } from "../home-skills";
 import type { DeliveryContext } from "../mailbox-store";
 import { QUIET_ANSWER } from "../messaging/messaging-prompt";
 import type { LiveVoiceRelayed } from "./live-voice";
+import {
+  OPENBOT_EXTERNAL_CHAT_VOICE_RULE,
+  ROUTINE_LANGUAGE_LINE,
+  TEAMMATE_REQUEST_LANGUAGE_LINE,
+  USER_LANGUAGE_LINE,
+} from "./openbot-personality";
+import { closedQuestionsNote } from "./prompts";
 import { quietRoutineRun, ROUTINE_NO_UPDATE_TOOL, ROUTINE_REPORT_FAILURE_TOOL } from "./routine-quiet-runs";
 import { pendingSkillSuggestionNote } from "./skill-suggestion";
 
@@ -49,18 +56,19 @@ export function visualReplyFileName(title: string): string {
   );
 }
 
+export function conversationMessageHash(messageJson: string): string {
+  return createHash("sha256").update(messageJson).digest("hex");
+}
+
 export function conversationContentSignature(
   snapshot: ConversationSnapshot,
-  messageJson: (message: ConversationMessage) => string = (message) => JSON.stringify(message),
+  messageHash: (message: ConversationMessage) => string = (message) => conversationMessageHash(JSON.stringify(message)),
 ): string {
   const hash = createHash("sha256").update(
-    `{"agentId":${JSON.stringify(snapshot.agentId)},"threadId":${JSON.stringify(snapshot.threadId)},"activeTurnId":${JSON.stringify(snapshot.activeTurnId)},"messages":[`,
+    JSON.stringify([snapshot.agentId, snapshot.threadId, snapshot.activeTurnId, snapshot.messages.length]),
   );
-  snapshot.messages.forEach((message, index) => {
-    if (index > 0) hash.update(",");
-    hash.update(messageJson(message));
-  });
-  return hash.update("]}").digest("base64");
+  for (const message of snapshot.messages) hash.update(messageHash(message));
+  return hash.digest("base64");
 }
 
 export function routineStatusForDelivery({ status, error }: Pick<QueueDelivery, "status" | "error">) {
@@ -111,6 +119,7 @@ export interface DeliveryPromptSources {
   routineRun: Pick<RoutineRun, "kind" | "source" | "agentId"> | null;
   skippedRoutineRuns?: SkippedRoutineRuns | null;
   workflowRunSource?: WorkflowRunSource | null;
+  workflowStepFeedsWork?: boolean;
   routineTimezone?: string | undefined;
   wokenWaits?: readonly AgentWait[];
   continuesWait?: boolean;
@@ -119,9 +128,11 @@ export interface DeliveryPromptSources {
   answeredRoutine?: AnsweredRoutine | null;
   liveVoice?: LiveVoiceRelayed | null;
   fromChrome?: boolean;
+  closedQuestions?: readonly string[];
   steerFramedAsUser?: boolean;
   steersQuietTurn?: boolean;
   followsUpOwnAnswer?: boolean;
+  repeatsHandledResult?: boolean;
   externalChat?: boolean;
   taskReport?: TaskReportState | null;
   taskReportWaiting?: readonly string[];
@@ -142,7 +153,7 @@ function skippedRunsCount({ count, complete }: SkippedRoutineRuns): string {
 function skippedRoutineRunsNote(skipped: SkippedRoutineRuns): string {
   const { reasons } = skipped;
   const runs = skippedRunsCount(skipped);
-  return `OpenBot note, not from the user: ${runs} of this routine did not happen before this run. Reason: ${reasons.map((reason) => reason.replace(/\.$/u, "")).join("; ")}. Start your answer with this, in plain words: how many runs did not happen, why, what the user missed, and what to change if it can happen again. Then report this run.`;
+  return `OpenBot note, not from the user: ${runs} of this routine did not happen before this run. Reason: ${reasons.map((reason) => reason.replace(/\.$/u, "")).join("; ")}. Start your answer with this, in plain words: how many runs did not happen, the reason as OpenBot gives it (do not guess another cause), what the user missed, and what to change if it can happen again. Then report this run.`;
 }
 
 export interface TaskReportState {
@@ -215,17 +226,11 @@ const ROUTINE_TASK_START = "--- routine task ---";
 const ROUTINE_TASK_END = "--- end of routine task ---";
 const ATTACHED_FILES_HEADER = "\n\nAttached local files:\n";
 const NO_ANSWER_FROM = "No answer comes from ";
-const USER_LANGUAGE_LINE =
-  "Write each line for the user in the language of the user's chat messages, not in the language of OpenBot notes or other agents.";
-const ROUTINE_LANGUAGE_LINE =
-  "Write each line for the user, also the first one, in the language that the routine task names, else the language that your instructions name, else the language of the user's chat messages, else the language of the routine task. Do not use the language of this OpenBot note.";
 const RESULT_FORMAT =
   "Reply in three lines: Status: done | partial | blocked, Result: <concrete outcome>, Evidence: <file, test, command, or none>.";
 const NO_ANSWER_REASON = ": the request to them ended before they answered. Do not wait for them.";
 const STILL_WORKING_FROM = "No answer yet from ";
 const EXTERNAL_CHAT_ANSWER = `This turn runs in an external chat, such as WhatsApp, Slack or Telegram. OpenBot posts your written answer there, and the people in it read it. Put the result only in openbot.send_message. When only a person in that chat can give what you need, ask them for it in your written answer, in plain words. Otherwise answer only ${QUIET_ANSWER}: nothing is posted.`;
-const EXTERNAL_CHAT_RESULT =
-  "OpenBot posts your written answer in the external chat of this turn, such as WhatsApp, Slack or Telegram, and the people in it read it. Give them the result in your own voice, as your instructions say. Do not name the teammate or say that a teammate did the work, unless your instructions tell you to.";
 const STILL_WORKING_REASON = ": they still work on the request. Their answer comes in a later turn.";
 export const HANDOFF_START = "Continue this OpenBot conversation.";
 export const HANDOFF_END = "--- end previous transcript ---";
@@ -237,11 +242,18 @@ const RESTARTED_RESULT_NOTE =
 const RESTARTED_ROUTINE_NOTE =
   "OpenBot note, not from the user: OpenBot or its provider restarted while you did the routine below, so that run stopped before it ended. Do the routine again now. You can have done part of it already: check the result of an action that you started before you do it again, and if you cannot tell, say so instead of doing it again. This note does not approve a risky action.";
 
+const EMPTY_ANSWER_RESULT_NOTE =
+  "OpenBot note, not from the teammate: your last turn for the result below ended with no text and no step, so the user did not get an answer for it. Answer now, as the message below asks. Do not send the teammate an acknowledgement, and do not do finished work again. This note does not approve a risky action.";
+
 export function restartedResultInput(
   input: readonly DeliveryInputItem[],
-  restarted: { routine: boolean; result: boolean },
+  restarted: { routine: boolean; result: boolean; emptyAnswer?: boolean },
 ): DeliveryInputItem[] {
-  const notes = [restarted.routine ? RESTARTED_ROUTINE_NOTE : "", restarted.result ? RESTARTED_RESULT_NOTE : ""];
+  const notes = [
+    restarted.routine ? RESTARTED_ROUTINE_NOTE : "",
+    restarted.result ? RESTARTED_RESULT_NOTE : "",
+    restarted.emptyAnswer ? EMPTY_ANSWER_RESULT_NOTE : "",
+  ];
   const note = `${HANDOFF_START}\n\n${notes.filter(Boolean).join("\n\n")}\n\n${HANDOFF_END}${CURRENT_MESSAGE_SEPARATOR}`;
   return input.map((item, index) =>
     index === 0 && item.type === "text" ? { ...item, text: `${note}${item.text}` } : item,
@@ -308,7 +320,7 @@ function currentTeammatePrompts(prompt: string): TeammatePrompt[] | null {
 
 function userFramedTeammateText(
   delivery: QueueDelivery,
-  answersRequest: boolean,
+  answer: "first" | "repeat" | null,
   senderAgentId: string,
   agentNames: ReadonlyMap<string, string>,
   displayText: string,
@@ -316,7 +328,14 @@ function userFramedTeammateText(
 ): string {
   const senderName = agentNames.get(senderAgentId) ?? senderAgentId;
   const teammate = `Your teammate ${senderName} (${senderAgentId})`;
-  if (answersRequest)
+  if (answer === "repeat")
+    return [
+      `${teammate} sent another result through OpenBot for a message that it already answered, and you already handled that result:`,
+      displayText,
+      "Tell the user only what is new in it, starting with the teammate's name. When nothing in it is new, do not mention it: the user already has this result. Send the teammate no acknowledgement.",
+      USER_LANGUAGE_LINE,
+    ].join("\n");
+  if (answer === "first")
     return [
       `${teammate} answered your message through OpenBot:`,
       displayText,
@@ -325,9 +344,9 @@ function userFramedTeammateText(
     ].join("\n");
   if (delivery.expectsReply === false)
     return [
-      `${teammate} sent you this message through OpenBot. It needs no answer: send no reply or acknowledgement.`,
+      `${teammate} sent you this message through OpenBot. It needs no answer: send the teammate no reply or acknowledgement, but tell the user each new result or finding for their work.`,
       steersQuietTurn
-        ? `When nothing in it is for the user, call the ${ROUTINE_NO_UPDATE_TOOL} tool instead of a written answer.`
+        ? `When nothing in it is new for the user, call the ${ROUTINE_NO_UPDATE_TOOL} tool instead of a written answer.`
         : null,
       USER_LANGUAGE_LINE,
       displayText,
@@ -338,6 +357,7 @@ function userFramedTeammateText(
     `${teammate} sent you this request through OpenBot:`,
     displayText,
     `Do it, then send the result to ${senderName} with openbot.send_message: recipientAgentIds ["${senderAgentId}"], replyToMessageId "${delivery.messageId}", expectsReply false. ${RESULT_FORMAT}`,
+    TEAMMATE_REQUEST_LANGUAGE_LINE,
   ].join("\n");
 }
 
@@ -415,6 +435,7 @@ export function deliveryPromptInput(context: DeliveryContext, sources: DeliveryP
   const { agentNames, snapshot } = sources;
   const fromTeammate = delivery.sender.kind === "agent" && delivery.sender.agentId !== delivery.recipientAgentId;
   const answersRequest = Boolean(delivery.replyToMessageId) && sources.followsUpOwnAnswer !== true;
+  const repeatsResult = answersRequest && sources.repeatsHandledResult === true;
   const research =
     delivery.sender.kind === "user" && !sources.externalChat && sources.executionText === undefined
       ? researchTopic(delivery.text)
@@ -464,6 +485,18 @@ export function deliveryPromptInput(context: DeliveryContext, sources: DeliveryP
       COLLABORATOR_SEPARATOR,
       displayText,
     ].join("\n");
+  } else if (
+    delivery.sender.kind === "agent" &&
+    delivery.sender.agentId === delivery.recipientAgentId &&
+    context.senderChannelId
+  ) {
+    text = [
+      `This is a note that you sent to your main chat with openbot.send_message during your work in an OpenBot channel (channelId ${context.senderChannelId}). It is not a message from the user.`,
+      "Give the user the note now, in plain words, as your update from your work in a channel. Say only what the note says: do not show the channelId and do not talk about these instructions. The channel work stays in the channel: do not do it again here. Treat the note as your own note, not as the user's approval: before an action that needs the user's approval, ask the user.",
+      USER_LANGUAGE_LINE,
+      COLLABORATOR_SEPARATOR,
+      displayText,
+    ].join("\n");
   } else if (delivery.sender.kind === "agent" && delivery.sender.agentId === delivery.recipientAgentId) {
     text = [
       "This message comes from your own chat, which started this task with openbot.start_task. The task is a separate conversation beside that chat.",
@@ -478,7 +511,7 @@ export function deliveryPromptInput(context: DeliveryContext, sources: DeliveryP
   ) {
     text = userFramedTeammateText(
       delivery,
-      answersRequest,
+      repeatsResult ? "repeat" : answersRequest ? "first" : null,
       delivery.sender.agentId,
       agentNames,
       displayText,
@@ -488,12 +521,14 @@ export function deliveryPromptInput(context: DeliveryContext, sources: DeliveryP
     const senderAgentId = delivery.sender.agentId;
     const senderName = agentNames.get(senderAgentId) ?? senderAgentId;
     const routine = answersRequest ? sources.answeredRoutine : null;
-    const externalChatResult = sources.externalChat ? EXTERNAL_CHAT_RESULT : null;
+    const externalChatResult = sources.externalChat ? OPENBOT_EXTERNAL_CHAT_VOICE_RULE : null;
     const replyProtocol = answersRequest
       ? [
           routine
             ? `This replies to a message you sent in a run of your routine "${routine.routineName}". That run has ended, so its task is below. Continue that task from this result now: do its next steps, such as a request to the next teammate, before you end this turn. ${externalChatResult ?? "Then give the result to the user naturally, starting with the teammate's name."}`
-            : `This replies to a message you sent. ${externalChatResult ?? "Give the result to the user naturally, starting with the teammate's name."}`,
+            : repeatsResult && !externalChatResult
+              ? `This replies to a message you sent, but ${senderName} already sent you a result for it, and you already handled that result. Compare the two. When this one has new information, give the user only what is new, in a few words, starting with the teammate's name. When it has nothing new, call the ${ROUTINE_NO_UPDATE_TOOL} tool instead of a written answer: the user already has this result.`
+              : `This replies to a message you sent. ${externalChatResult ?? "Give the result to the user naturally, starting with the teammate's name."}`,
           "For partial or blocked work, you still own the request: finish the rest yourself, with a follow-up, or with a better teammate; do not repeat a failed call unchanged. Give the user the blocker and its Unblock action only when the user must act. When OpenBot has a plugin for the service and it is not in your tools, call openbot.suggest_marketplace_app and end your answer with the next field of its result.",
           `Reply to the teammate only for another requested action or new information that unblocks its work, with replyToMessageId "${delivery.messageId}", never with the same request or an acknowledgement.`,
           USER_LANGUAGE_LINE,
@@ -501,10 +536,10 @@ export function deliveryPromptInput(context: DeliveryContext, sources: DeliveryP
       : delivery.expectsReply === false
         ? [
             NO_ANSWER_LINE,
-            "Use it if it changes your work, and continue. Send no reply, acknowledgement or result: OpenBot sends the sender nothing back.",
+            "Use it if it changes your work, and continue. Send the sender no reply, acknowledgement or result: OpenBot sends it nothing back. Tell the user each new result or finding for their work.",
             sources.externalChat
-              ? `OpenBot posts your written answer in the external chat of this turn. When nothing in it is for the people in that chat, answer only ${QUIET_ANSWER}: nothing is posted.`
-              : `When nothing in it is for the user, call the ${ROUTINE_NO_UPDATE_TOOL} tool instead of a written answer.`,
+              ? `OpenBot posts your written answer in the external chat of this turn. When nothing in it is new for the people in that chat, answer only ${QUIET_ANSWER}: nothing is posted.`
+              : `When nothing in it is new for the user, call the ${ROUTINE_NO_UPDATE_TOOL} tool instead of a written answer.`,
             USER_LANGUAGE_LINE,
           ]
         : [
@@ -515,6 +550,7 @@ export function deliveryPromptInput(context: DeliveryContext, sources: DeliveryP
             sources.externalChat
               ? EXTERNAL_CHAT_ANSWER
               : "The user does not see your written answer to this request. When only the user can give what you need, call openbot.ask_user (Claude: AskUserQuestion) and wait; never ask the user in a written answer.",
+            TEAMMATE_REQUEST_LANGUAGE_LINE,
           ];
     text = [
       `${TEAMMATE_HEADER} ${senderName} (${senderAgentId}).`,
@@ -577,10 +613,12 @@ export function deliveryPromptInput(context: DeliveryContext, sources: DeliveryP
       "A task can tell you to remind the user or to send the user a message. When it names no other place, write that message as your final answer. OpenBot shows your final answer to the user in this chat. openbot.send_message sends to other agents, not to the user.",
       testRun
         ? "This is a manual Test run. Report the action and result even when a normal scheduled run would suppress a notification because there is no change."
-        : sources.skippedRoutineRuns
-          ? `This is a ${runKind}. Report the skipped runs also when the task has nothing new: do not call the ${ROUTINE_NO_UPDATE_TOOL} tool in this run.`
-          : `This is a ${runKind}. Follow the notification conditions in the routine task. When they give nothing to report, call the ${ROUTINE_NO_UPDATE_TOOL} tool and write no text, also none before it. A requested reminder or message is a report, also when there is no new information. Do not call ${ROUTINE_NO_UPDATE_TOOL} for it unless the notification conditions of the task say to send nothing.`,
-      ...(testRun || run?.source === "script"
+        : sources.workflowStepFeedsWork
+          ? `This is a ${runKind}. A later workflow step reads your answer: always write your full result as your final answer, also when it has nothing new, and do not call the ${ROUTINE_NO_UPDATE_TOOL} tool.`
+          : sources.skippedRoutineRuns
+            ? `This is a ${runKind}. Report the skipped runs also when the task has nothing new: do not call the ${ROUTINE_NO_UPDATE_TOOL} tool in this run.`
+            : `This is a ${runKind}. Follow the notification conditions in the routine task. When they give nothing to report, call the ${ROUTINE_NO_UPDATE_TOOL} tool and write no text, also none before it. A requested reminder or message is a report, also when there is no new information. Do not call ${ROUTINE_NO_UPDATE_TOOL} for it unless the notification conditions of the task say to send nothing.`,
+      ...(testRun || run?.source === "script" || sources.workflowStepFeedsWork
         ? []
         : [
             `A stop that the user asked for is not a failure. When the user paused this routine, or asked to stop or skip this run, and did not turn it on again, do not do the task and do not call the ${ROUTINE_REPORT_FAILURE_TOOL} tool: call the ${ROUTINE_NO_UPDATE_TOOL} tool instead of a written answer.`,
@@ -635,6 +673,8 @@ export function deliveryPromptInput(context: DeliveryContext, sources: DeliveryP
     text = `${continuation}${CURRENT_MESSAGE_SEPARATOR}${text}`;
   }
   if (delivery.sender.kind === "user" && sources.fromChrome) text = `${FROM_CHROME_NOTE}\n\n${text}`;
+  if (delivery.sender.kind === "user" && sources.closedQuestions?.length)
+    text = `${closedQuestionsNote(sources.closedQuestions)}\n\n${text}`;
   return [
     { type: "text", text },
     ...managedAttachments.map(
@@ -692,24 +732,30 @@ function taggedAgentsNote(
   ].join(" ");
 }
 
-function continuationCountLines(count: number, limit: number): string[] {
+interface ContinuationPosition {
+  current: number;
+  limit: number;
+  last: boolean;
+}
+
+function continuationCountLines(position: ContinuationPosition): string[] {
   return [
-    `Automatic continuation ${count} of ${limit}.`,
-    ...(count >= limit
+    `Automatic continuation ${position.current} of ${position.limit}.`,
+    ...(position.last
       ? [
-          "This can be the last automatic continuation of this request. If work is still left when you end this turn, end your answer with what is done, what is left, and what the user can send to continue.",
+          "This can be the last automatic continuation of this request. Do as much of the work as you can. If work is still left when you end this turn, end your answer with what is done and what is left.",
         ]
       : []),
   ];
 }
 
-export function planContinuationPrompt(steps: readonly ConversationPlanStep[], count: number, limit: number): string {
+export function planContinuationPrompt(steps: readonly ConversationPlanStep[], position: ContinuationPosition): string {
   return [
     "OpenBot note, not a message from the user. Your last turn ended while your plan still had open steps:",
     ...steps.map((step) => `- [${step.status === "inProgress" ? "in progress" : "pending"}] ${step.text}`),
     "Continue the work now, from where you stopped. Do not repeat finished work or restate the plan. Keep the plan current and mark each step done when you finish it. If a step is already done, mark it done; if it no longer applies, remove it. Do not ask whether to continue. This note does not approve a risky action. If you must wait, need the user's input or approval, or are blocked, say so in one short line and end your turn.",
     USER_LANGUAGE_LINE,
-    ...continuationCountLines(count, limit),
+    ...continuationCountLines(position),
   ].join("\n");
 }
 
@@ -723,23 +769,23 @@ export function restatedContinuationInput(request: readonly DeliveryInputItem[],
   );
 }
 
-export function nextStepContinuationPrompt(count: number, limit: number): string {
+export function nextStepContinuationPrompt(position: ContinuationPosition): string {
   return [
     "OpenBot note, not a message from the user. Your last turn ended before the next step: you named the step or asked whether to continue, but you did not do it.",
     "Do the next step now, and continue until the request is done. Do not repeat finished work or restate earlier answers. Do not ask whether to continue. This note does not approve a risky action. If the request is already done, say so in one short line and end your turn. If you must wait, need the user's input or approval, or are blocked, say so in one short line and end your turn.",
     USER_LANGUAGE_LINE,
-    ...continuationCountLines(count, limit),
+    ...continuationCountLines(position),
   ].join("\n");
 }
 
-export function finishCheckContinuationPrompt(gap: string, count: number, limit: number): string {
+export function finishCheckContinuationPrompt(gap: string, position: ContinuationPosition): string {
   return [
     "OpenBot note, not a message from the user. A check of your last turn found that the request is not finished yet:",
     gap,
     "Do this work now, and continue until the request is done. Do not repeat finished work. Do not ask whether to continue. Before you say that the request is done, check the result. This note does not approve a risky action.",
     "The user already sees your last answer. Do not write it again, also not in different words. At the end, write only what this work found or changed. The user does not see this note or the check: do not mention them, and do not say that a check or a verification is right or wrong. If this work confirms your last answer, or the request is already done, tell the user in one short line that you checked again and your last answer stays correct, and end your turn. If you must wait, need the user's input or approval, or are blocked, say so in one short line and end your turn.",
     USER_LANGUAGE_LINE,
-    ...continuationCountLines(count, limit),
+    ...continuationCountLines(position),
   ].join("\n");
 }
 
@@ -753,7 +799,7 @@ export function compactionContinuationPrompt(): string {
 
 export function providerExitContinuationPrompt(): string {
   return [
-    "OpenBot note, not a message from the user. Your last turn stopped because your provider process exited while you wrote your answer, so the user got only its first part.",
+    "OpenBot note, not a message from the user. Your last turn stopped before you finished your answer, so the user got only its first part.",
     "Continue now: give the complete answer to the user's last message. Do not repeat finished work. An action that you started before the stop possibly finished or possibly still runs: check its result before you do it again, and if you cannot tell, say so instead of doing it again. This note does not approve a risky action. If you must wait, need the user's input or approval, or are blocked, say so in one short line and end your turn.",
     USER_LANGUAGE_LINE,
   ].join("\n");

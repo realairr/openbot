@@ -15,6 +15,7 @@ import {
   type ModelListResponse,
 } from "../src/backend/protocol";
 import { NO_PROVIDER_CREDENTIALS, requireProviderDriver } from "../src/backend/provider-drivers";
+import { completeLines } from "./complete-lines";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/acp-effort-variants-e2e");
 
@@ -176,8 +177,7 @@ process.env.GEMINI_HOME = join(root, "gemini");
 
 async function readLog(): Promise<LogEntry[]> {
   const text = await readFile(log, "utf8").catch(() => "");
-  return text
-    .split("\n")
+  return completeLines(text)
     .filter(Boolean)
     .map((line) => JSON.parse(line));
 }
@@ -268,12 +268,12 @@ try {
     assert.ok(result.providers[0]?.models[0]?.supportedReasoningEfforts?.includes("high"));
   }
   const request = { provider: "antigravity", model: "gemini-3.8-flash", reasoningEffort: "high" } as const;
-  const chosen = requestedToolModel(request, options);
+  const chosen = requestedToolModel(request, options, []);
   assert.ok(chosen);
   assert.equal(chosen.id, request.model);
   assert.equal(chosen.provider, request.provider);
-  assert.throws(() => requestedToolModel(request, [{ ...chosen, provider: "cursor" }]));
-  assert.throws(() => requestedToolModel({ ...request, reasoningEffort: "xhigh" }, options));
+  assert.throws(() => requestedToolModel(request, [{ ...chosen, provider: "cursor" }], []));
+  assert.throws(() => requestedToolModel({ ...request, reasoningEffort: "xhigh" }, options, []));
 
   const discovery = await readLog();
   const clientNames = discovery.filter((entry) => entry.event === "initialize").map((entry) => entry.value);

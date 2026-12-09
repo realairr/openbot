@@ -61,6 +61,8 @@ export const messages = {
   "app.rail.library": "Biblioteka",
   "app.rail.providers": "Dostawcy",
   "app.rail.crm": "CRM",
+  "app.rail.email": "Poczta",
+  "app.rail.dashboard": "Pulpit",
   "app.rail.marketplace": "Marketplace",
   "app.rail.settings": "Ustawienia",
   "app.rail.hideItem": "Ukryj {name}",
@@ -105,6 +107,7 @@ export const messages = {
   "app.rail.usageRings": "Użycie {name}: {windows}. Otwórz użycie",
   "app.rail.freeLlm": "FreeLLMAPI: zużyto {percent}% dzisiejszego budżetu. Otwórz wszystkie modele",
   "app.rail.usageUnavailable": "Użycie {name} niedostępne. Otwórz użycie",
+  "app.rail.usageVerifyAccount": "Google musi zweryfikować {name}. Otwórz użycie",
   "app.rail.customAgentUsage": "Użycie {name}. Otwórz użycie",
   "app.rail.moreUsage": {
     one: "Jeszcze {count} konto. Otwórz użycie",

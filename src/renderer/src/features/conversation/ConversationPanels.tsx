@@ -13,13 +13,16 @@ import {
   type CoverBrowserPage,
 } from "@openbot/ui/features/browser/browser-page-cover";
 import { BROWSER_NEW_TAB_URL, browserDisplayUrl } from "@openbot/ui/features/browser/browser-suggestions";
+import { AgentSettingsUnavailable } from "@openbot/ui/features/conversation/AgentSettingsUnavailable";
 import {
+  type PaneTabArea,
   type SidePanelBrowsers,
   SidePanelHeader,
   SidePanelLauncher,
   type SidePanelMove,
   type SidePanelPane,
   type SidePanelPaneBadge,
+  type SidePanelPaneDrag,
   SidePanelToggle,
 } from "@openbot/ui/features/conversation/SidePanel";
 import { SideQuestionPanel } from "@openbot/ui/features/conversation/SideQuestionPanel";
@@ -31,11 +34,14 @@ import { useText } from "@openbot/ui/text";
 import { actionToast } from "../../action-toast";
 import { useChatBubbleStyle } from "../../chat-bubble-style-preference";
 import {
+  createSidePanelWidth,
   readSidePanelWidth,
   resetSidePanelWidth,
   SIDE_PANEL_DEFAULT,
   saveSidePanelWidth,
 } from "../../components/side-panel-width";
+import { reportNotification } from "../../error-reports";
+import { usePlatform } from "../../platform";
 import { deviceQuoteShortcut } from "../../send-shortcut-preference";
 import { type AgentTemplatePublishCalls, agentTemplatesPort } from "../agent-templates/agent-templates-port";
 import { createPublishAgent } from "../agent-templates/PublishAgent";
@@ -44,6 +50,7 @@ import { moveBrowserTab, orderedBrowserTabs } from "../browser/browser-tab-sessi
 import type { AgentFilesOptions } from "../files/AgentFilesSettings";
 import type { ChatFilesSource } from "../files/ChatFilesPanel";
 import { canManageStorage, serverHasChannelStorage, serverHasStorage } from "../files/storage-usage";
+import { useRemoteChatContent } from "../servers/remote-chat-content";
 import { serverCanAdminister, serverCanManageMcp, serverSupportsCapability } from "../servers/server-capabilities";
 import { codexLiveAccess } from "../speech/codex-live-access";
 import { speechPort } from "../speech/speech-port";
@@ -78,8 +85,19 @@ import { setVoiceTalkMode, useVoiceTalkMode } from "./voice-talk-mode";
 const loadAgentSettingsPanel = () => import("./AgentSettingsPanel");
 
 import { type HostFolderPick, HostFolderPicker } from "@openbot/ui/features/conversation/HostFolderPicker";
-import { Portal } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, For, Loading, lazy, onSettled, Show, untrack } from "solid-js";
+import { type JSX, Portal } from "@solidjs/web";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  Errored,
+  For,
+  Loading,
+  lazy,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js";
 import {
   agentFolderCalls,
   agentInstructionsCalls,
@@ -193,6 +211,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
     browserCanDetach,
     openBrowserWindow,
     browserTabs,
+    attachmentDownloads,
     closeShownSidePanelFile,
     closeBrowserTab,
     downloadSidebarFile,
@@ -207,6 +226,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
     openSidebarFileExternally,
     openWorkspaceFolder,
     openWorkspaceFolderEntry,
+    openPreviewPageFile,
     previewQuoteId,
     previewFileKey,
     previewWorkspaceAgentId,
@@ -269,7 +289,9 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
     channel,
     replyJump,
   } = useConversationViewScope();
+  const remoteChatContent = useRemoteChatContent();
   const { t, errorMessage } = useText();
+  const platform = usePlatform();
   const sidePanelToggle = useSidePanelToggle();
   const chatAgentKey = () => {
     const ownerId = conversationOwnerId(props);
@@ -320,6 +342,10 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
     return props.server?.kind === "remote" && serverCanAdminister(props.server, "agent-folders-v1")
       ? props.server.id
       : undefined;
+  });
+  const memorySourceEditable = createMemo(() => {
+    if (!serverCanAdminister(props.server, "agent-memory-source-v1")) return false;
+    return props.runtime ? props.runtime.admin?.memorySource !== undefined : true;
   });
   const folderCalls = createMemo(() => {
     if (!props.runtime && props.server?.kind === "local") return localFolderCalls;
@@ -441,6 +467,8 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
   };
   const storageReachable = () => !props.runtime || props.runtime.storageCalls !== undefined;
   let browserPreviewTrigger: HTMLButtonElement | undefined;
+  const terminalAvailable = () =>
+    Boolean(props.agent) && !channel && props.server?.kind === "local" && !props.runtime && !platform.chatWindow;
   const filesSource = (): ChatFilesSource | undefined => {
     if (channel) return { scope: "channel", channelId: channel.id };
     const threadId = props.agent?.threadId;
@@ -469,6 +497,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
     ...(props.browserEnabled !== false && channelBrowserPane() ? (["browser"] as const) : []),
     ...(filesServer() && filesSource() ? (["files"] as const) : []),
     ...(props.agent && !channel && props.threads ? (["threads"] as const) : []),
+    ...(terminalAvailable() ? (["terminal"] as const) : []),
     ...(props.agent || channel ? (["settings"] as const) : []),
   ]);
   const panelSubagent = createMemo(() => {
@@ -560,7 +589,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
     selectedId: browserSelected() ? (activeBrowserTab()?.id ?? null) : null,
     onSelect: (tabId) => {
       openSidePanelPane("browser");
-      if (activeBrowserTab()?.id !== tabId) activateBrowserTab(tabId);
+      if (props.activeBrowserTabId !== tabId) activateBrowserTab(tabId);
     },
     onClose: (tabId) => {
       if (pageTabs().every((tab) => tab.id === tabId)) closeSidePanelPane("browser");
@@ -664,6 +693,36 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
       move === "split" ? { newGroupAt: group + 1 } : { group: move === "up" ? group - 1 : group + 1 },
     );
   const mainTabCount = () => sidePanel().panes.length + sidePanel().files.length + sideThreadTabs().length;
+  const paneAreas = (): PaneTabArea[] => {
+    const panel = conversationPanelElement();
+    const strip = panel?.querySelector(":scope > .side-panel-header");
+    if (!panel || !strip) return [];
+    const splits = panel.querySelector("#side-splits")?.getBoundingClientRect();
+    const areas: PaneTabArea[] = [
+      { group: -1, strip, bottom: splits ? splits.top : panel.getBoundingClientRect().bottom, canSplitAbove: false },
+    ];
+    sideSplits().forEach((_, index) => {
+      const group = panel.querySelector(`#side-split-${index + 2}`);
+      const header = group?.querySelector(".side-panel-header");
+      if (group && header) {
+        areas.push({ group: index, strip: header, bottom: group.getBoundingClientRect().bottom, canSplitAbove: true });
+      }
+    });
+    return areas;
+  };
+  const groupTabCount = (group: number) => (group < 0 ? mainTabCount() : (sideSplits()[group]?.panes.length ?? 0));
+  const paneDrag = (group: number): SidePanelPaneDrag => ({
+    group,
+    areas: paneAreas,
+    canSplit: () => groupTabCount(group) > 1 && sideSplits().length < MAX_SIDE_SPLITS,
+    onDrop: (pane, drop) =>
+      moveSidePanelPane(
+        pane,
+        drop.zone === "into"
+          ? { group: drop.group, before: drop.before }
+          : { newGroupAt: drop.zone === "above" ? drop.group : drop.group + 1 },
+      ),
+  });
   const closeSplitGroup = (group: number) => {
     for (const pane of [...(sideSplits()[group]?.panes ?? [])]) closeSidePanelPane(pane);
   };
@@ -721,6 +780,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
           resizer={paneResizer(split, "side-question-panel")}
           onOpenLink={(url) => void openExternalMessageUrl(url)}
           macWindowControls={props.platform === "darwin"}
+          remoteContent={remoteChatContent.enabled(props.server?.id ?? LOCAL_SERVER_ID)}
         />
       )}
     </Show>
@@ -747,6 +807,17 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
       resizer={paneResizer(split, "subagent-panel")}
     />
   );
+  const terminalPane = (split: boolean) => (
+    <Show when={terminalAvailable() && props.agent?.id} keyed>
+      {(agentId) => (
+        <AgentTerminalPane
+          agentId={agentId}
+          onClosePanel={() => closeSidePanelPane("terminal")}
+          resizer={paneResizer(split, "agent-terminal-panel")}
+        />
+      )}
+    </Show>
+  );
   const shownPages = (browserSelected: () => boolean) => (pageTabsShown() ? browserPages(browserSelected) : undefined);
   const pageTabsChoice = {
     get shown() {
@@ -766,7 +837,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
       capturePreview={props.runtime?.browser.capturePreview}
       onOpenTab={(tabId, trigger) => {
         browserPreviewTrigger = trigger;
-        if (activeBrowserTab()?.id !== tabId) activateBrowserTab(tabId);
+        if (props.activeBrowserTabId !== tabId) activateBrowserTab(tabId);
         setActiveRightPanel("browser-expanded");
       }}
       onCloseTab={(tabId) => void closeBrowserTab(tabId)}
@@ -792,7 +863,11 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
       ) : null}
       <Show when={props.agent}>
         {(agent) => (
-          <Loading>
+          <AgentSettingsBoundary
+            maxWidth={sidePanelMaxWidth}
+            onWidthChange={paneWidthChange(split)}
+            onClose={() => closeSidePanelPane("settings")}
+          >
             <AgentSettingsPanel
               remoteClient={Boolean(props.runtime)}
               localHost={props.server?.kind === "local"}
@@ -802,11 +877,16 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
               routinesOnce={
                 props.server?.kind === "remote" && serverSupportsCapability(props.server, "routines-once-v1")
               }
+              routineCheckScripts={
+                props.server?.kind === "remote" && serverSupportsCapability(props.server, "routine-check-scripts-v1")
+              }
               routineResultsServerId={routineResultsServerId()}
               routineRunCommand={routineRunCommand()}
               folders={folderCalls()}
               instructionsFile={instructionsCalls()}
               sessionSettingsEditable={serverCanAdminister(props.server, "agent-session-settings-v1")}
+              memorySourceEditable={memorySourceEditable()}
+              serverName={props.server?.name}
               adminCalls={props.runtime?.admin}
               skillCatalog={props.runtime?.skillCatalog}
               skillsMarketplaceOpen={props.skillsMarketplaceOpen}
@@ -834,11 +914,17 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
               busyMessageDefaultIsHost={props.server?.kind === "remote"}
               newChatEditable={props.server?.kind === "local" || props.remoteNewChatLoaded === true}
               quickAcknowledgementEditable={props.server?.kind === "local" || props.remotePlanCardLoaded === true}
-              builtinMemoryEditable={props.server?.kind === "local" || props.remoteBuiltinMemoryLoaded === true}
+              builtinMemoryEditable={
+                !memorySourceEditable() && (props.server?.kind === "local" || props.remoteBuiltinMemoryLoaded === true)
+              }
+              voiceEditable={
+                props.server?.kind === "local" || serverSupportsCapability(props.server, "agent-voices-v1")
+              }
               fastMode={fastMode()}
               ultrafast={ultrafast()}
               onFastModeChange={fastModeChange()}
               backupModelsEditable={props.server?.kind === "local" || props.remoteBackupModelsLoaded === true}
+              backupModelEffortEditable={serverCanAdminister(props.server, "agent-backup-model-effort-v1")}
               usageLimited={props.usageLimited}
               providerFailed={props.providerFailed}
               defaultBusyMessageMode={props.defaultBusyMessageMode}
@@ -927,7 +1013,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
               routines={props.runtime?.routines}
               memoriesApi={props.runtime?.agentMemories}
             />
-          </Loading>
+          </AgentSettingsBoundary>
         )}
       </Show>
     </>
@@ -937,6 +1023,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
     if (pane === "question") return questionPane(true);
     if (pane === "threads") return threadsPane(true);
     if (pane === "subagent") return subagentPane(true);
+    if (pane === "terminal") return terminalPane(true);
     if (pane === "settings") return settingsPane(true);
     return <Show when={browserSidebarOpen()}>{browserPane(true)}</Show>;
   };
@@ -978,6 +1065,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
             outerToggle={sidePanelToggle() !== undefined}
             moves={groupMoves(-1, mainTabCount())}
             onMove={moveFromGroup(-1)}
+            paneDrag={paneDrag(-1)}
             windows={paneWindows()}
             onNewBrowserTab={() => {
               openSidePanelPane("browser");
@@ -1017,11 +1105,17 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
             const source = file().source;
             return source.kind === "attachment" ? source.attachment : null;
           };
+          const transfer = () => {
+            const attachment = attached();
+            const state = attachment ? attachmentDownloads.state(attachment.id) : undefined;
+            return state?.phase === "downloading" ? state : undefined;
+          };
           return (
             <Loading>
               <FilePreviewPanel
                 allowExternalOpen={!props.runtime}
                 macWindowControls={props.platform === "darwin"}
+                remoteContent={remoteChatContent.enabled(props.server?.id ?? LOCAL_SERVER_ID)}
                 preview={file().preview}
                 directory={file().directory ?? null}
                 agents={props.agents}
@@ -1035,6 +1129,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
                 sourceUrl={openedAttachmentUrl(attached()?.previewUrl)}
                 pageUrl={htmlAttachmentPageUrl(attached()) ?? file().preview?.pageUrl}
                 pageHtml={props.runtime?.visualPage ? htmlFilePageHtml(attached(), file().preview) : undefined}
+                onOpenPageFile={attached() ? undefined : openPreviewPageFile}
                 fileKey={previewFileKey()}
                 selectionQuoteId={previewQuoteId()}
                 onPageQuote={(text) => {
@@ -1051,6 +1146,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
                 onOpenExternally={openSidebarFileExternally}
                 onDownload={downloadSidebarFile}
                 onReveal={props.runtime ? undefined : revealSidebarFile}
+                transfer={transfer()}
                 onClose={closeShownSidePanelFile}
               />
             </Loading>
@@ -1082,6 +1178,8 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
       <Show when={activeRightPanel() === "threads"}>{threadsPane(false)}</Show>
 
       <Show when={activeRightPanel() === "subagent"}>{subagentPane(false)}</Show>
+
+      <Show when={activeRightPanel() === "terminal"}>{terminalPane(false)}</Show>
 
       <Show
         when={
@@ -1161,6 +1259,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
                     onCollapse={() => closeSplitGroup(index)}
                     moves={groupMoves(index, group().panes.length)}
                     onMove={moveFromGroup(index)}
+                    paneDrag={paneDrag(index)}
                     windows={paneWindows()}
                     onCloseGroup={() => closeSplitGroup(index)}
                     browsers={shownPages(() => group().selected === "browser")}
@@ -1195,10 +1294,49 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
   );
 }
 
+function AgentSettingsBoundary(props: {
+  maxWidth: () => number;
+  onWidthChange: (width: number) => void;
+  onClose: () => void;
+  children: JSX.Element;
+}) {
+  const [width, setWidth] = createSidePanelWidth();
+  return (
+    <Errored
+      fallback={(error, reset) => {
+        reportNotification({
+          operation: "settings",
+          source: "system",
+          severity: "error",
+          presentation: "alert",
+          cause_code: classifyFailure(untrack(error)),
+        });
+        return (
+          <AgentSettingsUnavailable
+            width={width()}
+            maxWidth={props.maxWidth}
+            onResize={(next) => {
+              setWidth(next);
+              props.onWidthChange(next);
+            }}
+            onResizeEnd={saveSidePanelWidth}
+            preferredWidth={readSidePanelWidth}
+            onRetry={reset}
+            onClose={props.onClose}
+          />
+        );
+      }}
+    >
+      <Loading>{props.children}</Loading>
+    </Errored>
+  );
+}
+
 const AgentSettingsPanel = lazy(loadAgentSettingsPanel);
 const BrowserFullViewAdapter = lazy(() => import("./BrowserFullViewAdapter"));
 const BrowserWindowBridge = lazy(() => import("./BrowserWindowBridge"));
 const FilePreviewPanel = lazy(() => import("./FilePreviewPanel"));
 const ChatFilesPanel = lazy(() => import("../files/ChatFilesPanel"));
+const AgentTerminalPane = lazy(() => import("../terminal/AgentTerminalPane"));
 
 const BrowserPreviewSidebar = lazy(() => import("./BrowserPreviewSidebar"));

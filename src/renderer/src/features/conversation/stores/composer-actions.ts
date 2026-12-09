@@ -6,7 +6,6 @@ import {
   rewriteAttachmentReferences,
   serializeAttachmentReference,
 } from "@openbot/contracts/attachment-references";
-import { RESEARCH_COMMAND } from "@openbot/contracts/chat-research";
 import { fileQuoteTarget } from "@openbot/contracts/chat-tag-references";
 import { ATTACHMENT_LIMITS, INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
@@ -22,10 +21,11 @@ import {
   type ComposerPasteResult,
   type ComposerSelection,
   expandComposerMentions,
+  insertAtSelection,
+  insertPastedText,
 } from "@openbot/ui/features/conversation/ComposerEditor";
 import { currentText } from "@openbot/ui/text";
 import { playActionSound } from "../../../action-sounds";
-import { compactHook } from "../../agents/compact-hook";
 import { claimDictatedSend, forgetDictatedMessage } from "../../speech/speech-replies";
 import { rememberAttachmentKinds } from "../attachment-analytics";
 import { type PastedComposerCopy, rememberComposerFile } from "../composer-clipboard";
@@ -33,8 +33,6 @@ import {
   copyComposerDraft,
   draftAfterEndedEdit,
   EMPTY_DRAFT,
-  insertAtSelection,
-  insertPastedText,
   QUEUE_EDIT_STORAGE_KEY,
   queueEditChanged,
   type StoredQueueEdit,
@@ -164,6 +162,7 @@ export interface ComposerActionsDeps {
   attachmentPicker: () => HTMLInputElement | undefined;
   persistQueueEdit: boolean;
   promptComposerAnswer: () => QuestionPromptComposerAnswer | undefined;
+  holdForUnsavedKey: (resend: () => void) => boolean;
 }
 
 export async function importPastedFiles(
@@ -776,8 +775,13 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     return answer;
   }
 
+  function composerAnswerStep(): { current: number; total: number } | undefined {
+    if (deps.currentEditingDeliveryId()) return undefined;
+    return promptAnswerFor(deps.currentDraft(), deps.currentTarget())?.step();
+  }
+
   function composerAnswersPrompt(): boolean {
-    return !deps.currentEditingDeliveryId() && Boolean(promptAnswerFor(deps.currentDraft(), deps.currentTarget()));
+    return composerAnswerStep() !== undefined;
   }
 
   async function submitMessage(
@@ -786,6 +790,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     submittedSnapshot?: ComposerDraft,
     voice?: VoiceSend,
     steer = false,
+    keyChoiceMade = false,
   ): Promise<boolean> {
     if (deps.attachmentBusy(targetOverride)) return false;
     if (!draftOverride && deps.currentEditingDeliveryId()) {
@@ -810,7 +815,6 @@ export function createComposerActions(deps: ComposerActionsDeps) {
       return true;
     }
     if (!agentId || !target || deps.submitting() || (!text.trim() && draft.attachments.length === 0)) return false;
-    if (!deps.props.channel && text.trim() === RESEARCH_COMMAND) return false;
     const provider =
       deps.props.agent?.id === agentId
         ? deps.props.agent.provider
@@ -820,12 +824,13 @@ export function createComposerActions(deps: ComposerActionsDeps) {
       deps.props.agentStatus.providers?.some((status) => status.id === provider && status.state === "outdated")
     )
       return false;
-    // Fork: /compact summarises the chat on a cheap model in a new chat; it is not sent to the model.
-    if (!voice && draft.attachments.length === 0 && text.trim() === "/compact" && compactHook.run) {
-      void compactHook.run(agentId);
-      deps.clearSubmittedDraft(target, submittedSnapshot ?? draft);
-      return true;
-    }
+    if (
+      !keyChoiceMade &&
+      !voice &&
+      targetShown(target) &&
+      deps.holdForUnsavedKey(() => void submitMessage(undefined, undefined, undefined, undefined, steer, true))
+    )
+      return false;
     stopTeamTyping();
     deps.setComposerError(null, target);
     deps.clearConversationError(target);
@@ -839,10 +844,21 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     return activeTarget?.agentId === target.agentId && activeTarget.serverId === target.serverId;
   }
 
+  function welcomeRuns(target: ConversationTarget): boolean {
+    const queue = deps.props.queue;
+    return (
+      targetShown(target) &&
+      Boolean(deps.props.activeTurnId) &&
+      queue?.welcome === true &&
+      queue.agentId === target.agentId
+    );
+  }
+
   function sendWaits(target: ConversationTarget): boolean {
     return (
       targetShown(target) &&
       !deps.props.channel &&
+      !welcomeRuns(target) &&
       !hostSteers() &&
       (Boolean(deps.props.activeTurnId) ||
         deps.orderedQueuedDeliveries().length > 0 ||
@@ -860,6 +876,7 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     const onScreen = () => targetShown(target);
     if (onScreen()) deps.followSentMessage();
     const queued = sendWaits(target);
+    const sentDuringWelcome = welcomeRuns(target);
     const send = deps.props.onSendMessage;
     const steerQueued = agentSteers() ? deps.props.onSteerQueuedMessage : deps.props.onSendQueuedMessageNow;
     const server = deps.props.server;
@@ -870,7 +887,8 @@ export function createComposerActions(deps: ComposerActionsDeps) {
           Boolean(server.compatibility?.capabilities.includes(TEAM_MESSAGE_CLIENT_ID_CAPABILITY))));
     const voiceRecordingDraftId = voice?.recordingDraftId ?? null;
     const dictatedSent = claimDictatedSend(target);
-    deps.pendingSends.add(target, { draft, text, retrySafe, voiceRecordingDraftId, queued }, async (pending) => {
+    const input = { draft, text, retrySafe, voiceRecordingDraftId, queued, sentDuringWelcome };
+    deps.pendingSends.add(target, input, async (pending) => {
       rememberAttachmentKinds(pending.draft.attachments);
       const result = await send(
         pending.text,
@@ -880,12 +898,12 @@ export function createComposerActions(deps: ComposerActionsDeps) {
         pending.clientMessageId,
         pending.voiceRecordingDraftId ?? undefined,
       );
-      if ("error" in result) {
-        playActionSound("error");
-        voice?.onFailed();
-      } else {
+      if ("messageId" in result) {
         dictatedSent?.(result.messageId);
         if (steer && onScreen()) steerQueued?.(result.messageId);
+      } else {
+        playActionSound("error");
+        voice?.onFailed();
       }
       return result;
     });
@@ -960,8 +978,6 @@ export function createComposerActions(deps: ComposerActionsDeps) {
       deps.stopVoiceRecording();
       return;
     }
-    // The editor stays open while the agent starts, so a send there waits in the queue instead of
-    // being dropped without a word: a stuck start used to leave Send dead with nothing on screen.
     if (phase !== "idle" || !agentAcceptsSend()) return;
     void submitMessage();
   }
@@ -973,7 +989,24 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     return status === "starting" || status === "restarting";
   }
 
-  /** An ACP provider has no steer request, so its queued messages wait for the turn to end (#3689). */
+  function submitComposerWithContext(context: string, onSent: () => void, keyChoiceMade = false): boolean {
+    if (deps.currentEditingDeliveryId() || composerAnswersPrompt()) return false;
+    if (deps.attachmentBusy() || deps.uploadFailed() || deps.voicePhase() !== "idle" || !agentAcceptsSend())
+      return true;
+    if (!keyChoiceMade && deps.holdForUnsavedKey(() => void submitComposerWithContext(context, onSent, true)))
+      return true;
+    const draft = copyComposerDraft(deps.currentDraft());
+    const text = draft.text.trim() ? `${draft.text.trimEnd()}\n\n${context}` : context;
+    if (expandComposerMentions(text).length > INPUT_LIMITS.messageText) {
+      deps.setComposerError(t("error.agent.messageTooLong"), deps.currentTarget());
+      return true;
+    }
+    void submitMessage({ ...draft, text }, undefined, draft, undefined, false, true).then((sent) => {
+      if (sent) onSent();
+    });
+    return true;
+  }
+
   function agentSteers(): boolean {
     return !deps.props.agent || agentSteersTurns(deps.props.agent, deps.props.modelOptions);
   }
@@ -1034,8 +1067,10 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     reorderPresentedQueue,
     submitMessage,
     submitComposer,
+    submitComposerWithContext,
     steerComposer,
     composerAnswersPrompt,
+    composerAnswerStep,
     sendSelectionInstruction,
     sendCardMessage,
     sendCardReplyNow,

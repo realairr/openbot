@@ -39,12 +39,13 @@ export interface ProviderAccountActions {
   setLiveVoiceAccount?: ((accountId: string | null) => Promise<void>) | undefined;
   maxAccounts?: number | undefined;
   local?: boolean | undefined;
+  apiKeyAccounts?: boolean | undefined;
 }
 
 /** The name an account shows: the user's name for it, "API key", or its place in the list. The fork hides emails. */
 export function providerAccountName(
   t: AppTranslate,
-  accounts: readonly Pick<ProviderAccountStatus, "id" | "label" | "email">[],
+  accounts: readonly Pick<ProviderAccountStatus, "id" | "label" | "email" | "usesApiKey">[],
   accountId: string,
 ): string {
   const index = Math.max(
@@ -54,9 +55,24 @@ export function providerAccountName(
   const account = accounts[index];
   return (
     account?.label ||
-    (account && isApiKeyAccount(account.id) ? t("provider.account.apiKey") : null) ||
+    (account && usesKey(account) ? keyAccountName(t, accounts, account) : null) ||
     t("provider.account.numbered", { number: index + 1 })
   );
+}
+
+function usesKey(account: Pick<ProviderAccountStatus, "id" | "usesApiKey">): boolean {
+  return Boolean(account.usesApiKey) || isApiKeyAccount(account.id);
+}
+
+function keyAccountName(
+  t: AppTranslate,
+  accounts: readonly Pick<ProviderAccountStatus, "id" | "usesApiKey">[],
+  account: Pick<ProviderAccountStatus, "id" | "usesApiKey">,
+): string {
+  const keyAccounts = accounts.filter(usesKey);
+  return keyAccounts.length > 1
+    ? t("provider.account.apiKeyNumbered", { number: keyAccounts.indexOf(account) + 1 })
+    : t("provider.account.apiKey");
 }
 
 export function earlierAccountWithSameEmail<Account extends Pick<ProviderAccountStatus, "id" | "email">>(
@@ -94,7 +110,16 @@ export function accountCodeSignInOffered(provider: string, actions: ProviderAcco
   return (
     codeSignIn === "device" ||
     (codeSignIn === "paste" && actions.pasteCodeSignIn === true) ||
-    (descriptor.windowsCodeSignIn === "paste" && actions.windowsCodeSignIn === true)
+    (descriptor.windowsCodeSignIn === "paste" && actions.windowsCodeSignIn === true) ||
+    (descriptor.localCodeSignIn === "paste" && actions.local === true && actions.pasteCodeSignIn === true)
+  );
+}
+
+export function accountApiKeySignInOffered(provider: string, actions: ProviderAccountActions | undefined): boolean {
+  return (
+    Boolean(actions?.connectKey && actions.apiKeyAccounts) &&
+    isAgentProvider(provider) &&
+    agentProviderDescriptor(provider).accountApiKeySignIn === true
   );
 }
 

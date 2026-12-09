@@ -20,5 +20,7 @@ export const messages = defineMessages("attachment", {
   "attachment.error.fileNotFound": "“{name}” was not found at this path. It may have been moved or deleted.",
   "attachment.error.fileUnavailable":
     "“{name}” is not reachable. Its drive may be locked, disconnected or without access.",
+  "attachment.error.linkBesideOriginal":
+    "This link is relative to the original file, and an attachment does not keep its folder. Ask the agent to send the linked file too, or open the original file from the agent's folder.",
   "attachment.error.previewFile": "Could not preview “{name}”. Try again.",
 });

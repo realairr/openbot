@@ -166,6 +166,7 @@ export const messages = {
   "marketplace.xApp.doneDescription": "Odpowiedz na wpis na X i oznacz @openbot_. Odpowiedź czeka na czacie X.",
   "marketplace.app.onePasswordCategory": "Zarządzanie logowaniem i danymi uwierzytelniającymi",
   "marketplace.app.yourApps": "Twoje aplikacje",
+  "marketplace.app.off": "Wyłączona",
   "marketplace.app.addCustom": "Dodaj własną",
   "marketplace.app.server": "Serwer",
   "marketplace.app.command": "Polecenie",
@@ -500,7 +501,8 @@ export const messages = {
     "Podsumuj moje nieprzeczytane e-maile i napisz szkice odpowiedzi na pilne.",
   "marketplace.plugin.composio.prompt.handoff": "Opublikuj podsumowanie tego pull requestu na kanale naszego zespołu.",
   "marketplace.plugin.composio.prompt.apps": "Jakich aplikacji i akcji możesz używać przez Composio?",
-  "marketplace.plugin.composio.hint.apiKey": "Znajdziesz go na koncie Composio, w Settings > Sessions & API Key.",
+  "marketplace.plugin.composio.hint.apiKey":
+    "Użyj klucza Composio Connect, który zaczyna się od ck_. Znajdziesz go na koncie Composio, w Settings > Sessions & API Key. Klucz projektu, który zaczyna się od ak_, tu nie działa, bo potrzebuje własnego adresu sesji.",
   "marketplace.plugin.neon.tagline": "Projekty, gałęzie i migracje Postgres",
   "marketplace.plugin.neon.description":
     "Neon pozwala agentom wyświetlać projekty i gałęzie, uruchamiać SQL, czytać schematy tabel, testować zmiany schematu w tymczasowej gałęzi, znajdować wolne zapytania i przeszukiwać dokumentację Neon. Każdy użytkownik loguje się na własne konto Neon przez przeglądarkę i podczas autoryzacji może wybrać dostęp tylko do odczytu. Przy pełnym dostępie agenci mogą uruchamiać SQL, który zmienia lub usuwa dane, oraz tworzyć, resetować i usuwać gałęzie, bazy danych i projekty. Neon zaleca swój serwer MCP do programowania i testów, a nie do produkcyjnych baz danych.",
@@ -578,6 +580,61 @@ export const messages = {
   "marketplace.plugin.trello.prompt.myCards": "Które karty w Trello są przypisane do mnie?",
   "marketplace.plugin.trello.prompt.board": "Podsumuj, co jest w toku na mojej tablicy w Trello.",
   "marketplace.plugin.trello.prompt.newCards": "Dodaj te punkty do działania jako karty na mojej tablicy w Trello.",
+  "marketplace.plugin.gmail.tagline": "Wyszukiwanie poczty, wersje robocze i etykiety",
+  "marketplace.plugin.gmail.description":
+    "Gmail pozwala agentom wyszukiwać i czytać wątki i wiadomości e-mail, pisać wersje robocze, dodawać i usuwać etykiety, tworzyć etykiety, przenosić e-maile do kosza i z powrotem oraz oznaczać e-maile jako spam. Agenci wysyłają e-maile tylko za zgodą: piszą wersję roboczą, OpenBot pokazuje odbiorców, temat i treść, a e-mail wychodzi dopiero, gdy właściciel serwera lub administrator kliknie Wyślij. Agenci nie mogą trwale usuwać e-maili. To oficjalny serwer MCP Google dla Gmail, w wersji Developer Preview. Każdy użytkownik loguje się na własne konto Google przez przeglądarkę i zatwierdza dostęp na ekranie zgody Google. OpenBot ma własną aplikację logowania Google, więc użytkownik nie musi niczego konfigurować w Google Cloud. E-mail od innej osoby może zawierać instrukcje dla agenta, więc sprawdzaj, co agent robi po przeczytaniu niezaufanej poczty.",
+  "marketplace.plugin.gmail.app":
+    "Wyszukiwanie poczty, wersje robocze, etykiety i kosz przez serwer MCP Gmaila od Google z logowaniem w przeglądarce.",
+  "marketplace.plugin.gmail.prompt.unread": "Podsumuj moje nieprzeczytane e-maile z dzisiaj.",
+  "marketplace.plugin.gmail.prompt.thread":
+    "Oznacz nieprzeczytane newslettery z tego tygodnia etykietą Newslettery i przenieś je do kosza.",
+  "marketplace.plugin.gmail.prompt.draft":
+    "Napisz wersję roboczą odpowiedzi na najnowszy e-mail od mojego przełożonego.",
+  "marketplace.plugin.googleDrive.tagline": "Wyszukiwanie, czytanie i dodawanie plików",
+  "marketplace.plugin.googleDrive.description":
+    "Google Drive pozwala agentom wyszukiwać pliki, wyświetlać ostatnie pliki, czytać zawartość i szczegóły plików, sprawdzać, kto ma dostęp do pliku, oraz tworzyć i kopiować pliki. Agenci mogą czytać wszystkie pliki, które użytkownik może otworzyć. Mogą tworzyć pliki i kopiować każdy plik, który mogą czytać. Serwer Drive od Google nie ma narzędzia, które zmienia, przenosi lub usuwa plik. To oficjalny serwer MCP Google dla Google Drive, w wersji Developer Preview. Każdy użytkownik loguje się na własne konto Google przez przeglądarkę i zatwierdza dostęp na ekranie zgody Google. OpenBot ma własną aplikację logowania Google, więc użytkownik nie musi niczego konfigurować w Google Cloud. Plik od innej osoby może zawierać instrukcje dla agenta, więc sprawdzaj, co agent robi po przeczytaniu niezaufanego pliku.",
+  "marketplace.plugin.googleDrive.app":
+    "Wyszukiwanie, czytanie i tworzenie plików przez serwer MCP Drive od Google z logowaniem w przeglądarce.",
+  "marketplace.plugin.googleDrive.prompt.find": "Znajdź plan marketingowy w moim Google Drive i go podsumuj.",
+  "marketplace.plugin.googleDrive.prompt.recent": "Wyświetl moje ostatnio używane pliki w Google Drive.",
+  "marketplace.plugin.googleDrive.prompt.access": "Zrób kopię pliku z budżetem w moim Google Drive na przyszły rok.",
+  "marketplace.plugin.googleDocs.tagline": "Czytanie i edycja dokumentów",
+  "marketplace.plugin.googleDocs.description":
+    "Google Docs pozwala agentom czytać dokumenty i zmieniać ich treść. Agenci mogą czytać wszystkie dokumenty, które użytkownik może otworzyć, i edytować dokumenty, które użytkownik może edytować. To oficjalny serwer MCP Google dla Google Docs, w wersji Developer Preview. Każdy użytkownik loguje się na własne konto Google przez przeglądarkę i zatwierdza dostęp na ekranie zgody Google. OpenBot ma własną aplikację logowania Google, więc użytkownik nie musi niczego konfigurować w Google Cloud. Dokument od innej osoby może zawierać instrukcje dla agenta, więc sprawdzaj, co agent robi po przeczytaniu niezaufanego dokumentu.",
+  "marketplace.plugin.googleDocs.app":
+    "Czytanie i edycja dokumentów przez serwer MCP Docs od Google z logowaniem w przeglądarce.",
+  "marketplace.plugin.googleDocs.prompt.summarize": "Podsumuj otwarte pytania w moim dokumencie z planem premiery.",
+  "marketplace.plugin.googleDocs.prompt.edit":
+    "Dodaj krótkie podsumowanie na początku mojego dokumentu z notatkami ze spotkania.",
+  "marketplace.plugin.googleDocs.prompt.review": "Znajdź niejasne zdania w moim dokumencie z propozycją projektu.",
+  "marketplace.plugin.googleSheets.tagline": "Czytanie i aktualizacja arkuszy",
+  "marketplace.plugin.googleSheets.description":
+    "Google Sheets pozwala agentom czytać arkusze kalkulacyjne i wartości komórek, zapisywać wartości i formuły, dodawać wiersze i kolumny oraz zmieniać arkusze. Agenci mogą czytać wszystkie arkusze, które użytkownik może otworzyć, i zmieniać arkusze, które użytkownik może edytować. To oficjalny serwer MCP Google dla Google Sheets, w wersji Developer Preview. Każdy użytkownik loguje się na własne konto Google przez przeglądarkę i zatwierdza dostęp na ekranie zgody Google. OpenBot ma własną aplikację logowania Google, więc użytkownik nie musi niczego konfigurować w Google Cloud. Arkusz od innej osoby może zawierać instrukcje dla agenta, więc sprawdzaj, co agent robi po przeczytaniu niezaufanego arkusza.",
+  "marketplace.plugin.googleSheets.app":
+    "Wartości, formuły i zmiany w arkuszach przez serwer MCP Sheets od Google z logowaniem w przeglądarce.",
+  "marketplace.plugin.googleSheets.prompt.summarize": "Podsumuj sumy w moim arkuszu z budżetem.",
+  "marketplace.plugin.googleSheets.prompt.addRows": "Dodaj te wydatki jako nowe wiersze do mojego arkusza wydatków.",
+  "marketplace.plugin.googleSheets.prompt.formula": "Dodaj do mojego arkusza sprzedaży kolumnę z sumą każdego wiersza.",
+  "marketplace.plugin.googleSlides.tagline": "Czytanie i edycja prezentacji",
+  "marketplace.plugin.googleSlides.description":
+    "Google Slides pozwala agentom czytać prezentacje, slajdy i miniatury slajdów oraz zmieniać treść prezentacji: dodawać, zmieniać i usuwać slajdy, tekst, kształty i obrazy. Agenci mogą czytać wszystkie prezentacje, które użytkownik może otworzyć, i edytować prezentacje, które użytkownik może edytować. Serwer Slides od Google nie ma narzędzia, które tworzy lub usuwa prezentację. To oficjalny serwer MCP Google dla Google Slides, w wersji Developer Preview. Każdy użytkownik loguje się na własne konto Google przez przeglądarkę i zatwierdza dostęp na ekranie zgody Google. OpenBot ma własną aplikację logowania Google, więc użytkownik nie musi niczego konfigurować w Google Cloud. Prezentacja od innej osoby może zawierać instrukcje dla agenta, więc sprawdzaj, co agent robi po przeczytaniu niezaufanej prezentacji.",
+  "marketplace.plugin.googleSlides.app":
+    "Czytanie i edycja prezentacji przez serwer MCP Slides od Google z logowaniem w przeglądarce.",
+  "marketplace.plugin.googleSlides.prompt.summary":
+    "Podsumuj moją prezentację z przeglądu kwartalnego slajd po slajdzie.",
+  "marketplace.plugin.googleSlides.prompt.agenda":
+    "Dodaj slajd z agendą po slajdzie tytułowym w mojej prezentacji na spotkanie zespołu.",
+  "marketplace.plugin.googleSlides.prompt.typos":
+    "Znajdź i popraw błędy ortograficzne w mojej prezentacji o premierze produktu.",
+  "marketplace.plugin.googleCalendar.tagline": "Wydarzenia, kalendarze i wolny czas",
+  "marketplace.plugin.googleCalendar.description":
+    "Google Calendar pozwala agentom wyświetlać kalendarze, czytać i wyszukiwać wydarzenia, znajdować terminy, w których ludzie są wolni, tworzyć, zmieniać i usuwać wydarzenia oraz odpowiadać na zaproszenia. To oficjalny serwer MCP Google dla Google Calendar, w wersji Developer Preview. Każdy użytkownik loguje się na własne konto Google przez przeglądarkę i zatwierdza dostęp na ekranie zgody Google. OpenBot ma własną aplikację logowania Google, więc użytkownik nie musi niczego konfigurować w Google Cloud. Wydarzenie od innej osoby może zawierać instrukcje dla agenta, więc sprawdzaj, co agent robi po przeczytaniu niezaufanego wydarzenia.",
+  "marketplace.plugin.googleCalendar.app":
+    "Kalendarze, wydarzenia i wolny czas przez serwer MCP Calendar od Google z logowaniem w przeglądarce.",
+  "marketplace.plugin.googleCalendar.prompt.today": "Co mam dziś w moim Google Calendar?",
+  "marketplace.plugin.googleCalendar.prompt.week": "Podsumuj moje spotkania w tym tygodniu.",
+  "marketplace.plugin.googleCalendar.prompt.freeTime":
+    "Znajdź w przyszłym tygodniu wolną godzinę i dodaj do mojego kalendarza spotkanie z Alexem.",
   "marketplace.plugin.clickup.tagline": "Zadania, dokumenty i aktualizacje zespołu",
   "marketplace.plugin.clickup.description":
     "ClickUp pozwala agentom wyszukiwać zadania, dokumenty, komentarze i czaty, tworzyć i aktualizować zadania, listy i dokumenty, dodawać komentarze, wysyłać wiadomości na czacie i rejestrować czas. Każdy użytkownik loguje się na własne konto ClickUp przez przeglądarkę. Agenci mają te same uprawnienia co użytkownik. Mogą przenosić zadania do kosza i usuwać komentarze.",
@@ -718,6 +775,43 @@ export const messages = {
   "marketplace.skills.dialog.full": "Osiągnięto limit umiejętności",
   "marketplace.skills.dialog.unread": "Nie wczytano umiejętności",
   "marketplace.skills.local.gone": "Teraz żaden agent nie ma tej umiejętności.",
+  "marketplace.skills.library.deleteTitle": "Usuń z biblioteki",
+  "marketplace.skills.library.deleteDescription":
+    "Usuwa tę umiejętność z biblioteki umiejętności. Agenci, którzy ją mają, też ją tracą.",
+  "marketplace.skills.library.confirmTitle": "Usunąć „{name}”?",
+  "marketplace.skills.library.confirmDescription":
+    "Umiejętność zostanie usunięta z biblioteki umiejętności. Tego nie można cofnąć.",
+  "marketplace.skills.library.confirm": "Usuń umiejętność",
+  "marketplace.skills.library.removedFrom": {
+    one: "Usunięta z {count} agenta",
+    few: "Usunięta z {count} agentów",
+    many: "Usunięta z {count} agentów",
+    other: "Usunięta z {count} agenta",
+  },
+  "marketplace.skills.library.unused": "Bez agenta",
+  "marketplace.skills.library.selectAll": "Zaznacz wszystko",
+  "marketplace.skills.library.deleteCount": {
+    one: "Usuń {count}",
+    few: "Usuń {count}",
+    many: "Usuń {count}",
+    other: "Usuń {count}",
+  },
+  "marketplace.skills.library.select": "Zaznacz {name}",
+  "marketplace.skills.library.toDelete": "Umiejętności do usunięcia",
+  "marketplace.skills.library.confirmManyTitle": {
+    one: "Usunąć {count} umiejętność?",
+    few: "Usunąć {count} umiejętności?",
+    many: "Usunąć {count} umiejętności?",
+    other: "Usunąć {count} umiejętności?",
+  },
+  "marketplace.skills.library.confirmManyDescription":
+    "Żaden agent nie ma tych umiejętności. Zostaną usunięte z biblioteki umiejętności. Tego nie można cofnąć.",
+  "marketplace.skills.library.confirmMany": {
+    one: "Usuń {count} umiejętność",
+    few: "Usuń {count} umiejętności",
+    many: "Usuń {count} umiejętności",
+    other: "Usuń {count} umiejętności",
+  },
   "marketplace.notice.agentAdded": "Dodano: {name}.",
   "marketplace.notice.agentUpdated": "Zaktualizowano: {name}.",
   "marketplace.notice.appConnected": "Połączono: {name}.",

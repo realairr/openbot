@@ -109,7 +109,8 @@ export function pickerOptionDescription(
   format: TextValue["format"],
 ): string | undefined {
   if (option.type === "everyone") return t("composer.picker.everyoneDescription");
-  if (option.type === "command") return t(`composer.command.${option.command.name}`);
+  if (option.type === "command")
+    return option.command.name === "compact" ? t("composer.command.compact") : t("composer.command.claude");
   if (option.type === "attachment") return format.fileSize(option.attachment.size);
   if (option.type === "skill") return skillDescription(option.skill);
   if (option.type === "mcp") return mcpServerDescription(option.server);

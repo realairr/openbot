@@ -18,6 +18,8 @@ export type WindowPage =
   | "usage"
   | "library"
   | "crm"
+  | "email"
+  | "dashboard"
   | "marketplace"
   | "settings"
   | "server-settings"
@@ -51,9 +53,12 @@ const context = createSimpleContext({
       () => appPort().credits,
       () => signedInAccount()?.id ?? null,
     );
+    const [creditsChanges, setCreditsChanges] = createSignal(0);
     onCleanup(
       appPort().agent.onScopedEvent(({ event }) => {
-        if (event.type === "openbot-credits-changed") credits.refresh();
+        if (event.type !== "openbot-credits-changed") return;
+        credits.refresh();
+        setCreditsChanges((count) => count + 1);
       }),
     );
     const [settingsMounts, setSettingsMounts] = createSignal<SettingsPagePlacement | undefined>();
@@ -189,6 +194,7 @@ const context = createSimpleContext({
       creditsServerId: () => creditsOpen()?.serverId ?? null,
       creditsAvailable: credits.available,
       adoptCredits: credits.adopt,
+      creditsChanges,
       creditsMenu: (): CreditsMenu => ({
         state: credits.state(),
         localServerId: hostStatus().serverId,
@@ -234,6 +240,16 @@ const context = createSimpleContext({
         leavePricing();
         const serverId = activeServerId();
         if (serverId) usage.openCrm(serverId, source, connectors);
+      },
+      openEmail(source: HTMLElement | null) {
+        leavePricing();
+        const serverId = activeServerId();
+        if (serverId) usage.openEmail(serverId, source);
+      },
+      openDashboard(source: HTMLElement | null) {
+        leavePricing();
+        const serverId = activeServerId();
+        if (serverId) usage.openDashboard(serverId, source);
       },
       openSettings(source: HTMLElement | null) {
         leavePricing();

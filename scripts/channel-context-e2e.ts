@@ -14,7 +14,7 @@ import {
 import { Effect } from "effect";
 import type { AgentBrowserHost } from "../src/backend/agent/turn-lifecycle";
 import type { boundedHistoryPage, historyMessagePart } from "../src/backend/channel-history";
-import { runMessageDelete } from "../src/main/message-delete-refusal";
+import { completeLines } from "./complete-lines";
 
 type HistoryPage = ReturnType<typeof boundedHistoryPage>;
 type HistoryPart = ReturnType<typeof historyMessagePart>;
@@ -26,6 +26,7 @@ const home = join(root, "home");
 const fakeCodex = join(root, process.platform === "win32" ? "codex.cmd" : "codex");
 const fakeLog = join(root, "codex.jsonl");
 const release = join(root, "release");
+const holdSummary = join(root, "hold-summary");
 
 process.env.HOME = home;
 process.env.CODEX_HOME = join(home, ".codex");
@@ -64,6 +65,7 @@ if (process.argv.includes("--version")) {
 }
 const LOG = ${JSON.stringify(fakeLog)};
 const RELEASE = ${JSON.stringify(release)};
+const HOLD_SUMMARY = ${JSON.stringify(holdSummary)};
 const config = { config: { mcp_servers: {} }, layers: [{ name: { type: "user", file: "/fake/.codex/config.toml", profile: null }, version: "1", config: { mcp_servers: {} } }] };
 let buffer = "";
 let threads = 0;
@@ -163,6 +165,14 @@ const answer = (message) => {
             finish();
           }, 20);
         });
+      else if (text.includes(${JSON.stringify(SUMMARY_REQUEST)}) && existsSync(HOLD_SUMMARY))
+        steps.push(() => {
+          const wait = setInterval(() => {
+            if (existsSync(HOLD_SUMMARY)) return;
+            clearInterval(wait);
+            finish();
+          }, 20);
+        });
       else steps.push(finish);
       return run(steps);
     }
@@ -234,6 +244,7 @@ const report: {
     after: { version: number; throughSequence: number };
   };
   summaryRequests?: { beforeContinue: number; afterContinue: number };
+  summaryHold?: { startMs: number };
   checks: { name: string; passed: boolean }[];
   notices?: { code: string; message: string }[];
   history?: {
@@ -285,8 +296,7 @@ function turnLogs(): TurnLog[] {
   } catch {
     return [];
   }
-  return text
-    .split("\n")
+  return completeLines(text)
     .filter(Boolean)
     .map((line) => JSON.parse(line));
 }
@@ -943,28 +953,26 @@ try {
       JSON.stringify(quotedRow),
     );
 
-    const removedText = "Forget the marigold checklist.";
-    const previous = await send(channelId, lead.id, removedText);
-    const oldThread = packets().findLast((entry) => entry.text === previous)?.threadId;
-    const removed = messages(channelId).find((message) => message.message.text === removedText);
-    assert.ok(oldThread && removed);
-    const store = channels().store;
-    const summary = store.summary(channelId);
-    store.saveSummary(channelId, {
-      version: summary.version + 1,
-      throughSequence: removed.sequence,
-      text: removedText,
-    });
-    assert.equal(store.summary(channelId).text, removedText);
-    await runMessageDelete(
-      channels().deleteMessage({ channelId, messageId: removed.id }, { memberId: PERSON.id, deleteAny: true }),
-    );
-    assert.equal(store.summary(channelId).text, "");
-    const next = await send(channelId, lead.id, "Continue with the latest remaining message.");
+    await writeFile(holdSummary, "");
+    const heldRequests = summaryRequests();
+    const heldVersion = channels().store.summary(channelId).version;
+    for (let index = 16; index < 24 && summaryRequests() === heldRequests; index++)
+      await send(channelId, lead.id, paragraph(index));
+    await waitFor("a held channel summary", () => summaryRequests() > heldRequests);
+    const startedAt = Date.now();
+    const whileHeld = await send(channelId, tester.id, "Check the release notes.");
+    report.summaryHold = { startMs: Date.now() - startedAt };
     pass(
-      "Deleting a summarized message starts a fresh session without the deleted text",
-      !next.includes(removedText) && packets().findLast((entry) => entry.text === next)?.threadId !== oldThread,
+      "A channel turn starts while the channel summary still runs",
+      whileHeld.includes("Check the release notes.") && channels().store.summary(channelId).version === heldVersion,
+      JSON.stringify(report.summaryHold),
     );
+    await rm(holdSummary, { force: true });
+    const caughtUp = await waitFor(
+      "the held summary to finish",
+      () => channels().store.summary(channelId).version > heldVersion,
+    );
+    pass("The held summary is saved for the next turn", caughtUp);
   }
   report.passed = true;
 } catch (error) {

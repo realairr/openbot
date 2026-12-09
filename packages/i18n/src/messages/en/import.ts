@@ -164,8 +164,6 @@ export const messages = defineMessages("import", {
   "import.sessions.mode.pasteNote": "Copies the conversation into the first message, then your text.",
   "import.sessions.mode.compact": "Compact",
   "import.sessions.mode.compactNote": "A cheaper model boils each session down to a briefing.",
-  "import.sessions.prompt.paste": "Your message after the conversation (optional)",
-  "import.sessions.prompt.compact": "Extra instructions for the summary (optional)",
   "import.sessions.model": "Model that compacts",
   "import.sessions.modelDefault": "Default model",
   "import.sessions.import": "Import",
@@ -173,4 +171,6 @@ export const messages = defineMessages("import", {
   "import.sessions.done": "Imported: {count}",
   "import.sessions.failed": "Failed: {count}",
   "import.sessions.loadFailed": "Could not read the sessions on this computer.",
+  "import.sessions.prompt.paste": "Paste the session here.",
+  "import.sessions.prompt.compact": "What should the compacted chat keep?",
 });

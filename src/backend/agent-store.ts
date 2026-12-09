@@ -46,9 +46,11 @@ import {
   decodeAgentProfileDraft,
   decodeSaveAgentProfileResult,
   defaultProviderModel,
+  HOST_AGENT_LIMIT_DEFAULT,
   isAgentAccess,
   isAgentAdditionalFolders,
   isAgentBackupModels,
+  isAgentMemorySource,
   isAgentModel,
   isAgentPendingRuntime,
   isAgentSessionSettingOverrides,
@@ -60,10 +62,12 @@ import {
   isAvatarSeed,
   isBrowserProfileId,
   isBusyMessageMode,
+  isCodexLiveVoice,
   isHiddenAt,
   isProviderAccountId,
   isReasoningEffort,
   isSidebarLayoutSnapshot,
+  isSpeechVoice,
   nearestAvatarHue,
   providerForLegacyModel,
   type SaveAgentProfileResult,
@@ -207,6 +211,12 @@ async function grantOwnerFolderAccess(path: string): Promise<void> {
 
 const HELD_COPIED_FOLDER_WAITS_MS: readonly number[] = [10, 50, 100, 250, 500, 1000, 1000, 2000, 2000, 3000];
 
+export class AgentHostLimitError extends Error {
+  constructor(limit: number) {
+    super(sourceText("error.agent.hostLimit", { limit }));
+  }
+}
+
 export class AgentStore {
   readonly #statePath: string;
   readonly #agentsRoot: string;
@@ -224,6 +234,7 @@ export class AgentStore {
   readonly #creationQueue = Semaphore.makeUnsafe(1);
 
   readonly #agentDefaults: () => AgentDefaults;
+  readonly #agentLimit: () => number;
 
   constructor(
     userDataPath: string,
@@ -231,6 +242,7 @@ export class AgentStore {
     database: OpenBotDatabase,
     agentDefaults: () => AgentDefaults = () => DEFAULT_AGENT_DEFAULTS,
     openbotRoot = join(homePath, "OpenBot"),
+    agentLimit: () => number = () => HOST_AGENT_LIMIT_DEFAULT,
   ) {
     this.#statePath = join(userDataPath, LEGACY_AGENTS_STATE_FILE);
     this.#agentsRoot = join(openbotRoot, "Agents");
@@ -243,6 +255,7 @@ export class AgentStore {
     this.#automationRoot = automationRoot(userDataPath);
     this.#database = database;
     this.#agentDefaults = agentDefaults;
+    this.#agentLimit = agentLimit;
     this.#profileCreationRecovery = new ProfileCreationRecovery(
       join(userDataPath, "agent-profile-creations"),
       this.#agentsRoot,
@@ -251,6 +264,19 @@ export class AgentStore {
 
   agentDefaults(): AgentDefaults {
     return this.#agentDefaults();
+  }
+
+  agentLimit(): number {
+    return this.#agentLimit();
+  }
+
+  agentCount(): number {
+    return this.#state.agents.length;
+  }
+
+  #requireRoomForAgent(): void {
+    const limit = this.#agentLimit();
+    if (this.#state.agents.length >= limit) throw new AgentHostLimitError(limit);
   }
 
   get database(): OpenBotDatabase {
@@ -362,9 +388,7 @@ export class AgentStore {
     profileOperationId?: string,
   ): Effect.fn.Return<AgentSummary, StoredStateFailure> {
     try {
-      if (this.#state.agents.length >= INPUT_LIMITS.agents) {
-        throw new Error(sourceText("error.agent.hostLimit", { limit: INPUT_LIMITS.agents }));
-      }
+      this.#requireRoomForAgent();
       const name = requiredText(input.name, "Agent name", INPUT_LIMITS.agentName);
       const description = limitedText(input.description, "Agent description", INPUT_LIMITS.agentDescription);
       if (!isAvatarSeed(input.avatarSeed)) throw new Error("Invalid avatar seed.");
@@ -415,9 +439,7 @@ export class AgentStore {
       if (this.#database.commandResult(duplicationCommandId(operationId)) !== undefined) {
         throw new Error("This agent duplication operation is already committed.");
       }
-      if (this.#state.agents.length >= INPUT_LIMITS.agents) {
-        throw new Error(sourceText("error.agent.hostLimit", { limit: INPUT_LIMITS.agents }));
-      }
+      this.#requireRoomForAgent();
       const source = this.#requireAgent(sourceId);
       // Fork: a copy would clone the user's project folder, and its rollback would delete the copy.
       if (
@@ -464,6 +486,8 @@ export class AgentStore {
       record.avatarHue = source.avatarHue;
       if (source.avatarColor) record.avatarColor = source.avatarColor;
       if (source.chatColor) record.chatColor = source.chatColor;
+      if (source.liveVoice) record.liveVoice = source.liveVoice;
+      if (source.spokenVoice) record.spokenVoice = source.spokenVoice;
 
       const stagedWorkspace = `${record.workspacePath}.openbot-stage`;
       const avatarDirectory = join(this.#avatarsRoot, record.id);
@@ -519,9 +543,7 @@ export class AgentStore {
                 stagedWorkspace,
                 record.workspacePath,
               );
-              if (this.#state.agents.length >= INPUT_LIMITS.agents) {
-                throw new Error(sourceText("error.agent.hostLimit", { limit: INPUT_LIMITS.agents }));
-              }
+              this.#requireRoomForAgent();
               record.name = duplicateAgentName(source.name, this.#state.agents);
               yield* renameCopiedFolderEffect(stagedWorkspace, record.workspacePath);
               if (sourceAvatar) yield* renameCopiedFolderEffect(stagedAvatarDirectory, avatarDirectory);
@@ -796,6 +818,11 @@ export class AgentStore {
         if (input.memory) delete next.memory;
         else next.memory = false;
       }
+      if (input.memorySource === null) delete next.memorySource;
+      else if (input.memorySource !== undefined) {
+        if (!isAgentMemorySource(input.memorySource)) throw new Error("Invalid memory source.");
+        next.memorySource = { app: input.memorySource.app, mcpServerId: input.memorySource.mcpServerId };
+      }
       if (input.quickAcknowledgement === null) delete next.quickAcknowledgement;
       else if (input.quickAcknowledgement !== undefined) {
         if (!isBoolean(input.quickAcknowledgement)) throw new Error("Invalid quick acknowledgement value.");
@@ -881,6 +908,16 @@ export class AgentStore {
         if (!isAvatarColor(input.chatColor)) throw new Error("Invalid chat color.");
         next.chatColor = input.chatColor;
       }
+      if (input.liveVoice === null) delete next.liveVoice;
+      else if (input.liveVoice !== undefined) {
+        if (!isCodexLiveVoice(input.liveVoice)) throw new Error("Invalid live voice.");
+        next.liveVoice = input.liveVoice;
+      }
+      if (input.spokenVoice === null) delete next.spokenVoice;
+      else if (input.spokenVoice !== undefined) {
+        if (!isSpeechVoice(input.spokenVoice)) throw new Error("Invalid spoken voice.");
+        next.spokenVoice = input.spokenVoice;
+      }
       if (
         input.usageLimitReturn === null ||
         (input.usageLimitReturn === undefined &&
@@ -944,6 +981,8 @@ export class AgentStore {
       if (next.ultrafast === undefined) delete agent.ultrafast;
       if (next.avatarColor === undefined) delete agent.avatarColor;
       if (next.chatColor === undefined) delete agent.chatColor;
+      if (next.liveVoice === undefined) delete agent.liveVoice;
+      if (next.spokenVoice === undefined) delete agent.spokenVoice;
       try {
         this.#persist(modelChange ? "agent.model-changed" : "agent.updated", modelChange);
       } catch (error) {
@@ -967,6 +1006,8 @@ export class AgentStore {
         if (previous.ultrafast === undefined) delete agent.ultrafast;
         if (previous.avatarColor === undefined) delete agent.avatarColor;
         if (previous.chatColor === undefined) delete agent.chatColor;
+        if (previous.liveVoice === undefined) delete agent.liveVoice;
+        if (previous.spokenVoice === undefined) delete agent.spokenVoice;
         throw error;
       }
       return agentSummary(agent);
@@ -1188,9 +1229,7 @@ export class AgentStore {
         yield* storedIO(() => mkdir(existing.workspacePath, { recursive: true, mode: 0o700 }));
         return agentSummary(existing);
       }
-      if (this.#state.agents.length >= INPUT_LIMITS.agents) {
-        throw new Error(sourceText("error.agent.hostLimit", { limit: INPUT_LIMITS.agents }));
-      }
+      this.#requireRoomForAgent();
 
       const record = this.#createRecord(id, name ?? titleFromId(id), title ?? "Local teammate");
       this.#state.agents.push(record);
@@ -1827,7 +1866,7 @@ function duplicateAgentName(sourceName: string, agents: readonly StoredAgent[]):
   const match = /^(.*?)(?: copy(?: (\d+))?)$/iu.exec(sourceName);
   const base = match?.[1]?.trim() || sourceName.trim();
   const existing = new Set(agents.map((agent) => agent.name.toLocaleLowerCase()));
-  for (let index = 1; index <= INPUT_LIMITS.agents + 1; index += 1) {
+  for (let index = 1; index <= INPUT_LIMITS.hostAgents + 1; index += 1) {
     const suffix = index === 1 ? " copy" : ` copy ${index}`;
     const candidate = `${base.slice(0, Math.max(1, INPUT_LIMITS.agentName - suffix.length)).trimEnd()}${suffix}`;
     if (!existing.has(candidate.toLocaleLowerCase())) return candidate;
@@ -2092,6 +2131,7 @@ function isStoredAgent(value: unknown): value is PersistedStoredAgent {
     (record.allowNewChat === undefined || isBoolean(record.allowNewChat)) &&
     (record.quickAcknowledgement === undefined || isBoolean(record.quickAcknowledgement)) &&
     (record.memory === undefined || record.memory === false) &&
+    (record.memorySource === undefined || isAgentMemorySource(record.memorySource)) &&
     (record.ownBrowserSession === undefined || isBoolean(record.ownBrowserSession)) &&
     (record.browserProfileId === undefined || isBrowserProfileId(record.browserProfileId)) &&
     (record.fastMode === undefined || isBoolean(record.fastMode)) &&
@@ -2112,6 +2152,8 @@ function isStoredAgent(value: unknown): value is PersistedStoredAgent {
     (record.avatarHue === null || isAvatarHue(record.avatarHue)) &&
     (record.avatarColor === undefined || isAvatarColor(record.avatarColor)) &&
     (record.chatColor === undefined || isAvatarColor(record.chatColor)) &&
+    (record.liveVoice === undefined || isCodexLiveVoice(record.liveVoice)) &&
+    (record.spokenVoice === undefined || isSpeechVoice(record.spokenVoice)) &&
     isMarketplaceSource(record.marketplaceSource)
   );
 }
@@ -2170,6 +2212,10 @@ function readStoredAgent(value: unknown): ReadStoredAgent | UnreadableStoredAgen
       ? value.quickAcknowledgement
       : reset("quickAcknowledgement", undefined);
   const memory = value.memory === undefined || value.memory === false ? value.memory : reset("memory", undefined);
+  const memorySource =
+    value.memorySource === undefined || isAgentMemorySource(value.memorySource)
+      ? value.memorySource
+      : reset("memorySource", undefined);
   const ownBrowserSession =
     value.ownBrowserSession === undefined || isBoolean(value.ownBrowserSession)
       ? value.ownBrowserSession
@@ -2233,6 +2279,14 @@ function readStoredAgent(value: unknown): ReadStoredAgent | UnreadableStoredAgen
       : reset("avatarColor", undefined);
   const chatColor =
     value.chatColor === undefined || isAvatarColor(value.chatColor) ? value.chatColor : reset("chatColor", undefined);
+  const liveVoice =
+    value.liveVoice === undefined || isCodexLiveVoice(value.liveVoice)
+      ? value.liveVoice
+      : reset("liveVoice", undefined);
+  const spokenVoice =
+    value.spokenVoice === undefined || isSpeechVoice(value.spokenVoice)
+      ? value.spokenVoice
+      : reset("spokenVoice", undefined);
   let marketplaceSource: StoredAgent["marketplaceSource"];
   if (value.marketplaceSource !== undefined) {
     if (isMarketplaceSource(value.marketplaceSource)) {
@@ -2267,6 +2321,8 @@ function readStoredAgent(value: unknown): ReadStoredAgent | UnreadableStoredAgen
     avatarHue,
     ...(avatarColor === undefined ? {} : { avatarColor }),
     ...(chatColor === undefined ? {} : { chatColor }),
+    ...(liveVoice === undefined ? {} : { liveVoice }),
+    ...(spokenVoice === undefined ? {} : { spokenVoice }),
     avatarUrl: isString(value.avatarUrl) ? value.avatarUrl : null,
     ...(provider === undefined ? {} : { provider }),
     ...(access === undefined ? {} : { access }),
@@ -2277,6 +2333,7 @@ function readStoredAgent(value: unknown): ReadStoredAgent | UnreadableStoredAgen
     ...(allowNewChat === undefined ? {} : { allowNewChat }),
     ...(quickAcknowledgement === undefined ? {} : { quickAcknowledgement }),
     ...(memory === undefined ? {} : { memory }),
+    ...(memorySource === undefined ? {} : { memorySource }),
     ...(ownBrowserSession === undefined ? {} : { ownBrowserSession }),
     ...(browserProfileId === undefined ? {} : { browserProfileId }),
     ...(fastMode === undefined ? {} : { fastMode }),

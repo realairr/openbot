@@ -188,7 +188,6 @@ export const messages = {
   "provider.picker.openrouterTrainingUnknown": "Nieznana polityka treningu",
   "provider.picker.openrouterTrains": "Trenuje na danych",
   "provider.picker.openrouterRouteFailed": "Nie można teraz odczytać dostawców OpenRoutera.",
-  "provider.picker.fastLabel": "Tryb szybki",
   "provider.picker.fastText": "Szybsze odpowiedzi, większe zużycie",
   "provider.picker.speed": "Szybkość",
   "provider.picker.standard": "Standardowy",
@@ -226,6 +225,18 @@ export const messages = {
   "provider.claudeKey.description":
     "Zapisz klucz API Anthropic na hoście. Anthropic nalicza każde zapytanie ze środków API klucza, nie z planu Claude. Aby użyć go dla agenta, wybierz konto „Klucz API” w menu modeli agenta. Gdy Claude nie jest zalogowany, wszyscy agenci używają klucza.",
   "provider.claudeKey.label": "Klucz API Anthropic",
+  "provider.codexAccountKey.description":
+    "Codex zapisuje klucz na tym komputerze tylko dla tego konta. OpenAI nalicza opłatę za każde żądanie na klucz, a nie na plan ChatGPT. Twoje inne konta się nie zmieniają.",
+  "provider.codexAccountKey.descriptionHost":
+    "Codex zapisuje klucz na hoście tylko dla tego konta. OpenAI nalicza opłatę za każde żądanie na klucz, a nie na plan ChatGPT. Twoje inne konta się nie zmieniają.",
+  "provider.claudeAccountKey.description":
+    "Claude zapisuje klucz na tym komputerze tylko dla tego konta. Anthropic nalicza opłatę za każde żądanie na klucz, a nie na plan Claude. Twoje inne konta się nie zmieniają.",
+  "provider.claudeAccountKey.descriptionHost":
+    "Claude zapisuje klucz na hoście tylko dla tego konta. Anthropic nalicza opłatę za każde żądanie na klucz, a nie na plan Claude. Twoje inne konta się nie zmieniają.",
+  "provider.geminiAccountKey.description":
+    "Gemini zapisuje klucz na tym komputerze tylko dla tego konta. Google nalicza opłatę za każde żądanie na klucz, a nie na plan Google AI. Twoje inne konta się nie zmieniają.",
+  "provider.geminiAccountKey.descriptionHost":
+    "Gemini zapisuje klucz na hoście tylko dla tego konta. Google nalicza opłatę za każde żądanie na klucz, a nie na plan Google AI. Twoje inne konta się nie zmieniają.",
   "provider.cursorKey.title": "Klucz API Cursor",
   "provider.cursorKey.description":
     "Każde konto Cursor po pierwszym używa klucza API. Utwórz klucz w panelu Cursor, w sekcji Integrations, i wklej go tutaj. Klucz jest zapisywany na tym komputerze.",
@@ -266,6 +277,7 @@ export const messages = {
   "provider.account.add": "Dodaj konto",
   "provider.account.addLabel": "Dodaj kolejne konto {name}",
   "provider.account.addWithCode": "Dodaj konto kodem",
+  "provider.account.addWithKey": "Dodaj konto kluczem API",
   "provider.account.count": {
     one: "{count} konto",
     few: "{count} konta",
@@ -276,7 +288,6 @@ export const messages = {
   "provider.account.apiKey": "Klucz API",
   "provider.account.listLabel": "Konta {name}",
   "provider.account.usedBy": "Używane przez: {agents}",
-  "provider.account.sameEmail": "Ten sam e-mail co {name}",
   "provider.account.failed": "Błąd logowania",
   "provider.account.moreActions": "Więcej działań: {name}",
   "provider.account.renameLabel": "Nazwa: {name}",
@@ -343,7 +354,7 @@ export const messages = {
   "provider.settings.promptCacheLoadFailed": "Nie udało się wczytać czasu pamięci podręcznej promptów tego serwera.",
   "provider.settings.cacheExpiryCompaction": "Kompaktuj przed wygaśnięciem pamięci podręcznej",
   "provider.settings.cacheExpiryCompactionDescription":
-    "Gdy czat z kontekstem 200K lub więcej tokenów jest nieaktywny z pamięcią podręczną na 1 godzinę, agent kompaktuje kontekst przed jej wygaśnięciem. Wtedy następna wiadomość nie czyta całego kontekstu ponownie bez pamięci podręcznej.",
+    "Gdy czat z kontekstem 100K lub więcej tokenów jest nieaktywny z pamięcią podręczną na 1 godzinę, agent kompaktuje kontekst przed jej wygaśnięciem. Wtedy następna wiadomość nie czyta całego kontekstu ponownie bez pamięci podręcznej.",
   "provider.settings.cacheExpiryCompactionLoadFailed": "Nie udało się wczytać ustawienia kompaktowania tego serwera.",
   "provider.settings.claudeSetup": "Claude Code",
   "provider.settings.claudeUserSetup": "Używaj mojej konfiguracji Claude Code",
@@ -356,7 +367,10 @@ export const messages = {
   "provider.settings.compactWindow": "Kompaktuj czaty przy",
   "provider.settings.compactWindowDescription":
     "Claude Code streszcza starsze tury czatu, gdy czat osiągnie ten rozmiar. Mniej to szybsze i tańsze tury. Więcej zachowuje więcej szczegółów. Model z mniejszym oknem kompaktuje przy własnym limicie.",
+  "provider.settings.compactWindowOpenBotDescription":
+    "OpenBot streszcza starsze tury czatu, gdy czat osiągnie ten rozmiar. Mniej to szybsze i tańsze tury. Więcej zachowuje więcej szczegółów. Model z mniejszym oknem kompaktuje przy własnym limicie.",
   "provider.settings.compactWindowDefault": "Domyślne Claude Code",
+  "provider.settings.compactWindowModelLimit": "Limit modelu",
   "provider.settings.compactWindowTokens": "{size} tokenów",
   "provider.settings.compactWindowLoadFailed": "Nie udało się wczytać rozmiaru kompaktowania tego serwera.",
   "provider.settings.environment": "Środowisko",
@@ -404,4 +418,7 @@ export const messages = {
   "provider.settings.disconnectLocalOnly":
     "OpenBot wylogowuje {provider} na tym komputerze. CLI {provider} w terminalu pozostaje zalogowane.",
   "provider.settings.updateAll": "Aktualizuj wszystkie",
+  "provider.account.apiKeyNumbered": "Klucz API {number}",
+  "provider.account.sameEmail": "Ten sam email co {name}",
+  "provider.picker.fastLabel": "Tryb szybki",
 } as const satisfies PartialTranslation<typeof source>;

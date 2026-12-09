@@ -38,7 +38,7 @@ export const messages = {
   "sitePage.connect.failure.exchange": "{name} hat die Verbindung nicht bestätigt. Versuche es erneut.",
   "sitePage.connect.failure.enterprise": "Verbinde einen Slack-Workspace, nicht eine ganze Organisation.",
   "sitePage.connect.failure.takenSlack":
-    "Ein anderer OpenBot-Server antwortet bereits in diesem Slack-Workspace. Trenne ihn auf diesem Server und versuche es dann erneut.",
+    "Ein anderer OpenBot-Server antwortet bereits in diesem Slack-Workspace. Trenne ihn auf diesem Server, oder bitte einen Slack-Admin, die OpenBot-App aus dem Workspace zu entfernen. Versuche es dann erneut.",
   "sitePage.connect.failure.takenDiscord":
     "Ein anderer OpenBot-Server antwortet bereits auf diesem Discord-Server. Trenne ihn auf diesem Server und versuche es dann erneut.",
   "sitePage.connect.failure.unavailable":
@@ -478,7 +478,7 @@ export const messages = {
   "sitePage.site.plugins.summary": "Apps und Fähigkeiten, die ein Agent nutzen kann.",
   "sitePage.site.plugins.index": "Plugins ansehen",
   "sitePage.site.resources": "Ressourcen",
-  "sitePage.site.resources.summary": "Der Quellcode von OpenBot ist offen.",
+  "sitePage.site.resources.summary": "Der Quellcode von OpenBot ist auf GitHub verfügbar.",
   "sitePage.site.sourceCode": "Quellcode",
   "sitePage.site.download.description": "macOS, Windows und Linux",
   "sitePage.site.changelog": "Changelog",

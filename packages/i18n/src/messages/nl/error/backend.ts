@@ -7,6 +7,8 @@ export const messages = {
   "error.backend.creditsHoldAdminOnly":
     "Alleen een eigenaar of beheerder van deze server kan agents credits laten gebruiken.",
   "error.backend.creditsHoldShort": "Er zijn nog niet genoeg credits.",
+  "error.backend.creditsHoldAgentsOff":
+    "Agents op deze server kunnen geen credits gebruiken. Vraag een eigenaar of beheerder van de server om dit aan te zetten.",
   "error.backend.webhookRouteLimit": "Een host kan maximaal {limit} webhookroutines hebben.",
   "error.backend.webhookSettingsInvalid": "Controleer de webhookinstellingen en probeer het opnieuw.",
   "error.backend.webhookSenderSecretInvalid":
@@ -63,6 +65,8 @@ export const messages = {
   "error.backend.browserSignInLoadFailed":
     "OpenBot kon de pagina in het inlogvenster niet laden. Controleer de internetverbinding en open het inlogvenster daarna opnieuw.",
   "error.backend.browserSignInReadFailed": "OpenBot kon de inlog niet uit het venster lezen.",
+  "error.backend.browserSignInSitePrompt":
+    "Deze site vraagt om een eigen gebruikersnaam en wachtwoord. OpenBot kan dit soort aanmelding niet vanaf deze computer versturen.",
   "error.backend.browserStopUnsupported": "Deze externe host kan het laden van een pagina niet stoppen.",
   "error.backend.browserLocationFailed": "Kan de locatie voor de pagina niet instellen.",
   "error.backend.browserPermissionsUnsupported": "Deze externe host kan geen locatieverzoeken beantwoorden.",
@@ -70,6 +74,8 @@ export const messages = {
   "error.backend.browserHttpSignInInactive":
     "Deze site vraagt niet meer om in te loggen. Laad de pagina opnieuw om het nog eens te proberen.",
   "error.backend.browserHttpSignInUnsupported": "Deze externe host kan geen login voor een site overnemen.",
+  "error.backend.browserElementNotesUnavailable":
+    "Notities bij pagina-elementen zijn niet beschikbaar op dit tabblad of deze host.",
   "error.backend.sharedDataLocalOnly": "Gedeelde gegevens worden beheerd op de computer waarop deze agents draaien.",
   "error.backend.browserUrlProtocol": "Alleen HTTP(S)-URL’s zijn toegestaan in de browser.",
   "error.backend.sunshineNotReady": "Sunshine is niet klaar geworden.",
@@ -123,6 +129,8 @@ export const messages = {
     "Dit verzoek overschrijdt de contextlimiet voor routering. Kies een lid of stuur een korter verzoek.",
   "error.backend.channelTaskMemberRequired": "Kies een lid voor deze taak.",
   "error.backend.channelTaskStopped": "Gestopt. Ga verder of wijs deze taak opnieuw toe.",
+  "error.backend.channelSteerUnconfirmed":
+    "De agent heeft niet bevestigd dat hij je nieuwe bericht heeft ontvangen. Bekijk zijn laatste antwoord en ga dan verder of wijs deze taak opnieuw toe.",
   "error.backend.channelRoutingUnreadable": "De leider kon dit bericht niet toewijzen. Wijs het toe aan een lid.",
   "error.backend.channelRoutingFailed": "Routering is mislukt. Kies een lid of probeer het opnieuw.",
   "error.backend.channelLeadTimedOut": "De kanaalleider reageerde niet op tijd. Kies een lid of probeer het opnieuw.",
@@ -138,6 +146,20 @@ export const messages = {
     "Het model van de kanaalleider is niet beschikbaar. Kies een ander model voor de leider, of kies een lid.",
   "error.backend.channelLeadRefused":
     "Het model van de kanaalleider weigerde dit verzoek. Kies een lid, of een ander model voor de leider.",
+  "error.backend.channelLeadNotPermitted":
+    "De provider van de kanaalleider weigerde toegang voor dit account. Controleer het account, of kies een lid.",
+  "error.backend.channelLeadBilling":
+    "Het account van de kanaalleider heeft geen tegoed, of het abonnement bevat dit model niet. Controleer het abonnement, of kies een lid.",
+  "error.backend.channelLeadUsageLimit":
+    "Het model van de kanaalleider heeft zijn gebruikslimiet bereikt. Kies een lid, of kies een ander model voor de leider.",
+  "error.backend.channelLeadBlocked":
+    "De provider van de kanaalleider blokkeerde dit verzoek. Wijzig het verzoek, of kies een lid.",
+  "error.backend.channelLeadNoAnswer":
+    "Het model van de kanaalleider gaf geen antwoord. Probeer het opnieuw, of kies een lid.",
+  "error.backend.channelLeadProviderError":
+    "De provider van de kanaalleider had een fout. Probeer het over een paar minuten opnieuw, of kies een lid.",
+  "error.backend.channelLeadStopped":
+    "Het model van de kanaalleider stopte voordat het antwoordde. Probeer het opnieuw, of kies een lid.",
   "error.backend.channelRequestMemberRequired": "Kies een lid voor dit verzoek.",
   "error.backend.channelDeliveryNotCreated": "De bezorging in het kanaal is niet gemaakt.",
   "error.backend.channelAssignmentStopped": "Deze kanaalopdracht is gestopt of vervangen.",
@@ -155,6 +177,8 @@ export const messages = {
   "error.backend.memoryOperationFailed": "De geheugenbewerking is mislukt. Probeer het opnieuw.",
   "error.backend.memoryGone": "Deze herinnering bestaat niet meer.",
   "error.backend.routineGone": "Deze routine bestaat niet meer.",
+  "error.backend.routineCheckScriptInvalid":
+    "Het controlescript moet de naam zijn van een bestand in de scriptmap van de agent.",
   "error.backend.routineRunGone": "Deze routine-uitvoering bestaat niet meer.",
   "error.backend.routineRunFailedNoReason":
     "De run is gestopt met een fout, maar zonder reden. Open de run om te zien wat de agent deed.",
@@ -183,7 +207,8 @@ export const messages = {
   "error.backend.draftAttachmentLimit": "Bewaar maximaal {limit} conceptbijlagen.",
   "error.backend.recipientRequired": "Minstens één ontvanger is verplicht.",
   "error.backend.recipientLimit": "Een bericht kan maximaal {limit} ontvangers hebben.",
-  "error.backend.attachmentDraftGone": "Conceptbijlage bestaat niet meer: {id}",
+  "error.backend.attachmentDraftGone":
+    "Een bijgevoegd bestand is niet meer beschikbaar. Verwijder het en voeg het opnieuw toe.",
   "error.backend.attachmentInQueueEdit": "Een bijlage hoort bij een wijziging in de wachtrij.",
   "error.backend.messageEmpty": "Het bericht mag niet leeg zijn.",
   "error.backend.attachLimit": "Voeg maximaal {limit} bestanden toe.",
@@ -298,8 +323,18 @@ export const messages = {
     "De server heeft het account geweigerd waarmee je bent ingelogd. Controleer of dit account de dienst mag gebruiken. Log uit en log opnieuw in om een ander account te gebruiken.",
   "error.backend.mcpSignInClientRefused":
     "De inlogserver heeft OpenBot niet geaccepteerd bij het voltooien van de aanmelding. Meld je opnieuw aan: OpenBot registreert zich dan opnieuw bij de server.",
+  "error.backend.googleSignInNeedsAccount":
+    "Meld je eerst aan bij je OpenBot-account. OpenBot heeft het nodig om een Google-aanmelding te voltooien.",
+  "error.backend.googleSignInUnavailable":
+    "OpenBot kon de Google-aanmelding niet voltooien. Probeer het later opnieuw.",
+  "error.backend.googleMcpDailyLimit":
+    "{service} heeft de OpenBot-limiet van vandaag voor dit Google-account bereikt. Morgen werkt het weer.",
+  "error.backend.googleMcpLimited":
+    "Google beperkt het gebruik van {service} op dit moment. Probeer het later opnieuw.",
   "error.backend.mcpSignInAppRefused":
     "De inlogserver heeft de inlog-app van deze server niet geaccepteerd. Controleer de client-ID en het clientgeheim van de inlog-app en log daarna opnieuw in.",
+  "error.backend.mcpSignInAppSecretMissing":
+    "De inlogserver heeft een clientgeheim nodig. Voer het clientgeheim in bij de inlog-app van deze server en log daarna opnieuw in.",
   "error.backend.mcpCommandNotFound": "Opdracht niet gevonden: {command}",
   "error.backend.mcpProviderLimit":
     "Deze agent kan maar een beperkt aantal MCP-servers gebruiken. Zet een MCP-server uit die de agent niet nodig heeft om deze server te gebruiken.",
@@ -337,6 +372,8 @@ export const messages = {
   "error.backend.mcpServerFailedToStart": "De server is niet gestart: {reason}",
   "error.backend.mcpServerProgramMissing":
     "OpenBot kon de MCP-server {name} niet starten, omdat het programma ervan niet is geïnstalleerd op de computer waarop OpenBot draait. Installeer de app die {name} levert op die computer, of zet {name} uit in Marktplaats, Apps.",
+  "error.backend.mcpServerToolSchemaUnsupported":
+    "{provider} kan de MCP-server {name} niet gebruiken, omdat de tool {tool} een invoerformaat heeft dat {provider} niet ondersteunt. {provider}-agenten werken zonder {name}. Agenten met andere providers kunnen hem nog gebruiken.",
   "error.backend.mcpServerStartAbandoned":
     "{provider} stopte met wachten voordat de server was gestart, dus de agents ervan krijgen de tools van deze server niet.",
   "error.backend.mcpServerStoppedDuringCall": "De MCP-server stopte voordat hij op deze aanroep antwoordde.",
@@ -358,13 +395,15 @@ export const messages = {
     "{provider} kon de MCP-server {name} niet bereiken. Open {name} in Marktplaats, Apps, en controleer of het adres klopt en of de server draait. Begin daarna een nieuwe chat om het opnieuw te proberen.",
   "error.backend.githubToolsNotStarted":
     "{provider} kon de GitHub-tools niet ophalen, omdat GitHub niet antwoordde. Open GitHub in Marktplaats, Apps, en verbind het opnieuw als daarom wordt gevraagd. Begin daarna een nieuwe chat om het opnieuw te proberen.",
+  "error.backend.computerUseNotStarted":
+    "{provider} kon PC-besturing niet starten, dus agents kunnen nu geen andere apps gebruiken. Begin een nieuwe chat om het opnieuw te proberen. Als het weer mislukt, start OpenBot opnieuw en controleer de instelling in Instellingen, PC-besturing.",
   "error.backend.mcpOAuthProxyUnavailable":
     "OpenBot kon de lokale inlogverbinding voor deze server niet starten. Start OpenBot opnieuw en probeer het nog eens.",
   "error.backend.mcpOAuthSignInNeeded":
     "De inlog bij deze MCP-server is verlopen. De gebruiker moet opnieuw inloggen in OpenBot.",
-  "error.backend.mcpOAuthRenewalFailed":
-    "OpenBot kon de aanmelding bij deze MCP-server nu niet vernieuwen. De aanmelding blijft bewaard en de volgende aanvraag probeert het opnieuw. Blijft deze fout, dan kan de gebruiker zich in OpenBot afmelden bij de server en opnieuw aanmelden.",
   "error.backend.mcpServerUnreachable": "OpenBot kan de server niet bereiken. Controleer de URL en je netwerk.",
+  "error.backend.mcpServerCertificateUntrusted":
+    "OpenBot vertrouwt het beveiligingscertificaat van deze server niet. Zorg dat de computer waarop OpenBot draait het vertrouwt. Heb je het vertrouwd nadat OpenBot was gestart, sluit OpenBot dan op die computer af en open het opnieuw.",
   "error.backend.mcpLocalServerOff":
     "Er reageert geen server op {address} op deze computer. Start de server, of zet hem aan in de app die hem draait, en probeer het opnieuw.",
   "error.backend.mcpServerBlocked":
@@ -396,6 +435,13 @@ export const messages = {
   "error.backend.libraryFolderGone": "De map bestaat niet of is al verwijderd.",
   "error.backend.libraryFolderOtherAgent": "Een bestand kan alleen naar een map van zijn agent.",
   "error.backend.libraryFolderMoveInvalid": "Deze map kan daar niet naartoe worden verplaatst.",
+  "error.backend.dashboardCardLimit": "Het Dashboard kan maar {limit} kaarten bevatten.",
+  "error.backend.dashboardCardGone": "De kaart bestaat niet of is al verwijderd.",
+  "error.backend.dashboardCardSize": "De kaart kan deze grootte niet hebben.",
+  "error.backend.dashboardChart": "De grafiek op de kaart is ongeldig.",
+  "error.backend.dashboardContent": "De titel of inhoud van de kaart is leeg of te lang.",
+  "error.backend.dashboardRefresh":
+    "De automatische update heeft een opdracht en een interval van 10 seconden tot 1 dag nodig.",
   "error.backend.workflowFolderLimit": "Een server kan maximaal {limit} workflowmappen hebben.",
   "error.backend.workflowFolderPlacementLimit": "Er staan te veel workflows in mappen.",
   "error.backend.sectionNameDuplicate": "Namen van secties moeten uniek zijn.",
@@ -405,6 +451,8 @@ export const messages = {
   "error.backend.readBoundaryUnavailable": "De leesgrens is niet meer beschikbaar.",
   "error.backend.sharedFileOutside": "Een gedeeld bestand moet in de gedeelde map staan.",
   "error.backend.sharedPathIsFolder": "Het gedeelde pad is een map, geen bestand.",
+  "error.backend.pathIsFolder":
+    "Deze link verwijst naar een map, niet naar een bestand. Vraag de agent om een link naar een bestand in de map.",
   "error.backend.sharedPathNotFile": "Het gedeelde pad is geen bestand.",
   "error.backend.workspaceFileOutside": "Een werkruimtebestand moet in de werkruimte van de agent staan.",
   "error.backend.workspacePathNotFile": "Het werkruimtepad is geen bestand.",
@@ -468,6 +516,14 @@ export const messages = {
     "De site of de proxy van dit browserprofiel heeft de verbinding zonder antwoord gesloten, dus de pagina is niet geopend. Als geen enkele site opent, controleer dan de proxy van het profiel.",
   "error.backend.browserProxyComputerUnreachable":
     "De computer van dit profiel reageert niet, dus de pagina is niet geopend.",
+  "error.backend.browserProxyMemberComputerOffline":
+    "De computer van {name} is offline, dus de pagina is niet geopend. Open OpenBot op die computer. Een eigenaar of beheerder kan de proxy van dit browserprofiel ook op ‘Automatisch’ zetten.",
+  "error.backend.browserProxyComputerOffline":
+    "De computer van dit profiel is offline, dus de pagina is niet geopend. Open OpenBot op die computer. Een eigenaar of beheerder kan de proxy van dit browserprofiel ook op ‘Automatisch’ zetten.",
+  "error.backend.browserProxyComputerSiteNotFound":
+    "De computer van dit profiel vindt deze site niet, dus de pagina is niet geopend. Controleer het adres. Als geen enkele site opent, controleer dan de internetverbinding van die computer.",
+  "error.backend.browserProxyComputerSiteNoAnswer":
+    "Deze site reageert niet op de computer van dit profiel, dus de pagina is niet geopend. Probeer het later opnieuw. Als geen enkele site opent, controleer dan de internetverbinding van die computer.",
   "error.backend.browserProxyComputerLocalAddress":
     "De computer die dit profiel gebruikt, opent alleen openbare sites. Hij opent geen adressen in een lokaal netwerk, dus de pagina is niet geopend.",
   "error.backend.browserCertificateUntrusted":
@@ -501,6 +557,7 @@ export const messages = {
     "De server antwoordde met {status}. Controleer de API-sleutel of andere inloggegevens.",
   "error.backend.mcpServerHttpUrl":
     "De server antwoordde met {status}. Controleer de URL. De link kan onjuist, verlopen of verwijderd zijn.",
+  "error.backend.mcpServerTemporaryFailure": "{host} heeft nu een probleem. Probeer het over een paar minuten opnieuw.",
   "error.backend.mcpServerBearerKey":
     "Deze server gebruikt een API-sleutel, geen aanmelding. Zet bij Headers de sleutel op Authorization en de waarde op Bearer, een spatie en je API-sleutel.",
   "error.backend.mcpSignInAppUrl": "De inlogapp heeft een geldige server-URL nodig.",
@@ -541,4 +598,15 @@ export const messages = {
   "error.backend.taskRemoteUnsupported": "Taken zijn alleen beschikbaar voor agents op deze computer.",
   "error.backend.taskMessageFailed": "OpenBot kon het bericht niet naar de taak sturen. Probeer het later opnieuw.",
   "error.backend.taskStartFailed": "OpenBot kon de taak niet starten. Doe het werk in plaats daarvan in deze beurt.",
+  "error.backend.uiBlockActionRunning": "OpenBot is hier nog mee bezig. Wacht tot het klaar is.",
+  "error.backend.gmailDraftChanged":
+    "Het concept is gewijzigd nadat OpenBot het liet zien, dus het is niet verzonden. Vraag de agent het opnieuw te tonen.",
+  "error.backend.gmailSendFailed": "Gmail heeft het concept niet verzonden: {reason}",
+  "error.backend.memorySourceSignedOut":
+    "{name} is niet ingelogd voor deze agent. Vraag de gebruiker om opnieuw in te loggen in je instellingen.",
+  "error.backend.webhookDomainInvalid": "Voer een domeinnaam in, bijvoorbeeld hooks.example.com.",
+  "error.backend.webhookDomainUnreachable":
+    "OpenBot kon https://{domain} niet bereiken. Controleer het DNS-record en het TLS-certificaat en probeer het opnieuw.",
+  "error.backend.webhookDomainNotForwarded":
+    "{domain} stuurt webhookverzoeken niet ongewijzigd naar hooks.openbot.run. Controleer de proxy en probeer het opnieuw.",
 } as const satisfies PartialTranslation<typeof source>;

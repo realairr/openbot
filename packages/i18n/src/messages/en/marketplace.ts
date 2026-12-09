@@ -161,6 +161,7 @@ export const messages = defineMessages("marketplace", {
   "marketplace.xApp.doneDescription": "Reply to a post on X and mention @openbot_. The answer waits in the X chat.",
   "marketplace.app.onePasswordCategory": "Login and Credential Management",
   "marketplace.app.yourApps": "Your apps",
+  "marketplace.app.off": "Off",
   "marketplace.app.addCustom": "Add custom",
   "marketplace.app.server": "Server",
   "marketplace.app.command": "Command",
@@ -484,7 +485,8 @@ export const messages = defineMessages("marketplace", {
   "marketplace.plugin.composio.prompt.inbox": "Summarize my unread email and draft replies to the urgent ones.",
   "marketplace.plugin.composio.prompt.handoff": "Post a summary of this pull request to our team channel.",
   "marketplace.plugin.composio.prompt.apps": "Which apps and actions can you use through Composio?",
-  "marketplace.plugin.composio.hint.apiKey": "Find it in your Composio account, in Settings > Sessions & API Key.",
+  "marketplace.plugin.composio.hint.apiKey":
+    "Use the Composio Connect key that starts with ck_. Find it in your Composio account, in Settings > Sessions & API Key. A project key that starts with ak_ does not work here, because it needs its own session address.",
   "marketplace.plugin.neon.tagline": "Postgres projects, branches and migrations",
   "marketplace.plugin.neon.description":
     "Neon lets agents list projects and branches, run SQL, read table schemas, test schema changes on a temporary branch, find slow queries, and search the Neon docs. Each user signs in to their own Neon account through the browser and can choose read-only access when they authorize. With full access, agents can run SQL that changes or deletes data, and create, reset or delete branches, databases and projects. Neon recommends its MCP server for development and testing, not for production databases.",
@@ -557,6 +559,58 @@ export const messages = defineMessages("marketplace", {
   "marketplace.plugin.trello.prompt.myCards": "Which Trello cards are assigned to me?",
   "marketplace.plugin.trello.prompt.board": "Summarize what is in progress on my Trello board.",
   "marketplace.plugin.trello.prompt.newCards": "Add these action items as cards to my Trello board.",
+  "marketplace.plugin.gmail.tagline": "Email search, drafts and labels",
+  "marketplace.plugin.gmail.description":
+    "Gmail lets agents search and read email threads and messages, write drafts, add and remove labels, create labels, move email to the trash and back, and mark email as spam. An agent sends email only with approval: it writes a draft, OpenBot shows the recipients, the subject and the body, and the email goes only when the server owner or an admin presses Send. Agents cannot delete email permanently. This is Google's official Gmail MCP server, which is in Developer Preview. Each user signs in to their own Google account through the browser and approves access on Google's consent page. OpenBot has its own Google sign-in app, so the user does not set up Google Cloud. An email from another person can contain instructions for the agent, so check what the agent does after it reads untrusted email.",
+  "marketplace.plugin.gmail.app":
+    "Email search, drafts, labels, and trash, over Google's Gmail MCP server with browser sign-in.",
+  "marketplace.plugin.gmail.prompt.unread": "Summarize my unread email from today.",
+  "marketplace.plugin.gmail.prompt.thread":
+    "Label the unread newsletters from this week as Newsletters and move them to the trash.",
+  "marketplace.plugin.gmail.prompt.draft": "Write a draft reply to the latest email from my manager.",
+  "marketplace.plugin.googleDrive.tagline": "Search, read and add files",
+  "marketplace.plugin.googleDrive.description":
+    "Google Drive lets agents search files, list recent files, read file content and details, see who has access to a file, and create and copy files. Agents can read all the files that the user can open. They can create files and copy any file that they can read. Google's Drive server has no tool that changes, moves or deletes a file. This is Google's official Drive MCP server, which is in Developer Preview. Each user signs in to their own Google account through the browser and approves access on Google's consent page. OpenBot has its own Google sign-in app, so the user does not set up Google Cloud. A file from another person can contain instructions for the agent, so check what the agent does after it reads an untrusted file.",
+  "marketplace.plugin.googleDrive.app":
+    "File search, reading, and file creation, over Google's Drive MCP server with browser sign-in.",
+  "marketplace.plugin.googleDrive.prompt.find": "Find the marketing plan in my Google Drive and summarize it.",
+  "marketplace.plugin.googleDrive.prompt.recent": "List the files that I used most recently in Google Drive.",
+  "marketplace.plugin.googleDrive.prompt.access": "Make a copy of the budget file in my Google Drive for next year.",
+  "marketplace.plugin.googleDocs.tagline": "Read and edit documents",
+  "marketplace.plugin.googleDocs.description":
+    "Google Docs lets agents read documents and change their content. Agents can read all the documents that the user can open, and edit the documents that the user can edit. This is Google's official Docs MCP server, which is in Developer Preview. Each user signs in to their own Google account through the browser and approves access on Google's consent page. OpenBot has its own Google sign-in app, so the user does not set up Google Cloud. A document from another person can contain instructions for the agent, so check what the agent does after it reads an untrusted document.",
+  "marketplace.plugin.googleDocs.app":
+    "Document reading and editing, over Google's Docs MCP server with browser sign-in.",
+  "marketplace.plugin.googleDocs.prompt.summarize": "Summarize the open questions in my launch plan document.",
+  "marketplace.plugin.googleDocs.prompt.edit": "Add a short summary at the top of my meeting notes document.",
+  "marketplace.plugin.googleDocs.prompt.review": "Find unclear sentences in my project proposal document.",
+  "marketplace.plugin.googleSheets.tagline": "Read and update spreadsheets",
+  "marketplace.plugin.googleSheets.description":
+    "Google Sheets lets agents read spreadsheets and cell values, write values and formulas, add rows and columns, and change spreadsheets. Agents can read all the spreadsheets that the user can open, and change the spreadsheets that the user can edit. This is Google's official Sheets MCP server, which is in Developer Preview. Each user signs in to their own Google account through the browser and approves access on Google's consent page. OpenBot has its own Google sign-in app, so the user does not set up Google Cloud. A spreadsheet from another person can contain instructions for the agent, so check what the agent does after it reads an untrusted spreadsheet.",
+  "marketplace.plugin.googleSheets.app":
+    "Spreadsheet values, formulas, and updates, over Google's Sheets MCP server with browser sign-in.",
+  "marketplace.plugin.googleSheets.prompt.summarize": "Summarize the totals in my budget spreadsheet.",
+  "marketplace.plugin.googleSheets.prompt.addRows": "Add these expenses as new rows to my expenses spreadsheet.",
+  "marketplace.plugin.googleSheets.prompt.formula": "Add a column with the total of each row to my sales spreadsheet.",
+  "marketplace.plugin.googleSlides.tagline": "Read and edit presentations",
+  "marketplace.plugin.googleSlides.description":
+    "Google Slides lets agents read presentations, slides and slide thumbnails, and change the content of a presentation: add, change and delete slides, text, shapes and images. Agents can read all the presentations that the user can open, and edit the presentations that the user can edit. Google's Slides server has no tool that creates or deletes a presentation. This is Google's official Slides MCP server, which is in Developer Preview. Each user signs in to their own Google account through the browser and approves access on Google's consent page. OpenBot has its own Google sign-in app, so the user does not set up Google Cloud. A presentation from another person can contain instructions for the agent, so check what the agent does after it reads an untrusted presentation.",
+  "marketplace.plugin.googleSlides.app":
+    "Presentation reading and editing, over Google's Slides MCP server with browser sign-in.",
+  "marketplace.plugin.googleSlides.prompt.summary": "Summarize my quarterly review presentation slide by slide.",
+  "marketplace.plugin.googleSlides.prompt.agenda":
+    "Add an agenda slide after the title slide of my team meeting presentation.",
+  "marketplace.plugin.googleSlides.prompt.typos":
+    "Find and fix the spelling mistakes in my product launch presentation.",
+  "marketplace.plugin.googleCalendar.tagline": "Events, calendars and free time",
+  "marketplace.plugin.googleCalendar.description":
+    "Google Calendar lets agents list calendars, read and search events, find times when people are free, create, change and delete events, and answer invitations. This is Google's official Calendar MCP server, which is in Developer Preview. Each user signs in to their own Google account through the browser and approves access on Google's consent page. OpenBot has its own Google sign-in app, so the user does not set up Google Cloud. An event from another person can contain instructions for the agent, so check what the agent does after it reads an untrusted event.",
+  "marketplace.plugin.googleCalendar.app":
+    "Calendars, events, and free time, over Google's Calendar MCP server with browser sign-in.",
+  "marketplace.plugin.googleCalendar.prompt.today": "What is on my Google Calendar today?",
+  "marketplace.plugin.googleCalendar.prompt.week": "Summarize my meetings for this week.",
+  "marketplace.plugin.googleCalendar.prompt.freeTime":
+    "Find a free hour next week and add a meeting with Alex to my calendar.",
   "marketplace.plugin.clickup.tagline": "Tasks, docs and team updates",
   "marketplace.plugin.clickup.description":
     "ClickUp lets agents search tasks, docs, comments and chat, create and update tasks, lists and docs, post comments, send chat messages and track time. Each user signs in to their own ClickUp account through the browser. Agents get the same permissions as the user. They can move tasks to the trash and delete comments.",
@@ -668,6 +722,23 @@ export const messages = defineMessages("marketplace", {
   "marketplace.skills.dialog.full": "Skill limit reached",
   "marketplace.skills.dialog.unread": "Skills not read",
   "marketplace.skills.local.gone": "No agent has this skill now.",
+  "marketplace.skills.library.deleteTitle": "Delete from library",
+  "marketplace.skills.library.deleteDescription":
+    "Deletes this skill from the skill library. Agents that have it lose it too.",
+  "marketplace.skills.library.confirmTitle": 'Delete "{name}"?',
+  "marketplace.skills.library.confirmDescription":
+    "This deletes the skill from the skill library. You can't undo this.",
+  "marketplace.skills.library.confirm": "Delete skill",
+  "marketplace.skills.library.removedFrom": { one: "Removed from {count} agent", other: "Removed from {count} agents" },
+  "marketplace.skills.library.unused": "Not on any agent",
+  "marketplace.skills.library.selectAll": "Select all",
+  "marketplace.skills.library.deleteCount": { one: "Delete {count}", other: "Delete {count}" },
+  "marketplace.skills.library.select": "Select {name}",
+  "marketplace.skills.library.toDelete": "Skills to delete",
+  "marketplace.skills.library.confirmManyTitle": { one: "Delete {count} skill?", other: "Delete {count} skills?" },
+  "marketplace.skills.library.confirmManyDescription":
+    "No agent has these skills. This deletes them from the skill library. You can't undo this.",
+  "marketplace.skills.library.confirmMany": { one: "Delete {count} skill", other: "Delete {count} skills" },
 
   "marketplace.notice.agentAdded": "{name} added.",
   "marketplace.notice.agentUpdated": "{name} updated.",

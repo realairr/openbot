@@ -168,10 +168,8 @@ export type ChatActionMarkerModel =
   | { kind: "model-switch"; reason: ModelSwitchReason; text: string; timestamp: string }
   | { kind: "channel-change"; text: string; timestamp: string }
   | { kind: "vault-change"; text: string; timestamp: string }
-  /** A chat made from another app's session. `text` names the app and the import method. */
   | { kind: "session-import"; text: string; timestamp: string }
-  /** The agent continues by itself, because its plan still has open steps. `text` is the host's note. */
-  | { kind: "plan-continuation"; text: string; timestamp: string }
+  | { kind: "plan-continuation"; text: string; stopped: boolean; timestamp: string }
   | { kind: "no-answer"; text: string; timestamp: string }
   | { kind: "sign-in-failure"; provider: AgentProviderId; text: string; timestamp: string }
   | {
@@ -282,6 +280,8 @@ export interface AgentProfile {
   avatarHue: AvatarHue | null;
   avatarColor?: AvatarColor | null;
   chatColor?: AvatarColor | undefined;
+  liveVoice?: ClientAgentSummary["liveVoice"];
+  spokenVoice?: ClientAgentSummary["spokenVoice"];
   avatarUrl: string | null;
   marketplaceSource?: NonNullable<ClientAgentSummary["marketplaceSource"]>;
   updatedAt?: string | null;

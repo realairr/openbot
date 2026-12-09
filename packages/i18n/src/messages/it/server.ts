@@ -7,12 +7,16 @@ export const messages = {
   "server.connection.startTimeout": "{name} non si è avviato in tempo",
   "server.connection.sleeping": "{name} è in pausa",
   "server.connection.waking": "Avvio di {name}",
+  "server.connection.moving": "Spostamento di {name} su {plan}",
   "server.connection.startProgress": "{step} · {time}",
   "server.connection.providerLimit": "Il provider cloud limita ora i nuovi avvii. OpenBot riproverà a breve.",
   "server.connection.updating": "Aggiornamento di {name}",
   "server.connection.loading": "Caricamento di {name}",
   "server.connection.connecting": "Connessione a {name}",
   "server.connection.reconnecting": "Riconnessione a {name}",
+  "server.connection.unreachable": "Impossibile raggiungere {name}",
+  "server.connection.unreachableHint":
+    "Verifica che il suo computer sia acceso e che OpenBot sia aperto. Se lo sono, prova un'altra rete.",
   "server.connection.blocked": "{name} richiede la tua attenzione",
   "server.connection.nextRetry": "Prossimo tentativo tra {seconds} secondi.",
   "server.connection.wakeHint": "Usa questo workspace o seleziona «Riprova» per avviare il server.",
@@ -169,6 +173,8 @@ export const messages = {
   "server.hosted.detail.create.key": "Aggiungo una chiave di accesso monouso",
   "server.hosted.detail.start.boot": "Accendo la macchina",
   "server.hosted.detail.start.restore": "Ripristino dei dati",
+  "server.hosted.detail.start.moveSave": "Salvataggio dei dati",
+  "server.hosted.detail.start.moveCopy": "Copia dei dati sulla nuova macchina",
   "server.hosted.detail.start.app": "Avvio OpenBot",
   "server.hosted.detail.start.wait": "Attendo la risposta di OpenBot",
   "server.hosted.detail.connect.signIn": "Accedo a tuo nome",
@@ -352,6 +358,13 @@ export const messages = {
   "server.settings.experimentalCrm": "CRM",
   "server.settings.experimentalCrmDescription":
     "Mostra la pagina CRM a proprietari e amministratori, consente agli agenti di leggere il CRM e sincronizza Stripe. Se lo disattivi, i dati restano.",
+  "server.settings.experimentalEmail": "Email",
+  "server.settings.experimentalEmailDescription":
+    "Mostra la pagina Email a tutti i membri e controlla le caselle per nuova posta. Se lo disattivi, gli account restano.",
+  "server.settings.experimentalEmailDefault": "Casella predefinita",
+  "server.settings.experimentalEmailDefaultDescription":
+    "La pagina Email si apre su questa casella. Le app di una versione precedente mostrano solo questa casella.",
+  "server.settings.experimentalMailboxEmpty": "Collega prima una casella.",
   "server.settings.agentDefaultsTitle": "Predefiniti degli agenti",
   "server.settings.threadsCard": "Thread e fuso orario",
   "server.settings.creditsCard": "Crediti",
@@ -409,9 +422,12 @@ export const messages = {
   "server.settings.signalHomeNoAnswer": "Nessuna risposta",
   "server.settings.signalHomePlaceHelsinki1": "Helsinki 1",
   "server.settings.signalHomePlaceHelsinki2": "Helsinki 2",
-  "server.settings.signalHomePlaceSanJose": "San Jose",
+  "server.settings.signalHomePlaceSanJose1": "San Jose 1",
+  "server.settings.signalHomePlaceSanJose2": "San Jose 2",
   "server.settings.signalHomePlaceSydney": "Sydney",
   "server.settings.signalHomePlaceSingapore": "Singapore",
+  "server.settings.signalHomePlaceTokyo": "Tokyo",
+  "server.settings.signalHomePlaceSaoPaulo": "San Paolo",
   "server.settings.voiceModel.section": "Riconoscimento vocale",
   "server.settings.voiceModel.description":
     "Gli agenti su questo server usano questo modello per trascrivere l’audio dei video senza sottotitoli.",
@@ -429,6 +445,15 @@ export const messages = {
   "server.settings.agentTaskLimitDescription":
     "Quanti thread può eseguire contemporaneamente ogni agente senza un limite proprio.",
   "server.settings.agentTaskLimitDefault": "Predefinito ({count})",
+  "server.settings.agentLimit": "Agenti su questo server",
+  "server.settings.agentLimitDescription": {
+    one: "Quanti agenti può avere questo server. Ora ha {count} agente.",
+    other: "Quanti agenti può avere questo server. Ora ha {count} agenti.",
+  },
+  "server.settings.agentLimitDefault": "Predefinito ({count})",
+  "server.settings.agentLimitOldApps":
+    "Quando questo server ha più di {count} agenti, le app OpenBot non aggiornate non possono connettersi finché non vengono aggiornate.",
+  "server.settings.agentLimitLoadFailed": "Impossibile caricare il limite di agenti di questo server.",
   "server.settings.mediaApprovalCredits": "Chiedi prima di spendere più di",
   "server.settings.mediaApprovalCreditsUnit": "crediti",
   "server.settings.mediaApprovalCreditsLoadFailed":
@@ -660,6 +685,10 @@ export const messages = {
   "server.update.autoInstallTitle": "Installa gli aggiornamenti automaticamente",
   "server.update.autoInstallDescription":
     "{name} si riavvia con l'aggiornamento scaricato quando i suoi agenti sono inattivi. I membri vengono disconnessi per poco tempo e si riconnettono automaticamente.",
+  "server.update.earlyAccessTitle": "Accesso anticipato",
+  "server.update.earlyAccessDescription":
+    "{name} riceve ogni versione durante la distribuzione, prima della maggior parte dei server.",
+  "server.update.earlyAccessUnstable": "Potrebbe essere instabile",
   "server.update.waitingFor": "In attesa di {reasons}.",
   "server.update.disabledTitle": "Gli aggiornamenti remoti sono disattivati",
   "server.update.disabledDescription":
@@ -724,6 +753,7 @@ export const messages = {
   "server.update.reason.browserControl": "il controllo del browser da parte di un agente",
   "server.update.reason.updateOperation": "un altro passaggio dell'aggiornamento",
   "server.update.reason.initialization": "l'avvio di OpenBot",
+  "server.update.reason.openQuestion": "una risposta alla domanda di un agente",
   "server.update.reason.other": "altro lavoro",
   "server.restartNotice.waitingTitle": "{name} si riavvia per installare un aggiornamento",
   "server.restartNotice.waitingVersionTitle": "{name} si riavvia per installare OpenBot {version}",
@@ -740,6 +770,17 @@ export const messages = {
     "Naturale: gli agenti inviano brevi aggiornamenti mentre lavorano e la chat li mostra. Classico: gli agenti rispondono una sola volta, alla fine.",
   "server.settings.responseStyleNatural": "Naturale",
   "server.settings.responseStyleClassic": "Classico",
+  "server.settings.customBehavior": "Comportamento personalizzato",
+  "server.settings.customBehaviorDescription":
+    "Racconta a ogni agente chi sei e come deve comportarsi. Gli agenti usano questi testi anche nelle chat di ogni membro di questo server.",
+  "server.settings.aboutUser": "Su di me",
+  "server.settings.aboutUserResize": "Ridimensiona Su di me",
+  "server.settings.aboutUserPlaceholder": "Il tuo nome, il tuo lavoro e ciò che gli agenti devono sapere di te.",
+  "server.settings.sharedRules": "Regole per ogni agente",
+  "server.settings.sharedRulesResize": "Ridimensiona le regole",
+  "server.settings.sharedRulesPlaceholder":
+    "Ad esempio: scrivi in inglese britannico. Chiedi prima di inviare un’email.",
+  "server.settings.sharedInstructionsLoadFailed": "Impossibile caricare Su di me e le regole.",
   "server.settings.personalityLoadFailed": "Impossibile caricare la personalità del server.",
   "server.ownerTransfer.title": "Proprietà",
   "server.ownerTransfer.ownerTitle": "Sei il proprietario di questo server",
@@ -774,4 +815,8 @@ export const messages = {
   "server.ownerTransfer.accepted": "Ora sei il proprietario di {server}",
   "server.ownerTransfer.acceptFailed": "Impossibile accettare il trasferimento.",
   "server.ownerTransfer.declineFailed": "Impossibile rifiutare il trasferimento.",
+  "server.settings.privacyTitle": "Privacy",
+  "server.settings.remoteChatContent": "Carica contenuti remoti nelle chat",
+  "server.settings.remoteChatContentDescription":
+    "Mostra nelle chat immagini, icone dei siti, diagrammi e pagine che caricano contenuti da altri siti. Se è disattivato, questi contenuti si caricano solo dopo un clic, così gli altri siti non sanno quando si apre una chat. Vale per tutti su questo server.",
 } as const satisfies PartialTranslation<typeof source>;

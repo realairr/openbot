@@ -1,11 +1,13 @@
 import { ProviderLogo } from "@openbot/brand";
+import type { OpenRouterBalance } from "@openbot/contracts/ipc";
 import { usagePaceRemainingPercent } from "@openbot/team-client/plan-limits";
-import { Button, Gauge, RefreshCw } from "@openbot/ui";
-import type { JSX } from "@solidjs/web";
+import { Button, Eye, EyeOff, Gauge, RefreshCw } from "@openbot/ui";
+import { type JSX, Portal } from "@solidjs/web";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { createScrollFades } from "../../components/createScrollFades";
 import { useText } from "../../text";
 import {
+  type AccountUsagePaceChoice,
   type AccountUsageProviderRow,
   type AccountUsageWindowRow,
   accountUsageRowKey,
@@ -23,6 +25,7 @@ export function AccountUsageDetails(props: {
   refreshDisabled: boolean;
   onRefresh: () => void;
   title: JSX.Element;
+  pace?: AccountUsagePaceChoice | undefined;
 }) {
   const text = useText();
   const { t } = text;
@@ -89,14 +92,24 @@ export function AccountUsageDetails(props: {
                     <>
                       <span class="account-usage-provider-copy">
                         <strong class="account-usage-provider-name">{row().name}</strong>
-                        <span class="account-usage-provider-meta">
+                        <span
+                          class={[
+                            "account-usage-provider-meta",
+                            {
+                              "account-usage-provider-meta-wrap":
+                                row().reportsUsage && !props.loading && row().verifyAccount,
+                            },
+                          ]}
+                        >
                           {!row().reportsUsage
                             ? t("account.usage.providerNotReported")
                             : props.loading
                               ? t("account.usage.window.limit")
-                              : row().readFailed
-                                ? t("account.usage.readFailed")
-                                : t("account.usage.notReported")}
+                              : row().verifyAccount
+                                ? t("account.usage.verifyAccount")
+                                : row().readFailed
+                                  ? t("account.usage.readFailed")
+                                  : t("account.usage.notReported")}
                         </span>
                       </span>
                       <strong class="account-usage-provider-remaining">
@@ -109,8 +122,7 @@ export function AccountUsageDetails(props: {
                     </>
                   }
                 >
-                  <strong class="account-usage-provider-name">{row().name}</strong>
-                  <AccountUsageWindowList windows={row().windows} now={now()} />
+                  <AccountUsageProviderPace row={row()} name={row().name} now={now()} pace={props.pace} />
                 </Show>
               </li>
             )}
@@ -122,61 +134,195 @@ export function AccountUsageDetails(props: {
   );
 }
 
-export function AccountUsageWindowList(props: { windows: readonly AccountUsageWindowRow[]; now: number }) {
+export function AccountUsageProviderPace(props: {
+  row: AccountUsageProviderRow;
+  name: string;
+  now: number;
+  pace: AccountUsagePaceChoice | undefined;
+}) {
+  const { t } = useText();
+  const key = () => accountUsageRowKey(props.row);
+  const toggleShown = () =>
+    props.row.windows.some(
+      (usageWindow) => usagePaceRemainingPercent(usageWindow.durationMins, usageWindow.resetsAt, props.now) !== null,
+    );
+  return (
+    <>
+      <span class="account-usage-provider-heading">
+        <strong class="account-usage-provider-name">{props.name}</strong>
+        <Show when={toggleShown() ? props.pace : undefined}>
+          {(pace) => (
+            <PaceToggle
+              label={t("account.usage.paceLines", { name: props.name })}
+              shown={pace().shown.includes(key())}
+              onChange={(shown) => pace().onChange(key(), shown)}
+            />
+          )}
+        </Show>
+      </span>
+      <AccountUsageWindowList
+        windows={props.row.windows}
+        now={props.now}
+        paceShown={props.pace?.shown.includes(key()) === true}
+      />
+      <Show when={props.row.balance}>{(balance) => <OpenRouterBalanceRows balance={balance()} />}</Show>
+    </>
+  );
+}
+
+/** Fork, OpenRouter only: what is left of the credits, with the NBP rate the backend read. */
+function OpenRouterBalanceRows(props: { balance: OpenRouterBalance }) {
+  const { t } = useText();
+  const usd = (value: number) => `$${value.toFixed(2)}`;
+  const time = () =>
+    new Date(props.balance.readAt * 1_000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return (
+    <span class="account-usage-windows account-usage-balance">
+      <span class="account-usage-window">
+        <span class="account-usage-window-label">{t("account.openrouter.balance.title")}</span>
+        <strong>{usd(props.balance.remainingUsd)}</strong>
+      </span>
+      <span class="account-usage-window-label">
+        {t("account.openrouter.balance.spent", {
+          spent: usd(props.balance.usedUsd),
+          total: usd(props.balance.totalUsd),
+        })}
+      </span>
+      <Show when={props.balance.plnPerUsd}>
+        {(rate) => (
+          <span class="account-usage-window-label">
+            {t("account.openrouter.balance.rate", { rate: rate().toFixed(4) })} ·{" "}
+            {t("account.openrouter.balance.readAt", { time: time() })}
+          </span>
+        )}
+      </Show>
+    </span>
+  );
+}
+
+export function AccountUsageWindowList(props: {
+  windows: readonly AccountUsageWindowRow[];
+  now: number;
+  paceShown?: boolean | undefined;
+}) {
   const text = useText();
   const { t } = text;
   return (
     <span class="account-usage-windows">
       <For each={props.windows}>
-        {(usageWindow, index) => {
-          const percent = usageWindow.showRemaining ? usageWindow.remainingPercent : usageWindow.usedPercent;
-          return (
-            <>
-              <Show
-                when={
-                  usageWindow.group && props.windows[index() - 1]?.group?.name !== usageWindow.group.name
-                    ? usageWindow.group.name
+        {(usageWindow, index) => (
+          <>
+            <Show
+              when={
+                usageWindow.group && props.windows[index() - 1]?.group?.name !== usageWindow.group.name
+                  ? usageWindow.group.name
+                  : undefined
+              }
+            >
+              {(groupName) => <span class="account-usage-window-group">{groupName()}</span>}
+            </Show>
+            <span class="account-usage-window" data-usage-tone={usageWindow.tone}>
+              <span class="account-usage-window-label" title={usageWindow.label}>
+                {usageWindow.group?.window ?? usageWindow.label}
+              </span>
+              <span class="account-usage-window-bar" aria-hidden="true">
+                <span class="account-usage-window-fill" style={{ "inline-size": `${usageWindow.remainingPercent}%` }} />
+                <Show
+                  when={
+                    props.paceShown
+                      ? usagePaceRemainingPercent(usageWindow.durationMins, usageWindow.resetsAt, props.now)
+                      : null
+                  }
+                >
+                  {(pace) => <span class="account-usage-window-pace" style={{ "inset-inline-start": `${pace()}%` }} />}
+                </Show>
+              </span>
+              <strong class="account-usage-window-remaining">
+                {t("account.usage.window.remaining", {
+                  percent: text.format.percent(usageWindow.remainingPercent / 100),
+                })}
+              </strong>
+              <span
+                class="account-usage-window-reset"
+                title={
+                  usageWindow.resetsAtLabel
+                    ? t("account.usage.resetsAt", { time: usageWindow.resetsAtLabel })
                     : undefined
                 }
               >
-                {(groupName) => <span class="account-usage-window-group">{groupName()}</span>}
-              </Show>
-              <span class="account-usage-window" data-usage-tone={usageWindow.tone}>
-                <span class="account-usage-window-label" title={usageWindow.label}>
-                  {usageWindow.group?.window ?? usageWindow.label}
-                </span>
-                <span class="account-usage-window-bar" aria-hidden="true">
-                  <span class="account-usage-window-fill" style={{ "inline-size": `${percent}%` }} />
-                  <Show when={usagePaceRemainingPercent(usageWindow.durationMins, usageWindow.resetsAt, props.now)}>
-                    {(pace) => (
-                      <span
-                        class="account-usage-window-pace"
-                        style={{ "inset-inline-start": `${usageWindow.showRemaining ? pace() : 100 - pace()}%` }}
-                      />
-                    )}
-                  </Show>
-                </span>
-                <strong class="account-usage-window-remaining">
-                  {text.format.percent(
-                    percent / 100,
-                    usageWindow.showRemaining ? { maximumFractionDigits: 1 } : undefined,
-                  )}
-                </strong>
-                <span
-                  class="account-usage-window-reset"
-                  title={
-                    usageWindow.resetsAtLabel
-                      ? t("account.usage.resetsAt", { time: usageWindow.resetsAtLabel })
-                      : undefined
-                  }
-                >
-                  {formatUsageResetIn(usageWindow.resetsAt, props.now, text)}
-                </span>
+                {formatUsageResetIn(usageWindow.resetsAt, props.now, text)}
               </span>
-            </>
-          );
-        }}
+            </span>
+          </>
+        )}
       </For>
     </span>
+  );
+}
+
+const PACE_TIP_DELAY_MS = 250;
+
+interface PaceTipPlace {
+  x: number;
+  y: number;
+}
+
+function PaceToggle(props: { label: string; shown: boolean; onChange: (shown: boolean) => void }) {
+  const { t } = useText();
+  const [tip, setTip] = createSignal<PaceTipPlace | null>(null);
+  let timer: number | undefined;
+  function openTip(button: HTMLElement): void {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      const box = button.getBoundingClientRect();
+      setTip({ x: box.left + box.width / 2, y: box.top });
+    }, PACE_TIP_DELAY_MS);
+  }
+  function closeTip(): void {
+    window.clearTimeout(timer);
+    setTip(null);
+  }
+  onCleanup(closeTip);
+  return (
+    <>
+      <Button
+        variant="ghost"
+        type="button"
+        size="icon-xs"
+        class="account-usage-pace-toggle"
+        aria-label={props.label}
+        aria-pressed={props.shown ? "true" : "false"}
+        onPointerEnter={(event: PointerEvent) => {
+          if (event.pointerType !== "touch" && event.currentTarget instanceof HTMLElement) openTip(event.currentTarget);
+        }}
+        onPointerLeave={closeTip}
+        onFocus={(event: FocusEvent) => {
+          if (event.currentTarget instanceof HTMLElement && event.currentTarget.matches(":focus-visible")) {
+            openTip(event.currentTarget);
+          }
+        }}
+        onBlur={closeTip}
+        onPointerDown={(event: PointerEvent) => event.preventDefault()}
+        onClick={() => props.onChange(!props.shown)}
+      >
+        <Show when={props.shown} fallback={<Eye aria-hidden="true" />}>
+          <EyeOff aria-hidden="true" />
+        </Show>
+      </Button>
+      <Show when={tip()}>
+        {(place) => (
+          <Portal>
+            <span
+              class="ui-tooltip account-usage-pace-tip"
+              data-placement="top"
+              aria-hidden="true"
+              style={{ left: `${place().x}px`, top: `${place().y}px` }}
+            >
+              {props.shown ? t("account.usage.paceLines.hide") : t("account.usage.paceLines.show")}
+            </span>
+          </Portal>
+        )}
+      </Show>
+    </>
   );
 }

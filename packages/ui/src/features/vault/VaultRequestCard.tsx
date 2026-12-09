@@ -37,6 +37,7 @@ export interface VaultRequestCardProps {
   busy?: boolean | undefined;
   onSave?: ((input: VaultSaveInput, scope?: string) => Promise<void>) | undefined;
   onSkip?: (() => void) | undefined;
+  onUnsavedKeyChange?: ((save: (() => Promise<boolean>) | undefined) => void) | undefined;
   elementRef?: ((element: HTMLElement | undefined) => void) | undefined;
 }
 
@@ -157,9 +158,9 @@ export function VaultRequestCard(props: VaultRequestCardProps) {
     },
   );
 
-  async function saveApiKey(): Promise<void> {
+  async function saveApiKey(): Promise<boolean> {
     const save = props.onSave;
-    if (!save || props.busy || apiKey().trim() === "") return;
+    if (!save || !keyForm() || props.busy || apiKey().trim() === "") return false;
     setSaveFailure(undefined);
     try {
       await save(
@@ -167,8 +168,10 @@ export function VaultRequestCard(props: VaultRequestCardProps) {
         props.scope ? scopeChoice() : undefined,
       );
       setApiKey("");
+      return true;
     } catch (cause) {
       setSaveFailure(errorMessage(cause, t("vault.failed")));
+      return false;
     }
   }
 

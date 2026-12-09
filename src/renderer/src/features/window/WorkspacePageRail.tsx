@@ -1,4 +1,5 @@
-import { type FreeLlmBudget, isUpdateActivePhase } from "@openbot/contracts/ipc";
+import type { FreeLlmBudget } from "@openbot/contracts/ipc";
+import { isUpdateActivePhase } from "@openbot/contracts/ipc";
 import { AGENT_TASKS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-tasks-v1";
 import { CRM_CAPABILITY } from "@openbot/contracts/team-protocol/crm-v1";
 import { creditsRailWallet } from "@openbot/ui/features/credits/credits-store";
@@ -7,16 +8,19 @@ import { ServerMenu } from "@openbot/ui/features/servers/ServerMenu";
 import { FreeLlmBudgetDialog } from "@openbot/ui/features/window/FreeLlmBudget";
 import { PageRail, type PageRailPage } from "@openbot/ui/features/window/PageRail";
 import { useText } from "@openbot/ui/text";
-import { createSignal, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { appPort } from "../../app-port";
 import { useLayout } from "../../layout";
 import { WorkflowsPage } from "../../lazy-views";
-import { useNavigation } from "../../navigation";
 import { usePlatform } from "../../platform";
 import { useProviders } from "../../providers";
 import { useCreditModels } from "../credits/credits-context";
 import { useCustomAgents } from "../custom-agents/custom-agents-context";
+import { serverHasDashboard } from "../dashboard/dashboard-access";
+import { createDashboardCardCount } from "../dashboard/dashboard-card-count";
+import { dashboardPort } from "../dashboard/dashboard-port";
 import { discordPresenceEnabled, setDiscordPresenceEnabled } from "../discord-presence/discord-presence-preference";
+import { serverHasEmail } from "../email/email-access";
 import { serverHasStorage } from "../files/storage-usage";
 import { createCreditAgentsRail } from "../servers/credit-agents-rail";
 import { openCreditPrices } from "../servers/credit-prices";
@@ -35,13 +39,14 @@ import { usePlanLimitRows } from "../usage/plan-limit-rows";
 import { useUsage } from "../usage/usage-context";
 import { createWorkflowMediaCredits } from "../workflows/workflow-media-credits";
 import { desktopMediaCredits } from "../workflows/workflows-port";
+import { useWrapped } from "../wrapped/wrapped-context";
 import { RailHelpMenu } from "./RailHelpMenu";
 import { useWindowPage } from "./window-page-context";
 
 export function WorkspacePageRail(props: { hidden: boolean }) {
   const text = useText();
   const windowPage = useWindowPage();
-  const { openWorkspace } = useNavigation();
+  const wrapped = useWrapped();
   const { openAppSettings, setSkillsMarketplaceOpen, setPendingPluginSlug, setPendingPluginConnect } = useSettings();
   const usage = useUsage();
   const creditModels = useCreditModels();
@@ -49,20 +54,12 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
   const layout = useLayout();
   const whatsNew = useWhatsNew();
   const { activeServer } = useServers();
-  const platform = usePlatform();
-  const serverActions = useServerActions();
-  const { openServerSettings, serverSettingsTarget, serverSettingsShownSection } = useServerSettings();
-  const logo = () => {
-    const info = platform.appInfo();
-    return info && info.platform !== "darwin" ? { variant: info.variant } : undefined;
-  };
-  const usageRows = usePlanLimitRows();
   const { activeCustomProviders } = useProviders();
   const nvidiaConfigured = () =>
     activeCustomProviders()?.some(
       ({ baseUrl }) => baseUrl.replace(/\/+$/u, "") === "https://integrate.api.nvidia.com/v1",
     );
-  // Fork: FreeLLMAPI on the user's own server, every 5 minutes. A failed read keeps the last one.
+  // Fork: FreeLLMAPI budget, every 5 minutes. A failed read keeps the last one.
   const [freeLlm, setFreeLlm] = createSignal<FreeLlmBudget | null>(null);
   const [freeLlmOpen, setFreeLlmOpen] = createSignal(false);
   const readFreeLlm = () =>
@@ -72,7 +69,14 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
   void readFreeLlm();
   const freeLlmTimer = window.setInterval(readFreeLlm, 5 * 60_000);
   onCleanup(() => window.clearInterval(freeLlmTimer));
-  /** The Sunra credits of the server that the Canvas page shows. Other pages do not read them. */
+  const platform = usePlatform();
+  const serverActions = useServerActions();
+  const { openServerSettings, serverSettingsTarget, serverSettingsShownSection } = useServerSettings();
+  const logo = () => {
+    const info = platform.appInfo();
+    return info && info.platform !== "darwin" ? { variant: info.variant } : undefined;
+  };
+  const usageRows = usePlanLimitRows();
   const mediaCredits = createWorkflowMediaCredits(
     () => (windowPage.page() === "workflows" ? usage.state.serverId : null),
     desktopMediaCredits,
@@ -97,6 +101,26 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
   function crmRailAction(): ((button: HTMLElement) => void) | undefined {
     return crmShown() ? windowPage.openCrm : undefined;
   }
+  function emailRailAction(): ((button: HTMLElement) => void) | undefined {
+    return serverHasEmail(activeServer()) && usage.emailEnabled() === true ? windowPage.openEmail : undefined;
+  }
+  function emailWindowAction(): (() => void) | undefined {
+    const server = activeServer();
+    if (!server || !emailRailAction() || !platform.appInfo() || platform.secondaryWindow) return undefined;
+    return () => void appPort().openEmailWindow({ serverId: server.id });
+  }
+  function dashboardRailAction(): ((button: HTMLElement) => void) | undefined {
+    return serverHasDashboard(activeServer()) ? windowPage.openDashboard : undefined;
+  }
+  function dashboardWindowAction(): (() => void) | undefined {
+    const server = activeServer();
+    if (!server || !dashboardRailAction() || !platform.appInfo() || platform.secondaryWindow) return undefined;
+    return () => void appPort().openDashboardWindow({ serverId: server.id });
+  }
+  const dashboardCards = createDashboardCardCount(() => {
+    const server = activeServer();
+    return serverHasDashboard(server) ? server.id : null;
+  }, dashboardPort);
   const creditWallet = () => {
     const menu = windowPage.creditsMenu();
     return creditsRailWallet(menu.state, activeServer() ?? null, menu.localServerId);
@@ -123,10 +147,7 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
   }
   const current = (): PageRailPage | null => {
     const page = windowPage.page();
-    if (page === "agents") {
-      const view = windowPage.sidebarWorkspace();
-      return view === "subagent" ? "subagents" : view === "chat" ? "chats" : "agents";
-    }
+    if (page === "agents") return "agents";
     if (page === "server-settings") {
       const providers =
         serverSettingsShownSection() === "providers" && serverSettingsTarget()?.id === activeServer()?.id;
@@ -134,6 +155,9 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
     }
     return page === "pricing" ? null : page;
   };
+  const railPinned = createMemo(() =>
+    layout.railPinnedWithContent(dashboardCards() > 0 || current() === "dashboard" ? ["dashboard"] : []),
+  );
   return (
     <>
       <PageRail
@@ -143,13 +167,13 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
           onToggle: () => setDiscordPresenceEnabled(!discordPresenceEnabled()),
         }}
         current={current()}
-        pinned={layout.railPinned()}
+        pinned={railPinned()}
         onPinChange={layout.setRailPinned}
         usageRows={usageRows()}
+        usagePace={{ shown: layout.usagePaceShown(), onChange: layout.setUsagePaceShown }}
         onNvidiaLimits={
           nvidiaConfigured() ? () => void appPort().openUrl("https://build.nvidia.com/settings/api-keys") : undefined
         }
-        customAgentUsage={localAgentUsage()}
         freeLlm={(() => {
           const budget = freeLlm();
           return budget
@@ -162,6 +186,7 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
               }
             : undefined;
         })()}
+        customAgentUsage={localAgentUsage()}
         mediaCredits={mediaCredits()}
         creditModels={creditModels()}
         onMediaCredits={(provider) => {
@@ -170,9 +195,12 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
           setPendingPluginSlug(provider);
           setSkillsMarketplaceOpen(true);
         }}
-        onAgents={() => openWorkspace("agent")}
-        onChats={() => openWorkspace("chat")}
-        onSubagents={() => openWorkspace("subagent")}
+        onAgents={() => {
+          windowPage.showAgents();
+          if (layout.sidebarClosed()) layout.setSidebarClosed(false);
+        }}
+        onDashboard={dashboardRailAction()}
+        onDashboardWindow={dashboardWindowAction()}
         onWorkflows={() => windowPage.openWorkflows(null)}
         onPreloadWorkflows={() => void WorkflowsPage.preload()}
         onSchedule={windowPage.openSchedule}
@@ -182,6 +210,8 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
         onProviders={openProviders()}
         onCrm={crmRailAction()}
         onCrmConnectors={crmConnectorsAction()}
+        onEmail={emailRailAction()}
+        onEmailWindow={emailWindowAction()}
         onCredits={creditsRailAction()}
         creditBalance={creditWallet()?.balance}
         creditWelcome={creditWallet()?.welcome}
@@ -217,6 +247,7 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
                 addCreatesServer={serverActions.addCreatesServer()}
                 hiddenServers={serverActions.hiddenServers()}
                 credits={windowPage.creditsMenu()}
+                wrapped={wrapped.entry()}
                 {...serverActions.callbacks}
               />
             </Show>

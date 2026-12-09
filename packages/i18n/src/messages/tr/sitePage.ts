@@ -36,7 +36,7 @@ export const messages = {
   "sitePage.connect.failure.exchange": "{name} bağlantıyı onaylamadı. Tekrar deneyin.",
   "sitePage.connect.failure.enterprise": "Tüm kuruluşu değil, tek bir Slack çalışma alanını bağlayın.",
   "sitePage.connect.failure.takenSlack":
-    "Başka bir OpenBot sunucusu bu Slack çalışma alanında zaten yanıt veriyor. O sunucuda bağlantısını kesin, sonra tekrar deneyin.",
+    "Başka bir OpenBot sunucusu bu Slack çalışma alanında zaten yanıt veriyor. O sunucuda bağlantısını kesin veya bir Slack yöneticisinden OpenBot uygulamasını çalışma alanından kaldırmasını isteyin. Sonra tekrar deneyin.",
   "sitePage.connect.failure.takenDiscord":
     "Başka bir OpenBot sunucusu bu Discord sunucusunda zaten yanıt veriyor. O sunucuda bağlantısını kesin, sonra tekrar deneyin.",
   "sitePage.connect.failure.unavailable": "OpenBot şu anda {name} ile bağlantı kuramıyor. Daha sonra tekrar deneyin.",
@@ -472,7 +472,7 @@ export const messages = {
   "sitePage.site.plugins.summary": "Bir ajanın kullanabileceği uygulamalar ve beceriler.",
   "sitePage.site.plugins.index": "Eklentilere göz at",
   "sitePage.site.resources": "Kaynaklar",
-  "sitePage.site.resources.summary": "OpenBot'un kaynak kodu açıktır.",
+  "sitePage.site.resources.summary": "OpenBot'un kaynak koduna GitHub üzerinden erişebilirsiniz.",
   "sitePage.site.sourceCode": "Kaynak kod",
   "sitePage.site.download.description": "macOS, Windows ve Linux",
   "sitePage.site.changelog": "Değişiklik günlüğü",

@@ -548,7 +548,7 @@ const AgentActions = createSimpleContext({
       for (const commit of [...pendingDeletes.values()]) commit();
     });
 
-    let pendingDeletesResumed = Boolean(usePlatform().chatWindow);
+    let pendingDeletesResumed = usePlatform().secondaryWindow;
     createEffect(
       () => (!pendingDeletesResumed && agentListSettled() ? agentList().map((agent) => agent.id) : null),
       (listedIds) => {

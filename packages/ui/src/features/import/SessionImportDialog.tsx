@@ -125,7 +125,12 @@ export function SessionImportDialog(props: SessionImportDialogProps) {
     });
   }
 
-  const modeLabel = (value: SessionImportMode) => t(`import.sessions.mode.${value}`);
+  const modeLabel = (value: SessionImportMode) => {
+    if (value === "resume") return t("import.sessions.mode.resume");
+    if (value === "paste") return t("import.sessions.mode.paste");
+    if (value === "compact") return t("import.sessions.mode.compact");
+    return value;
+  };
 
   return (
     <Dialog.Root open={props.open} onOpenChange={props.onOpenChange}>
@@ -233,7 +238,13 @@ export function SessionImportDialog(props: SessionImportDialogProps) {
                       onClick={() => setMode(value)}
                     >
                       <span class="session-import-mode-title">{modeLabel(value)}</span>
-                      <small>{t(`import.sessions.mode.${value}Note`)}</small>
+                      <small>
+                        {value === "resume"
+                          ? t("import.sessions.mode.resumeNote")
+                          : value === "paste"
+                            ? t("import.sessions.mode.pasteNote")
+                            : t("import.sessions.mode.compactNote")}
+                      </small>
                     </Button>
                   )}
                 </For>
@@ -242,7 +253,11 @@ export function SessionImportDialog(props: SessionImportDialogProps) {
                 <Textarea
                   class="session-import-prompt"
                   rows={2}
-                  placeholder={t(`import.sessions.prompt.${effectiveMode() === "compact" ? "compact" : "paste"}`)}
+                  placeholder={
+                    effectiveMode() === "compact"
+                      ? t("import.sessions.prompt.compact")
+                      : t("import.sessions.prompt.paste")
+                  }
                   value={prompt()}
                   onValueChange={setPrompt}
                 />

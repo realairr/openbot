@@ -339,6 +339,7 @@ export function isVaultChangeMarker(message: ConversationMessage): boolean {
 }
 
 export const PLAN_CONTINUATION_ITEM_TYPE = "plan-continuation";
+export const PLAN_STOPPED_ID_SUFFIX = ":plan-stopped";
 
 export function isPlanContinuationMarker(message: ConversationMessage): boolean {
   return (
@@ -349,6 +350,10 @@ export function isPlanContinuationMarker(message: ConversationMessage): boolean 
   );
 }
 
+export function isPlanStoppedNotice(message: ConversationMessage): boolean {
+  return isPlanContinuationMarker(message) && message.id.endsWith(PLAN_STOPPED_ID_SUFFIX);
+}
+
 export const NO_ANSWER_NOTICE_ITEM_TYPE = "no-answer-notice";
 
 export function isNoAnswerNotice(message: ConversationMessage): boolean {
@@ -357,6 +362,17 @@ export function isNoAnswerNotice(message: ConversationMessage): boolean {
     message.source === "system" &&
     message.status === "completed" &&
     message.itemType === NO_ANSWER_NOTICE_ITEM_TYPE
+  );
+}
+
+export const TURN_FAILURE_NOTICE_ITEM_TYPE = "turn-failure-notice";
+
+export function isTurnFailureNotice(message: ConversationMessage): boolean {
+  return (
+    message.author === "system" &&
+    message.source === "system" &&
+    message.status === "completed" &&
+    message.itemType === TURN_FAILURE_NOTICE_ITEM_TYPE
   );
 }
 

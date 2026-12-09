@@ -36,7 +36,7 @@ export const messages = defineMessages("sitePage", {
   "sitePage.connect.failure.exchange": "{name} did not confirm the connection. Try again.",
   "sitePage.connect.failure.enterprise": "Connect one Slack workspace, not a whole organization.",
   "sitePage.connect.failure.takenSlack":
-    "Another OpenBot server already answers this Slack workspace. Disconnect it on that server, then try again.",
+    "Another OpenBot server already answers this Slack workspace. Disconnect it on that server, or ask a Slack admin to remove the OpenBot app from the workspace. Then try again.",
   "sitePage.connect.failure.takenDiscord":
     "Another OpenBot server already answers this Discord server. Disconnect it on that server, then try again.",
   "sitePage.connect.failure.unavailable": "OpenBot cannot connect to {name} now. Try again later.",
@@ -486,7 +486,7 @@ export const messages = defineMessages("sitePage", {
   "sitePage.site.plugins.summary": "Apps and skills an agent can use.",
   "sitePage.site.plugins.index": "Browse plugins",
   "sitePage.site.resources": "Resources",
-  "sitePage.site.resources.summary": "The source code of OpenBot is open.",
+  "sitePage.site.resources.summary": "OpenBot’s source code is available on GitHub.",
   "sitePage.site.sourceCode": "Source code",
   "sitePage.site.download.description": "macOS, Windows and Linux",
   "sitePage.site.changelog": "Changelog",

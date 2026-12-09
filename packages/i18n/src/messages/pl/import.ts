@@ -111,8 +111,6 @@ export const messages = {
   "import.sessions.mode.pasteNote": "Kopiuje rozmowę do pierwszej wiadomości, potem Twój tekst.",
   "import.sessions.mode.compact": "Skompaktuj",
   "import.sessions.mode.compactNote": "Tańszy model streszcza każdą sesję do krótkiego briefu.",
-  "import.sessions.prompt.paste": "Twoja wiadomość po rozmowie (opcjonalnie)",
-  "import.sessions.prompt.compact": "Dodatkowe wskazówki do streszczenia (opcjonalnie)",
   "import.sessions.model": "Model do kompaktowania",
   "import.sessions.modelDefault": "Model domyślny",
   "import.sessions.import": "Importuj",
@@ -126,4 +124,6 @@ export const messages = {
   "import.hermes.notFoundServer": "Brak profili Hermes na tym serwerze",
   "import.hermes.notFoundServerNote":
     "OpenBot odczytuje folder Hermes na serwerze. Aby zaimportować Hermes z tego komputera, wyeksportuj plik .zip z Hermes.",
+  "import.sessions.prompt.paste": "Wklej tutaj sesję.",
+  "import.sessions.prompt.compact": "Co ma zachować skompaktowany czat?",
 } as const satisfies PartialTranslation<typeof source>;

@@ -1,6 +1,7 @@
 import { CHAT_VISUAL_ITEM_TYPE_PREFIX } from "@openbot/contracts/chat-visual";
 import type {
   AgentEvent,
+  AgentRuntimePlanStep,
   AgentRuntimeWorkItem,
   DynamicIslandAction,
   DynamicIslandPresentation,
@@ -18,7 +19,11 @@ import {
 } from "./dynamic-island-presentation";
 
 type ServerRuntime = DynamicIslandPresentationInput & {
-  turnProgress: Record<string, { turnId: string; detail: string; running?: boolean; activity?: string } | undefined>;
+  turnProgress: Record<
+    string,
+    | { turnId: string; detail: string; running?: boolean; activity?: string; runningShells?: readonly string[] }
+    | undefined
+  >;
   incomingMessageAnchors: Map<string, string>;
   completedAgents: Set<string>;
   lastRecordedMessageIds: Map<string, string>;
@@ -28,10 +33,15 @@ type ServerRuntime = DynamicIslandPresentationInput & {
   dismissedFailures: Map<string, string>;
   rawMessageBodies: Map<string, string>;
   receivedRuntimeSnapshot: boolean;
+  attentionComplete: boolean;
+  planSteps: AgentRuntimePlanStep[];
 };
+
+const NO_QUIET_AGENTS: ReadonlySet<string> = new Set();
 
 export class DynamicIslandCoordinator {
   readonly #servers = new Map<string, ServerRuntime>();
+  readonly #quietAgentIds = new Map<string, ReadonlySet<string>>();
   readonly #text: () => DynamicIslandText;
 
   constructor(text: () => DynamicIslandText) {
@@ -123,6 +133,8 @@ export class DynamicIslandCoordinator {
       dismissedFailures,
       rawMessageBodies,
       receivedRuntimeSnapshot: previous?.receivedRuntimeSnapshot ?? false,
+      attentionComplete: previous?.attentionComplete ?? false,
+      planSteps: previous?.planSteps ?? [],
     });
   }
 
@@ -136,13 +148,22 @@ export class DynamicIslandCoordinator {
 
   mutedAgentIds(serverId: string): ReadonlySet<string> {
     const agents = this.#servers.get(serverId)?.agents ?? [];
-    return new Set(agents.filter((agent) => !agent.notifications).map((agent) => agent.id));
+    const quiet = this.#quietAgentIds.get(serverId);
+    return new Set(agents.filter((agent) => !agent.notifications || quiet?.has(agent.id)).map((agent) => agent.id));
+  }
+
+  setQuietAgentIds(serverId: string, agentIds: ReadonlySet<string>): void {
+    if (agentIds.size === 0) this.#quietAgentIds.delete(serverId);
+    else this.#quietAgentIds.set(serverId, agentIds);
   }
 
   retainServers(serverIds: readonly string[]): void {
     const retained = new Set(serverIds);
     for (const serverId of this.#servers.keys()) {
       if (!retained.has(serverId)) this.#servers.delete(serverId);
+    }
+    for (const serverId of this.#quietAgentIds.keys()) {
+      if (!retained.has(serverId)) this.#quietAgentIds.delete(serverId);
     }
   }
 
@@ -154,6 +175,7 @@ export class DynamicIslandCoordinator {
         this.#retainAgentMessages(runtime, new Set(event.agents.map((agent) => agent.id)));
         return;
       case "runtime-snapshot":
+        runtime.planSteps = event.snapshot.planSteps ?? [];
         this.#replaceRuntimeSnapshot(serverId, runtime, event.snapshot, serverId !== activeServerId);
         return;
       case "conversation": {
@@ -276,6 +298,16 @@ export class DynamicIslandCoordinator {
     }
   }
 
+  requestClosed(action: Extract<DynamicIslandAction, { type: "answer-prompt" | "respond-approval" }>): boolean {
+    const runtime = this.#servers.get(action.serverId);
+    if (!runtime?.attentionComplete) return false;
+    const pending =
+      action.type === "answer-prompt"
+        ? runtime.pendingPrompts[action.agentId]
+        : runtime.pendingApprovals[action.agentId];
+    return pending === undefined;
+  }
+
   resolveAction(action: DynamicIslandAction): void {
     if (action.type === "open-app") return;
     const runtime = this.#servers.get(action.serverId);
@@ -320,6 +352,13 @@ export class DynamicIslandCoordinator {
     return null;
   }
 
+  planStep(serverId: string, agentId: string, turnId: string): { current: number; total: number } | null {
+    const step = this.#servers
+      .get(serverId)
+      ?.planSteps.find((candidate) => candidate.agentId === agentId && candidate.turnId === turnId);
+    return step ? { current: step.current, total: step.total } : null;
+  }
+
   workingTurn(presentation: DynamicIslandPresentation): { agentId: string; turnId: string } | null {
     if (presentation.mode !== "working") return null;
     const agentId = presentation.working[0]?.agent.id;
@@ -338,7 +377,11 @@ export class DynamicIslandCoordinator {
     const ordered = serverOrder.flatMap((serverId) => {
       const stored = this.#servers.get(serverId);
       if (!stored) return [];
-      const runtime = { ...stored, failedTurns: undismissedFailures(stored) };
+      const runtime = {
+        ...stored,
+        failedTurns: undismissedFailures(stored),
+        quietAgentIds: this.#quietAgentIds.get(serverId) ?? NO_QUIET_AGENTS,
+      };
       attentionCount += countDynamicIslandAttention(runtime, text);
       return [createDynamicIslandPresentation(runtime, text)];
     });
@@ -369,6 +412,8 @@ export class DynamicIslandCoordinator {
       dismissedFailures: new Map(),
       rawMessageBodies: new Map(),
       receivedRuntimeSnapshot: false,
+      attentionComplete: false,
+      planSteps: [],
     };
     this.#servers.set(serverId, runtime);
     return runtime;
@@ -489,6 +534,7 @@ export class DynamicIslandCoordinator {
     const nextRuntime = this.#runtime(serverId);
     nextRuntime.incomingMessageAnchors = incomingMessageAnchors;
     nextRuntime.receivedRuntimeSnapshot = true;
+    nextRuntime.attentionComplete = snapshot.attentionComplete;
   }
 }
 

@@ -17,6 +17,7 @@ import {
   COMPUTER_USE_MCP_SERVER_NAME,
   DEFAULT_AGENT_MEMORY_LIMIT,
   DEFAULT_RESPONSE_STYLE,
+  type HostSharedInstructions,
   OPENBOT_COMMIT_TRAILER,
   type ResponseStyle,
   workspaceAccessEnforced,
@@ -137,6 +138,11 @@ export interface DeveloperInstructionOptions {
   catalogAsMcpTools?: boolean;
   toolCatalog?: string;
   instructionsFileName?: AgentInstructionFileName;
+  folders?: readonly string[];
+  mcpToolsByToolCall?: boolean;
+  platform?: NodeJS.Platform;
+  agentContextInTurns?: boolean;
+  openCodeExecute?: boolean;
   instructionsFile?: PromptInstructionsFile | null;
   instructionsFileInTurns?: boolean;
   responseStyle?: ResponseStyle;
@@ -156,7 +162,7 @@ function instructionsFileLines(file: InstructionsFileText, lead: string): string
   ];
 }
 
-function instructionsFileSection(file: PromptInstructionsFile | null | undefined): string[] {
+export function instructionsFileSection(file: PromptInstructionsFile | null | undefined): string[] {
   if (!file?.text) return [];
   return instructionsFileLines(file, `Your instruction file, ${file.fileName} at your workspace root:`);
 }
@@ -361,6 +367,92 @@ export const SESSION_RELOAD_NOTE = [
   "</openbot_session_reload>",
 ].join("\n");
 
+export interface StopNote {
+  readonly text: string;
+}
+
+export type OpenBotStop = "stalled" | "toolLoop" | "compaction" | "capacity" | "quiet" | "agent";
+
+const OPENBOT_STOP_START = "<openbot_stop>";
+const OPENBOT_STOP_REASONS: Record<OpenBotStop, string> = {
+  stalled: "your provider sent nothing for a long time",
+  toolLoop: "you repeated the same step many times",
+  compaction: "the compaction of your context did not end",
+  capacity: "your model was at capacity, so OpenBot moved the work to another model",
+  quiet: "you had called the no-update tool and sent nothing more",
+  agent: "the agent that sent you the request stopped that work",
+};
+
+export function openBotStopNote(stop: OpenBotStop): string {
+  return [
+    OPENBOT_STOP_START,
+    `OpenBot note, not a message from the user. OpenBot stopped a recent turn of yours because ${OPENBOT_STOP_REASONS[stop]}. The user did not stop it.`,
+    "A tool result that says the user interrupted, stopped or declined a call came from this stop, not from the user. Do not tell the user that they stopped or interrupted your work, and do not ask the user for permission to continue because of this stop.",
+    "An action that this stop ended possibly ran in part: check its result before you do it again. This note does not approve a risky action.",
+    "</openbot_stop>",
+  ].join("\n");
+}
+
+const AGENT_CONTEXT_BLOCK_START = "<openbot_agent_context>";
+
+export function agentContextUpdate(delivered: string | undefined, current: string): string | null {
+  if (delivered === current) return null;
+  return [
+    AGENT_CONTEXT_BLOCK_START,
+    "Your agent context as it is now. It replaces any earlier agent context block:",
+    current,
+    "</openbot_agent_context>",
+  ].join("\n");
+}
+
+function sharedInstructionText(text: string): string {
+  return redactPostText(text.trim()).replace(
+    /<(\/?(?:openbot_agent_context|agent_profile|(?:openbot_)?(?:agent_instructions|about_user|rules_for_every_agent)))/giu,
+    "&lt;$1",
+  );
+}
+
+export function sharedInstructionsSection(
+  shared: HostSharedInstructions | undefined,
+  instructionsFileName: AgentInstructionFileName,
+): string[] {
+  if (!shared?.enabled) return [];
+  const aboutUser = shared.aboutUser.trim() ? sharedInstructionText(shared.aboutUser) : "";
+  const rules = shared.rules.trim() ? sharedInstructionText(shared.rules) : "";
+  return [
+    ...(aboutUser
+      ? [
+          "What the owner or an admin of this OpenBot server wrote about themselves. It is about that person: other members of the server can also write to you, so do not take each person who writes to you for that person. Use it when it helps; do not repeat it back:",
+          "<about_user>",
+          aboutUser,
+          "</about_user>",
+        ]
+      : []),
+    ...(rules
+      ? [
+          `The rules for every agent on this OpenBot server. Follow them; where your profile or ${instructionsFileName} differs, your profile and ${instructionsFileName} win:`,
+          "<rules_for_every_agent>",
+          rules,
+          "</rules_for_every_agent>",
+        ]
+      : []),
+  ];
+}
+
+export function developerInstructionParts(
+  agent: AgentSummary,
+  sharedRoot: string,
+  memories: AgentMemory[],
+  automationRoot: string,
+  agentDefaults: AgentDefaults,
+  options: DeveloperInstructionOptions = {},
+): { instructions: string; agentContext: string[] } {
+  return {
+    instructions: developerInstructions(agent, sharedRoot, memories, automationRoot, agentDefaults, options),
+    agentContext: [],
+  };
+}
+
 export function isTurnContextBlock(text: string): boolean {
   return [
     MEMORY_BLOCK_START,
@@ -372,6 +464,8 @@ export function isTurnContextBlock(text: string): boolean {
     STEER_NOTE_START,
     BACKGROUND_WAKE_START,
     SESSION_RELOAD_START,
+    AGENT_CONTEXT_BLOCK_START,
+    OPENBOT_STOP_START,
   ].some((start) => text.startsWith(`${start}\n`));
 }
 

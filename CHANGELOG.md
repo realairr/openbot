@@ -6,6 +6,14 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.88.3] - 2026-12-09
+
+### Fixed
+
+- Znacznik po `/compact` znów pokazuje „Session compacted” z rozwijanym briefingiem
+  („Pokaż briefing po kompakcie”). Po scaleniu z upstreamem znacznik gubił tekst i briefing,
+  więc zostawało samo „New chat started” bez podsumowania.
+
 ## [0.88.2] - 2026-12-09
 
 ### Fixed

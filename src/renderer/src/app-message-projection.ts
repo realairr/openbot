@@ -425,7 +425,14 @@ function chatActionMarker(
       ...(message.exchange.senderTaskId === undefined ? {} : { senderTaskId: message.exchange.senderTaskId }),
     };
   }
-  if (isContextResetMarker(message)) return { kind: "context-reset", timestamp: message.createdAt };
+  if (isContextResetMarker(message))
+    // Fork: keep the host's note and the /compact briefing, so the marker can show and expand them.
+    return {
+      kind: "context-reset",
+      timestamp: message.createdAt,
+      ...(message.text ? { text: message.text } : {}),
+      ...(message.compactBriefing ? { briefing: message.compactBriefing } : {}),
+    };
   const switchReason = modelSwitchReason(message);
   if (switchReason)
     return { kind: "model-switch", reason: switchReason, text: message.text, timestamp: message.createdAt };

@@ -678,11 +678,6 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
     shape: { summary: z.string().min(1).max(24_000) },
   },
   {
-    name: "name_chat",
-    description: "Chat names are managed by the user. This tool no longer changes a chat name.",
-    shape: { name: z.string().trim().min(1).max(60) },
-  },
-  {
     name: "remember_for_all_chats",
     description:
       "Save one short, durable fact that every chat with this user should know, whatever its model: a preference or rule of the user, a machine, server, account or project of theirs, a decision that holds beyond this task. Use it without being asked when such a fact comes up; skip task details, guesses and anything secret such as passwords or tokens. Give memoryId (an id starting with shared:) to correct or merge an existing shared memory instead of adding a near-duplicate. Takes effect at once.",

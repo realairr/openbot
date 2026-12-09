@@ -6,6 +6,14 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.88.1] - 2026-12-09
+
+### Fixed
+
+- `/compact` w polu wiadomości znów uruchamia pomocnika na tanim modelu. Po scaleniu z upstreamem
+  tekst leciał do modelu jako zwykła wiadomość, a narzędzie `apply_compact` odmawiało, bo czat nie
+  był pomocnikiem `/compact`.
+
 ## [0.88.0] - 2026-12-09
 
 ### Added

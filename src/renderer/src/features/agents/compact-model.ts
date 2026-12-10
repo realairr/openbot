@@ -25,11 +25,11 @@ export function isGptModel(model: ClientAgentModelOption): boolean {
 }
 
 /**
- * Fork: the preferred /compact chain. Gemini models first (Gemini 4 Hydrogen on medium,
+ * Fork: the preferred /compact chain. Gemini models first (Gemini 4 Hydrogen on low,
  * Gemini 2.5 Flash, etc.), then OpenCode and smaller models from other providers.
  */
 const COMPACT_PREFERENCE: readonly { pattern: RegExp; effort?: AgentReasoningEffort; provider?: AgentProviderId }[] = [
-  { pattern: /^gemini-4-hydrogen$/iu, provider: "antigravity", effort: "medium" },
+  { pattern: /^gemini-4-hydrogen$/iu, provider: "antigravity", effort: "low" },
   { pattern: /gemini.*2\.5.*flash/iu },
   { pattern: /gemini.*flash/iu },
   { pattern: /auto:gemini/iu },

@@ -707,9 +707,9 @@ export const messages = {
     "エージェントがアイドル状態のときに、OpenBot はダウンロード済みのアップデートで再起動します。サーバーのメンバーは短時間切断されます。",
   "settings.updates.idleRestart.title": "OpenBot を再起動",
   "settings.updates.idleRestart.relaunchDescription":
-    "OpenBot は、作業中のエージェントがいなくなったときに再起動します。新しいルーティンの実行はそれまで待機します。",
+    "OpenBot は、作業中のエージェントがいなくなったときに再起動します。ルーティンはそれまで通常どおり実行されます。",
   "settings.updates.idleRestart.updateDescription":
-    "OpenBot は、作業中のエージェントがいなくなったときに {target} をインストールします。新しいルーティンの実行はそれまで待機します。",
+    "OpenBot は、作業中のエージェントがいなくなったときに {target} をインストールします。ルーティンはそれまで通常どおり実行されます。",
   "settings.updates.idleRestart.relaunch": "アイドル時に再起動",
   "settings.updates.idleRestart.update": "アイドル時にインストール",
   "settings.updates.allowRemote.title": "サーバーのメンバーからのアップデートを許可する",
@@ -858,6 +858,8 @@ export const messages = {
     "どのエージェントとの音声会話も、サーバーの Codex のサインインで OpenAI のライブ音声を使います。音声、依頼、エージェントの返信は OpenAI に送られます。",
   "settings.voice.speech.speed.title": "速度",
   "settings.voice.speech.voice.title": "声",
+  "settings.voice.speech.voice.description":
+    "次の音声会話から適用されます。独自の声を持つエージェントはその声のままです。",
   "settings.voice.speech.voice.female": "女性の声 {number}",
   "settings.voice.speech.voice.male": "男性の声 {number}",
   "settings.voice.speech.voice.listen": "試聴",

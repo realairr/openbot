@@ -89,6 +89,7 @@ interface OpenCodeModelEntry {
   readonly limit?: { readonly context: number; readonly output: number };
   readonly variants?: Readonly<Record<string, { readonly reasoningEffort: string }>>;
   readonly modalities?: { readonly input: readonly string[]; readonly output: readonly string[] };
+  readonly provider?: { readonly npm: string };
 }
 
 interface OpenCodeProviderEntry {
@@ -181,12 +182,13 @@ function usesResponsesApi(provider: CustomProviderConfig): boolean {
 
 function providerEntry(provider: CustomProviderConfig): OpenCodeProviderEntry {
   const anthropic = anthropicBaseUrl(provider.baseUrl);
+  const npm = anthropic
+    ? OPENCODE_ANTHROPIC_NPM
+    : usesResponsesApi(provider)
+      ? OPENCODE_OPENAI_NPM
+      : OPENCODE_COMPATIBLE_NPM;
   return {
-    npm: anthropic
-      ? OPENCODE_ANTHROPIC_NPM
-      : usesResponsesApi(provider)
-        ? OPENCODE_OPENAI_NPM
-        : OPENCODE_COMPATIBLE_NPM,
+    npm,
     name: provider.name,
     options: {
       baseURL: anthropic ?? provider.baseUrl,
@@ -200,7 +202,10 @@ function providerEntry(provider: CustomProviderConfig): OpenCodeProviderEntry {
     models: Object.fromEntries(
       provider.models.map((model) => {
         const key = customModelKey(provider.id, model.id);
-        const entry = modelEntry(model, provider.withoutReasoning?.includes(model.id) === true);
+        const entry = {
+          ...modelEntry(model, provider.withoutReasoning?.includes(model.id) === true),
+          provider: { npm },
+        };
         return [key, key === model.id ? entry : { id: model.id, ...entry }];
       }),
     ),

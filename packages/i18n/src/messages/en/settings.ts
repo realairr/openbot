@@ -699,9 +699,9 @@ export const messages = defineMessages("settings", {
     "OpenBot restarts into a downloaded update when the agents are idle. Members of your servers are disconnected for a short time.",
   "settings.updates.idleRestart.title": "Restart OpenBot",
   "settings.updates.idleRestart.relaunchDescription":
-    "OpenBot restarts when no agent works. New routine runs wait until then.",
+    "OpenBot restarts when no agent works. Routines continue to run until then.",
   "settings.updates.idleRestart.updateDescription":
-    "OpenBot installs {target} when no agent works. New routine runs wait until then.",
+    "OpenBot installs {target} when no agent works. Routines continue to run until then.",
   "settings.updates.idleRestart.relaunch": "Restart when idle",
   "settings.updates.idleRestart.update": "Install when idle",
   "settings.updates.allowRemote.title": "Allow updates from server members",
@@ -871,6 +871,8 @@ export const messages = defineMessages("settings", {
     "Voice conversations with any agent use OpenAI live voice with the Codex sign-in of the server. Your voice, your requests and the agent's replies go to OpenAI.",
   "settings.voice.speech.speed.title": "Speed",
   "settings.voice.speech.voice.title": "Voice",
+  "settings.voice.speech.voice.description":
+    "Applies to your next voice conversation. An agent with its own voice keeps it.",
   "settings.voice.speech.voice.female": "Female voice {number}",
   "settings.voice.speech.voice.male": "Male voice {number}",
   "settings.voice.speech.voice.listen": "Listen",

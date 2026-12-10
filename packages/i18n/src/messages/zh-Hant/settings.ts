@@ -660,9 +660,9 @@ export const messages = {
   "settings.updates.autoInstall.description":
     "助手空閒時，OpenBot 會重新啟動並應用已下載的更新。你的伺服器成員會短暫斷開連線。",
   "settings.updates.idleRestart.title": "重新啟動 OpenBot",
-  "settings.updates.idleRestart.relaunchDescription": "助手空閒時 OpenBot 會重新啟動。新的自動化任務會等到那時再執行。",
+  "settings.updates.idleRestart.relaunchDescription": "助手空閒時 OpenBot 會重新啟動。自動化任務在此之前會照常執行。",
   "settings.updates.idleRestart.updateDescription":
-    "助手空閒時 OpenBot 會安裝 {target}。新的自動化任務會等到那時再執行。",
+    "助手空閒時 OpenBot 會安裝 {target}。自動化任務在此之前會照常執行。",
   "settings.updates.idleRestart.relaunch": "空閒時重新啟動",
   "settings.updates.idleRestart.update": "空閒時安裝",
   "settings.updates.allowRemote.title": "允許伺服器成員觸發更新",
@@ -803,6 +803,7 @@ export const messages = {
     "與任何智慧體的語音對話都會透過伺服器的 Codex 登入使用 OpenAI 即時語音。你的語音、你的請求和智慧體的回覆會發送給 OpenAI。",
   "settings.voice.speech.speed.title": "語速",
   "settings.voice.speech.voice.title": "聲音",
+  "settings.voice.speech.voice.description": "從下一次語音對話開始生效。有自己聲音的智慧體保留其聲音。",
   "settings.voice.speech.voice.female": "女聲 {number}",
   "settings.voice.speech.voice.male": "男聲 {number}",
   "settings.voice.speech.voice.listen": "試聽",

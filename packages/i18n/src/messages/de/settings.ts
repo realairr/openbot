@@ -723,9 +723,9 @@ export const messages = {
     "OpenBot startet mit einem heruntergeladenen Update neu, wenn die Agenten inaktiv sind. Die Verbindungen der Servermitglieder werden kurz getrennt.",
   "settings.updates.idleRestart.title": "OpenBot neu starten",
   "settings.updates.idleRestart.relaunchDescription":
-    "OpenBot startet neu, wenn kein Agent arbeitet. Neue Ausführungen von Routinen warten bis dahin.",
+    "OpenBot startet neu, wenn kein Agent arbeitet. Routinen laufen bis dahin weiter.",
   "settings.updates.idleRestart.updateDescription":
-    "OpenBot installiert {target}, wenn kein Agent arbeitet. Neue Ausführungen von Routinen warten bis dahin.",
+    "OpenBot installiert {target}, wenn kein Agent arbeitet. Routinen laufen bis dahin weiter.",
   "settings.updates.idleRestart.relaunch": "Im Leerlauf neu starten",
   "settings.updates.idleRestart.update": "Im Leerlauf installieren",
   "settings.updates.allowRemote.title": "Updates durch Servermitglieder erlauben",
@@ -886,6 +886,8 @@ export const messages = {
     "Sprachgespräche mit jedem Agenten nutzen OpenAI-Live-Sprache mit der Codex-Anmeldung des Servers. Deine Stimme, deine Anfragen und die Antworten des Agenten gehen an OpenAI.",
   "settings.voice.speech.speed.title": "Geschwindigkeit",
   "settings.voice.speech.voice.title": "Stimme",
+  "settings.voice.speech.voice.description":
+    "Gilt ab deinem nächsten Sprachgespräch. Ein Agent mit eigener Stimme behält sie.",
   "settings.voice.speech.voice.female": "Weibliche Stimme {number}",
   "settings.voice.speech.voice.male": "Männliche Stimme {number}",
   "settings.voice.speech.voice.listen": "Anhören",

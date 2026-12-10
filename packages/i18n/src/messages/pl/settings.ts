@@ -736,9 +736,9 @@ export const messages = {
     "OpenBot uruchamia się ponownie z pobraną aktualizacją, gdy agenci są bezczynni. Członkowie twoich serwerów zostają na krótko rozłączeni.",
   "settings.updates.idleRestart.title": "Uruchom ponownie OpenBot",
   "settings.updates.idleRestart.relaunchDescription":
-    "OpenBot uruchomi się ponownie, gdy żaden agent nie będzie pracować. Nowe uruchomienia rutyn czekają do tego czasu.",
+    "OpenBot uruchomi się ponownie, gdy żaden agent nie będzie pracować. Rutyny nadal działają do tego czasu.",
   "settings.updates.idleRestart.updateDescription":
-    "OpenBot zainstaluje {target}, gdy żaden agent nie będzie pracować. Nowe uruchomienia rutyn czekają do tego czasu.",
+    "OpenBot zainstaluje {target}, gdy żaden agent nie będzie pracować. Rutyny nadal działają do tego czasu.",
   "settings.updates.idleRestart.relaunch": "Uruchom ponownie, gdy bezczynny",
   "settings.updates.idleRestart.update": "Zainstaluj, gdy bezczynny",
   "settings.updates.allowRemote.title": "Zezwalaj członkom serwera na aktualizacje",
@@ -903,6 +903,8 @@ export const messages = {
     "Rozmowy głosowe z każdym agentem używają głosu na żywo OpenAI z logowaniem Codex serwera. Twój głos, Twoje prośby i odpowiedzi agenta trafiają do OpenAI.",
   "settings.voice.speech.speed.title": "Szybkość",
   "settings.voice.speech.voice.title": "Głos",
+  "settings.voice.speech.voice.description":
+    "Działa od następnej rozmowy głosowej. Agent z własnym głosem go zachowuje.",
   "settings.voice.speech.voice.female": "Głos żeński {number}",
   "settings.voice.speech.voice.male": "Głos męski {number}",
   "settings.voice.speech.voice.listen": "Odsłuchaj",

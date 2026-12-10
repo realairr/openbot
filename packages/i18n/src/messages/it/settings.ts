@@ -718,9 +718,9 @@ export const messages = {
     "OpenBot si riavvia con un aggiornamento scaricato quando gli agenti sono inattivi. I membri dei tuoi server vengono disconnessi per un breve periodo.",
   "settings.updates.idleRestart.title": "Riavvia OpenBot",
   "settings.updates.idleRestart.relaunchDescription":
-    "OpenBot si riavvia quando nessun agente sta lavorando. Le nuove esecuzioni delle routine attendono fino ad allora.",
+    "OpenBot si riavvia quando nessun agente sta lavorando. Le routine continuano a essere eseguite fino ad allora.",
   "settings.updates.idleRestart.updateDescription":
-    "OpenBot installa {target} quando nessun agente sta lavorando. Le nuove esecuzioni delle routine attendono fino ad allora.",
+    "OpenBot installa {target} quando nessun agente sta lavorando. Le routine continuano a essere eseguite fino ad allora.",
   "settings.updates.idleRestart.relaunch": "Riavvia quando inattivo",
   "settings.updates.idleRestart.update": "Installa quando inattivo",
   "settings.updates.allowRemote.title": "Consenti aggiornamenti dai membri del server",
@@ -870,6 +870,8 @@ export const messages = {
     "Le conversazioni vocali con qualsiasi agente usano la voce dal vivo di OpenAI con l'accesso a Codex del server. La tua voce, le tue richieste e le risposte dell'agente vanno a OpenAI.",
   "settings.voice.speech.speed.title": "Velocità",
   "settings.voice.speech.voice.title": "Voce",
+  "settings.voice.speech.voice.description":
+    "Vale dalla prossima conversazione vocale. Un agente con una propria voce la mantiene.",
   "settings.voice.speech.voice.female": "Voce femminile {number}",
   "settings.voice.speech.voice.male": "Voce maschile {number}",
   "settings.voice.speech.voice.listen": "Ascolta",

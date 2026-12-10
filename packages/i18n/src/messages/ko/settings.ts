@@ -694,9 +694,9 @@ export const messages = {
     "에이전트가 유휴 상태일 때 OpenBot이 다운로드한 업데이트로 다시 시작해요. 서버 멤버의 연결이 잠시 끊겨요.",
   "settings.updates.idleRestart.title": "OpenBot 다시 시작",
   "settings.updates.idleRestart.relaunchDescription":
-    "작업 중인 에이전트가 없을 때 OpenBot이 다시 시작돼요. 새 루틴 실행은 그때까지 기다려요.",
+    "작업 중인 에이전트가 없을 때 OpenBot이 다시 시작돼요. 루틴은 그때까지 계속 실행돼요.",
   "settings.updates.idleRestart.updateDescription":
-    "작업 중인 에이전트가 없을 때 OpenBot이 {target}을(를) 설치해요. 새 루틴 실행은 그때까지 기다려요.",
+    "작업 중인 에이전트가 없을 때 OpenBot이 {target}을(를) 설치해요. 루틴은 그때까지 계속 실행돼요.",
   "settings.updates.idleRestart.relaunch": "유휴 상태일 때 다시 시작",
   "settings.updates.idleRestart.update": "유휴 상태일 때 설치",
   "settings.updates.allowRemote.title": "서버 멤버의 업데이트 허용",
@@ -843,6 +843,8 @@ export const messages = {
     "모든 에이전트와의 음성 대화는 서버의 Codex 로그인으로 OpenAI 라이브 음성을 사용해요. 음성, 요청, 에이전트의 답변은 OpenAI로 전송돼요.",
   "settings.voice.speech.speed.title": "속도",
   "settings.voice.speech.voice.title": "음성",
+  "settings.voice.speech.voice.description":
+    "다음 음성 대화부터 적용됩니다. 자기 음성이 있는 에이전트는 그 음성을 유지합니다.",
   "settings.voice.speech.voice.female": "여성 음성 {number}",
   "settings.voice.speech.voice.male": "남성 음성 {number}",
   "settings.voice.speech.voice.listen": "듣기",

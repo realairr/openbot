@@ -46,6 +46,8 @@ import type { PendingSend, PendingSendStore } from "./pending-send-store";
 
 const { t, errorMessage } = currentText();
 
+export type ComposerContextHold = "uploading" | "upload-failed" | "voice" | "agent" | "key" | "sending" | "too-long";
+
 export interface VoiceSend {
   recordingDraftId: string | undefined;
   onFailed: () => void;
@@ -996,20 +998,41 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     return status === "starting" || status === "restarting";
   }
 
-  function submitComposerWithContext(context: string, onSent: () => void, keyChoiceMade = false): boolean {
+  function contextSendHold() {
+    if (deps.attachmentBusy()) return "uploading";
+    if (deps.uploadFailed()) return "upload-failed";
+    if (deps.voicePhase() !== "idle") return "voice";
+    if (!agentAcceptsSend()) return "agent";
+    if (deps.submitting()) return "sending";
+    return undefined;
+  }
+
+  function submitComposerWithContext(
+    context: string,
+    onSent: () => void,
+    onHeld: (hold: ComposerContextHold) => void,
+    keyChoiceMade = false,
+  ): boolean {
     if (deps.currentEditingDeliveryId() || composerAnswersPrompt()) return false;
-    if (deps.attachmentBusy() || deps.uploadFailed() || deps.voicePhase() !== "idle" || !agentAcceptsSend())
+    const hold = contextSendHold();
+    if (hold) {
+      onHeld(hold);
       return true;
-    if (!keyChoiceMade && deps.holdForUnsavedKey(() => void submitComposerWithContext(context, onSent, true)))
+    }
+    if (!keyChoiceMade && deps.holdForUnsavedKey(() => void submitComposerWithContext(context, onSent, onHeld, true))) {
+      onHeld("key");
       return true;
+    }
     const draft = copyComposerDraft(deps.currentDraft());
     const text = draft.text.trim() ? `${draft.text.trimEnd()}\n\n${context}` : context;
     if (expandComposerMentions(text).length > INPUT_LIMITS.messageText) {
       deps.setComposerError(t("error.agent.messageTooLong"), deps.currentTarget());
+      onHeld("too-long");
       return true;
     }
     void submitMessage({ ...draft, text }, undefined, draft, undefined, false, true).then((sent) => {
       if (sent) onSent();
+      else onHeld("sending");
     });
     return true;
   }

@@ -18,6 +18,7 @@ import {
   ProviderModelLimitedError,
   ProviderModelNotOfferedError,
   ProviderSessionBusyError,
+  ProviderSessionOpenTimedOutError,
   ProviderSettingsConflictError,
   ProviderStoppedError,
   ProviderTurnActiveError,
@@ -1080,6 +1081,7 @@ export class DrainScheduler {
               tags,
               liveVoice: this.#hooks.liveVoiceRelayed(item.delivery.id),
               fromChrome: this.#hooks.fromChrome(item.delivery.id),
+              sender: this.#mailbox.senderMember(item.delivery.messageId),
               closedQuestions: this.#hooks.closedQuestions(item.delivery.id),
               externalChat: this.#messaging?.ownsDelivery(item.delivery.id) === true,
               ...(executionText === undefined ? {} : { executionText }),
@@ -1102,7 +1104,8 @@ export class DrainScheduler {
         return restarted.length || emptyAnswer
           ? restartedResultInput(input, {
               routine: restarted.some((item) => item.delivery.sender.kind === "routine"),
-              result: restarted.some((item) => item.delivery.sender.kind !== "routine"),
+              result: restarted.some((item) => item.delivery.sender.kind === "agent"),
+              message: restarted.some((item) => item.delivery.sender.kind === "user"),
               emptyAnswer,
             })
           : input;
@@ -1374,12 +1377,15 @@ export class DrainScheduler {
             return;
           }
           const modelLimited = error instanceof ProviderModelLimitedError;
-          if (
-            (error instanceof ProviderModelNotOfferedError || modelLimited) &&
+          const modelNotOffered = error instanceof ProviderModelNotOfferedError;
+          const failsOver =
+            (modelNotOffered || modelLimited) &&
             !channelDelivery &&
             !messagingDelivery &&
-            this.#hooks.mayFailOver(delivery.recipientAgentId)
-          ) {
+            this.#hooks.mayFailOver(delivery.recipientAgentId);
+          if (modelNotOffered)
+            this.#usageLimits.notOffered(delivery.recipientAgentId, requestedModel, error.message, requestedRun);
+          if (failsOver) {
             if (modelLimited) {
               logger.warn("The provider refused the agent's model at a limit. The agent moves to its backup model.", {
                 agentId: delivery.recipientAgentId,
@@ -1403,7 +1409,6 @@ export class DrainScheduler {
                 agentId: delivery.recipientAgentId,
                 model: requestedModel,
               });
-              this.#usageLimits.notOffered(delivery.recipientAgentId, requestedModel, error.message, requestedRun);
             }
             for (const item of batch) yield* this.#mailbox.restoreQueued(item.delivery.id).pipe(toDeliveryStartFailed);
             this.#mailboxSync.emitQueue(delivery.recipientAgentId);
@@ -1412,8 +1417,9 @@ export class DrainScheduler {
             return;
           }
           const sessionStartTimedOut = isRequestTimeout(error, "thread/start");
+          const sessionOpenTimedOut = sessionStartTimedOut || error instanceof ProviderSessionOpenTimedOutError;
           if (
-            (providerStartFailed || sessionStartTimedOut) &&
+            (providerStartFailed || sessionOpenTimedOut) &&
             recipient &&
             batch.length === 1 &&
             this.#mayRetryStart(context, error, laneId)
@@ -1424,7 +1430,7 @@ export class DrainScheduler {
                 yield* this.#mailbox.restoreQueued(item.delivery.id).pipe(toDeliveryStartFailed);
               this.#mailboxSync.emitQueue(delivery.recipientAgentId);
               logger.warn(
-                sessionStartTimedOut
+                sessionOpenTimedOut
                   ? "A routine run waits for its provider to open a session."
                   : "A routine run waits for its provider to start.",
                 {

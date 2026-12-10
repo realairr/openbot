@@ -732,9 +732,9 @@ export const messages = {
     "يعيد OpenBot التشغيل إلى تحديث منزَّل عندما يكون الوكلاء في وضع الخمول. يُقطع اتصال أعضاء خوادمك لوقت قصير.",
   "settings.updates.idleRestart.title": "إعادة تشغيل OpenBot",
   "settings.updates.idleRestart.relaunchDescription":
-    "يعيد OpenBot التشغيل عندما لا يعمل أي وكيل. تنتظر تشغيلات المهام الدورية الجديدة حتى ذلك الحين.",
+    "يعيد OpenBot التشغيل عندما لا يعمل أي وكيل. تستمر المهام الدورية في العمل حتى ذلك الحين.",
   "settings.updates.idleRestart.updateDescription":
-    "يثبّت OpenBot {target} عندما لا يعمل أي وكيل. تنتظر تشغيلات المهام الدورية الجديدة حتى ذلك الحين.",
+    "يثبّت OpenBot {target} عندما لا يعمل أي وكيل. تستمر المهام الدورية في العمل حتى ذلك الحين.",
   "settings.updates.idleRestart.relaunch": "إعادة التشغيل عند الخمول",
   "settings.updates.idleRestart.update": "التثبيت عند الخمول",
   "settings.updates.allowRemote.title": "السماح بالتحديثات من أعضاء الخادم",
@@ -900,6 +900,7 @@ export const messages = {
     "تستخدم المحادثات الصوتية مع أي وكيل الصوت المباشر من OpenAI بتسجيل دخول الخادم إلى Codex. يُرسَل صوتك وطلباتك وردود الوكيل إلى OpenAI.",
   "settings.voice.speech.speed.title": "السرعة",
   "settings.voice.speech.voice.title": "الصوت",
+  "settings.voice.speech.voice.description": "يُطبَّق في محادثتك الصوتية التالية. الوكيل الذي له صوت خاص يحتفظ به.",
   "settings.voice.speech.voice.female": "صوت أنثوي {number}",
   "settings.voice.speech.voice.male": "صوت ذكوري {number}",
   "settings.voice.speech.voice.listen": "استماع",

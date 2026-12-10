@@ -707,9 +707,9 @@ export const messages = {
     "Ajanlar boştayken OpenBot yeniden başlar ve indirilen güncellemeyi yükler. Sunucularınızın üyelerinin bağlantısı kısa bir süre kesilir.",
   "settings.updates.idleRestart.title": "OpenBot'u yeniden başlat",
   "settings.updates.idleRestart.relaunchDescription":
-    "OpenBot hiçbir ajan çalışmadığında yeniden başlatılır. Yeni rutin çalıştırmaları o zamana kadar bekler.",
+    "OpenBot hiçbir ajan çalışmadığında yeniden başlatılır. Rutinler o zamana kadar çalışmaya devam eder.",
   "settings.updates.idleRestart.updateDescription":
-    "OpenBot hiçbir ajan çalışmadığında {target} sürümünü yükler. Yeni rutin çalıştırmaları o zamana kadar bekler.",
+    "OpenBot hiçbir ajan çalışmadığında {target} sürümünü yükler. Rutinler o zamana kadar çalışmaya devam eder.",
   "settings.updates.idleRestart.relaunch": "Boştayken yeniden başlat",
   "settings.updates.idleRestart.update": "Boştayken yükle",
   "settings.updates.allowRemote.title": "Sunucu üyelerinin güncelleme yapmasına izin ver",
@@ -865,6 +865,8 @@ export const messages = {
     "Herhangi bir ajanla sesli konuşmalar, sunucunun Codex oturumuyla OpenAI canlı sesini kullanır. Sesin, isteklerin ve ajanın yanıtları OpenAI'ye gider.",
   "settings.voice.speech.speed.title": "Hız",
   "settings.voice.speech.voice.title": "Ses",
+  "settings.voice.speech.voice.description":
+    "Bir sonraki sesli konuşmanızda geçerli olur. Kendi sesi olan bir ajan onu korur.",
   "settings.voice.speech.voice.female": "Kadın sesi {number}",
   "settings.voice.speech.voice.male": "Erkek sesi {number}",
   "settings.voice.speech.voice.listen": "Dinle",

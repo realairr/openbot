@@ -692,9 +692,9 @@ export const messages = {
     "OpenBot מופעל מחדש לתוך עדכון שהורד כשהסוכנים אינם פעילים. חברים בשרתים שלך מנותקים לזמן קצר.",
   "settings.updates.idleRestart.title": "הפעלה מחדש של OpenBot",
   "settings.updates.idleRestart.relaunchDescription":
-    "OpenBot מופעל מחדש כשאף סוכן אינו עובד. הרצות שגרה חדשות ממתינות עד אז.",
+    "OpenBot מופעל מחדש כשאף סוכן אינו עובד. השגרות ממשיכות לרוץ עד אז.",
   "settings.updates.idleRestart.updateDescription":
-    "OpenBot מתקין את {target} כשאף סוכן אינו עובד. הרצות שגרה חדשות ממתינות עד אז.",
+    "OpenBot מתקין את {target} כשאף סוכן אינו עובד. השגרות ממשיכות לרוץ עד אז.",
   "settings.updates.idleRestart.relaunch": "הפעלה מחדש במצב סרק",
   "settings.updates.idleRestart.update": "התקנה במצב סרק",
   "settings.updates.allowRemote.title": "אישור עדכונים מחברי שרת",
@@ -847,6 +847,7 @@ export const messages = {
     "שיחות קוליות עם כל סוכן משתמשות בקול החי של OpenAI עם ההתחברות של השרת ל-Codex. הקול שלך, הבקשות שלך והתשובות של הסוכן נשלחים ל-OpenAI.",
   "settings.voice.speech.speed.title": "מהירות",
   "settings.voice.speech.voice.title": "קול",
+  "settings.voice.speech.voice.description": "חל מהשיחה הקולית הבאה שלכם. סוכן עם קול משלו שומר עליו.",
   "settings.voice.speech.voice.female": "קול נשי {number}",
   "settings.voice.speech.voice.male": "קול גברי {number}",
   "settings.voice.speech.voice.listen": "האזנה",

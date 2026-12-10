@@ -717,9 +717,9 @@ export const messages = {
     "O OpenBot reinicia para aplicar uma atualização baixada quando os agentes estão ociosos. Os membros dos seus servidores são desconectados por um breve período.",
   "settings.updates.idleRestart.title": "Reiniciar o OpenBot",
   "settings.updates.idleRestart.relaunchDescription":
-    "O OpenBot reinicia quando nenhum agente está trabalhando. Novas execuções de rotina aguardam até lá.",
+    "O OpenBot reinicia quando nenhum agente está trabalhando. As rotinas continuam sendo executadas até lá.",
   "settings.updates.idleRestart.updateDescription":
-    "O OpenBot instala {target} quando nenhum agente está trabalhando. Novas execuções de rotina aguardam até lá.",
+    "O OpenBot instala {target} quando nenhum agente está trabalhando. As rotinas continuam sendo executadas até lá.",
   "settings.updates.idleRestart.relaunch": "Reiniciar quando ocioso",
   "settings.updates.idleRestart.update": "Instalar quando ocioso",
   "settings.updates.allowRemote.title": "Permitir atualizações por membros do servidor",
@@ -868,6 +868,8 @@ export const messages = {
     "As conversas por voz com qualquer agente usam a voz ao vivo da OpenAI com a sessão do Codex do servidor. A sua voz, os seus pedidos e as respostas do agente vão para a OpenAI.",
   "settings.voice.speech.speed.title": "Velocidade",
   "settings.voice.speech.voice.title": "Voz",
+  "settings.voice.speech.voice.description":
+    "Vale a partir da sua próxima conversa por voz. Um agente com voz própria a mantém.",
   "settings.voice.speech.voice.female": "Voz feminina {number}",
   "settings.voice.speech.voice.male": "Voz masculina {number}",
   "settings.voice.speech.voice.listen": "Ouvir",

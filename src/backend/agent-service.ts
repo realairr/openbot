@@ -423,7 +423,7 @@ import type { ServerRecapPerson } from "./database/server-recap";
 import { readServerRecapInWorker, readUsageReportInWorker } from "./database/usage-report-reader";
 import { reportOriginalFailure } from "./effect-boundary";
 import { GMAIL_MCP_URL } from "./gmail-drafts";
-import type { HostMemory } from "./host-memory";
+import { type HostMemory, lowMemoryStopText } from "./host-memory";
 import type { SignInRegion } from "./kimi-region";
 import type { LinkWallet } from "./link-wallet";
 import {
@@ -1219,8 +1219,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             ),
             toProviderOperationFailed,
           ),
-        onProviderLost: (client) => {
-          this.#boot.orphanDeliveriesOf(client.provider, (agentId) => this.#providers.runsOnOwnProcess(agentId));
+        onProviderLost: (client, lowMemoryStop) => {
+          this.#boot.orphanDeliveriesOf(
+            client.provider,
+            (agentId) => this.#providers.runsOnOwnProcess(agentId),
+            lowMemoryStop,
+          );
           this.#compaction.clientEnded(client);
           this.#codexIdleSessions.clientStopped(client);
           this.#attention.clearPrompts(client);
@@ -1242,12 +1246,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             yield* this.#warmGenerations.ownerStopped(client);
             yield* this.#turn.interruptTurnsOf(client);
           }),
-        onAgentClientLost: (agentId, client) =>
+        lowMemoryStopText: (provider) => lowMemoryStopText(hostMemory, agentProviderDescriptor(provider).displayName),
+        onAgentClientLost: (agentId, client, lowMemoryStop) =>
           Effect.gen({ self: this }, function* () {
             this.#attention.clearPrompts(client);
             this.#attention.clearBrowserTakeovers(client);
             this.#attention.clearApprovals(client);
-            this.#boot.orphanDeliveriesOfAgent(agentId);
+            this.#boot.orphanDeliveriesOfAgent(agentId, lowMemoryStop);
             this.#compaction.clientEnded(client);
             yield* this.#turn.interruptTurnsOf(client, { keepRecoverable: true });
             const requesters = this.#mailbox
@@ -1430,6 +1435,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.#appendModelSwitchMarker(agent, "model-removed", removed, null, false),
         providerAvailable: (provider) => this.#providerAvailable(provider),
         preference: () => this.#preference(),
+        offersNoMore: (limit) => this.#usageLimits.offersNoMore(limit),
       },
     });
     this.#compaction = new ContextCompaction({
@@ -2113,6 +2119,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             Effect.asVoid,
           ),
         signInCoversAccount: (provider) => ProviderAccounts.support(provider) !== undefined,
+        offeredNoMore: (limit) => {
+          Effect.runFork(
+            this.#endpoints
+              .moveAgentsOffRefusedModel(limit)
+              .pipe(Effect.forkIn(this.#scope, { startImmediately: true })),
+          );
+        },
       },
     });
     this.#drain = new DrainScheduler({
@@ -2307,7 +2320,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         redactMcp: (text) => this.#mcp.redact(text),
         modelTextMask: () => this.#mcp.modelTextMask(),
         ...(options.finishCheck === true
-          ? { checkFinish: (agentId: string, input: FinishCheckInput) => this.#checkFinish(agentId, input) }
+          ? {
+              checkFinish: (agentId: string, input: FinishCheckInput) => this.#checkFinish(agentId, input),
+              requestTimezone: (deliveryId: string) => this.#routines.deliveryTimezone(deliveryId),
+            }
           : {}),
         awaitsChannelResult: (agentId, taskId) => this.#channelRequestReturns.awaitsResult(agentId, taskId),
         emitToolUsage: (usage) => this.emit("toolUsage", usage),
@@ -2542,11 +2558,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         customEndpoints: () =>
           credentials.customProviders().map((endpoint) => {
             const provider = endpoint.harness ?? DEFAULT_CUSTOM_PROVIDER_HARNESS;
+            const waitFor = this.getStatus().providers?.find((row) => row.id === provider)?.endpointsWaitFor;
             return {
               id: endpoint.id,
               name: endpoint.name,
               provider,
               loading: this.#endpoints.waits(provider, endpoint.id),
+              ...(waitFor
+                ? { waitsForAgents: waitFor.flatMap((agentId) => this.#store.get(agentId)?.name ?? []) }
+                : {}),
             };
           }),
         preferredProvider: () => this.preferredProvider(),
@@ -3482,7 +3502,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const models = agent ? this.#agentModels(agent) : this.#endpoints.available();
       const model = agent
         ? models.find((candidate) => candidate.id === agent.model && candidate.provider === provider)
-        : startingModel(provider, models, this.#preference());
+        : this.#offeredStartingModel(provider, models);
       if (!model) return yield* new ProfileGenerationFailed({ cause: new Error(sourceText("error.provider.noModel")) });
       if (this.#stopping)
         return yield* new ProfileGenerationFailed({ cause: new Error(sourceText("error.backend.shuttingDown")) });
@@ -3660,7 +3680,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         ? undefined
         : models.find((candidate) => candidate.provider === provider && candidate.id === input.model)) ??
       (input.light === true && input.model === null ? lightModel(provider, models) : null) ??
-      startingModel(provider, models, this.#preference());
+      this.#offeredStartingModel(provider, models);
     if (!model) return yield* new ProfileGenerationFailed({ cause: new Error(sourceText("error.provider.noModel")) });
     return { provider, model };
   }).bind(this);
@@ -3948,7 +3968,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const models = this.#endpoints.available().filter((model) => model.provider === provider);
       const model =
         models.find((candidate) => candidate.id === agentProviderDescriptor(provider).defaultModel) ??
-        startingModel(provider, models, this.#preference());
+        this.#offeredStartingModel(provider, models);
       if (!model) return yield* failed(sourceText("error.provider.noModel"));
       const effort: AgentReasoningEffort = model.supportedReasoningEfforts.includes("low")
         ? "low"
@@ -4070,8 +4090,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   newAgentProvider(input: Pick<CreateAgentInput, "provider" | "model"> = {}): AgentProvider | null {
     return (
-      (creationModel(input, this.#endpoints.available(), this.#providers.status().providers) ?? this.#startingChoice())
-        ?.provider ?? null
+      (
+        creationModel(input, this.#endpoints.available(), this.#providers.status().providers, (model) =>
+          this.#offeredToStart(model),
+        ) ?? this.#startingChoice()
+      )?.provider ?? null
     );
   }
 
@@ -4251,6 +4274,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
                 ? [...available, ...this.#providers.accountModels(input.provider, poolAccount)]
                 : available,
               this.#providers.status().providers,
+              (model) =>
+                this.#offeredToStart(model, agentProviderAccount({ providerAccountId: input.providerAccountId })),
             ),
           );
           if (requested) {
@@ -4301,7 +4326,22 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   #startingModels(): AgentModelOption[] {
-    return this.#endpoints.available().filter((model) => this.#hiddenModels?.(model.provider)?.has(model.id) !== true);
+    return this.#endpoints
+      .available()
+      .filter((model) => this.#hiddenModels?.(model.provider)?.has(model.id) !== true && this.#offeredToStart(model));
+  }
+
+  #offeredStartingModel(
+    provider: AgentProvider,
+    models: AgentModelOption[],
+    accountId: string | null = null,
+  ): AgentModelOption | null {
+    const offered = models.filter((model) => this.#offeredToStart(model, accountId));
+    return startingModel(provider, offered, this.#preference()) ?? startingModel(provider, models, this.#preference());
+  }
+
+  #offeredToStart(model: AgentModelOption, accountId: string | null = null): boolean {
+    return !this.#usageLimits.offersNoMore({ provider: model.provider, accountId, model: model.id });
   }
 
   #startingChoice(): ModelChoice | null {
@@ -4592,7 +4632,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       models.some((model) => model.provider === choice.provider && model.id === choice.model);
     const models = this.#agentModels({ provider: choice.provider, providerAccountId: accountId });
     if (lists(models) || !lists(this.#providers.accountModels(choice.provider, choice.providerAccountId))) return null;
-    const model = startingModel(choice.provider, models, this.#preference());
+    const model = this.#offeredStartingModel(
+      choice.provider,
+      models,
+      agentProviderAccount({ providerAccountId: accountId }),
+    );
     if (!model) return null;
     return {
       model: model.id,

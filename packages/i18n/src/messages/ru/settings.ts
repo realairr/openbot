@@ -733,9 +733,9 @@ export const messages = {
     "OpenBot перезапустится со скачанным обновлением, когда агенты простаивают. Участники ваших серверов ненадолго отключатся.",
   "settings.updates.idleRestart.title": "Перезапустить OpenBot",
   "settings.updates.idleRestart.relaunchDescription":
-    "OpenBot перезапустится, когда ни один агент не работает. Новые запуски регулярных задач до этого ждут.",
+    "OpenBot перезапустится, когда ни один агент не работает. Регулярные задачи продолжают выполняться до этого момента.",
   "settings.updates.idleRestart.updateDescription":
-    "OpenBot установит {target}, когда ни один агент не работает. Новые запуски регулярных задач до этого ждут.",
+    "OpenBot установит {target}, когда ни один агент не работает. Регулярные задачи продолжают выполняться до этого момента.",
   "settings.updates.idleRestart.relaunch": "Перезапустить при простое",
   "settings.updates.idleRestart.update": "Установить при простое",
   "settings.updates.allowRemote.title": "Разрешить обновления от участников сервера",
@@ -900,6 +900,8 @@ export const messages = {
     "Голосовые разговоры с любым агентом используют живой голос OpenAI со входом в Codex на сервере. Ваш голос, ваши запросы и ответы агента передаются в OpenAI.",
   "settings.voice.speech.speed.title": "Скорость",
   "settings.voice.speech.voice.title": "Голос",
+  "settings.voice.speech.voice.description":
+    "Действует со следующего голосового разговора. Агент со своим голосом сохраняет его.",
   "settings.voice.speech.voice.female": "Женский голос {number}",
   "settings.voice.speech.voice.male": "Мужской голос {number}",
   "settings.voice.speech.voice.listen": "Прослушать",

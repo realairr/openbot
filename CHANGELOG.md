@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.88.6] - 2026-12-10
+
+### Fixed
+
+- Umo?liwiono wyb?r xhigh i max dla modeli Muse Ember na OpenRouterze.
+- Kompakcja preferuje Gemini 4 Hydrogen z wysi?kiem low.
+
 ## [0.88.5] - 2026-12-10
 
 ### Fixed

@@ -687,7 +687,17 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
     }
     const key = keyProvider.apiKey();
     if (!key) return null;
-    const extension = yield* createPiKeyExtension(keyProvider.id, key, directory);
+    const freeKey =
+      keyProvider.id === "openrouter"
+        ? this.options
+            .customEndpoints?.()
+            .find(
+              (endpoint) =>
+                endpoint.id === "openrouter-free" &&
+                endpoint.baseUrl.replace(/\/+$/u, "") === "https://openrouter.ai/api/v1",
+            )?.apiKey
+        : undefined;
+    const extension = yield* createPiKeyExtension(keyProvider.id, key, directory, freeKey ?? undefined);
     for (const secret of extension.secrets) this.#secrets.add(secret);
     return extension;
   });
@@ -909,6 +919,19 @@ export class PiAgentClient extends EventEmitter<ClientEvents> implements AgentCl
   ) {
     const model = getString(params, "model");
     if (model) {
+      if (
+        this.provider === "openrouter" &&
+        model.endsWith(":free") &&
+        !this.options
+          .customEndpoints?.()
+          .some(
+            (endpoint) =>
+              endpoint.id === "openrouter-free" &&
+              endpoint.baseUrl.replace(/\/+$/u, "") === "https://openrouter.ai/api/v1" &&
+              Boolean(endpoint.apiKey),
+          )
+      )
+        return yield* providerFailure(new Error("OpenRouter :free requires the OpenRouter Free API key."));
       const selection = piModelSelection(this.provider, model);
       if (!selection) return yield* providerFailure(new Error(sourceText("error.provider.piModelInvalid")));
       yield* thread.rpc.request({ type: "set_model", ...selection });

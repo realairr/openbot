@@ -717,7 +717,10 @@ function piCacheEnvironment(context: ProviderClientContext): Readonly<Record<str
 function piKeyProvider(provider: "pi" | KeyOnlyProviderId, context: ProviderClientContext) {
   return provider === "pi"
     ? { customEndpoints: customProvidersOn(context.customProviders, "pi") }
-    : { keyProvider: { id: provider, apiKey: () => context.apiKey(provider) } };
+    : {
+        keyProvider: { id: provider, apiKey: () => context.apiKey(provider) },
+        ...(provider === "openrouter" ? { customEndpoints: context.customProviders } : {}),
+      };
 }
 
 function openCodeEndpoints(context: ProviderClientContext): CustomProviderSource {

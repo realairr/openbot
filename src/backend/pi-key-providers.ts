@@ -77,7 +77,20 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 export default function (pi) {${readKey("openrouter", "OPENBOT_PI_OPENROUTER_API_KEY")}
-  pi.registerProvider("openrouter", { apiKey, headers: { Authorization: "Bearer " + literal, "x-api-key": literal } });
+  const freeSlot = Symbol.for("openbot.pi.openrouterFreeApiKey");
+  globalThis[freeSlot] ??= process.env.OPENBOT_PI_OPENROUTER_FREE_API_KEY;
+  delete process.env.OPENBOT_PI_OPENROUTER_FREE_API_KEY;
+  const freeKey = globalThis[freeSlot];
+  const register = (model) => {
+    const free = model?.provider === "openrouter" && model.id.replace(/^~/, "").endsWith(":free");
+    if (free && !freeKey) throw new Error("OpenRouter :free requires the OpenRouter Free API key.");
+    const selected = free ? freeKey.replaceAll("$", "$$$$").replace(/^!/, "$$!") : apiKey;
+    pi.registerProvider("openrouter", { apiKey: selected, headers: { Authorization: "Bearer " + selected, "x-api-key": selected } });
+  };
+  register(undefined);
+  pi.on("session_start", (_event, ctx) => register(ctx.model));
+  pi.on("model_select", (event) => register(event.model));
+  pi.on("before_agent_start", (_event, ctx) => register(ctx.model));
   const OUTPUT_CAP = 128000;
   const modelsPath = join(process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), ".pi", "agent"), "models.json");
   const readRouting = async (model) => {
@@ -97,6 +110,10 @@ export default function (pi) {${readKey("openrouter", "OPENBOT_PI_OPENROUTER_API
     const routing = await readRouting(ctx.model.id.replace(/^~/, ""));
     const previous = payload.provider === ctx.model.compat?.openRouterRouting ? undefined : payload.provider;
     const provider = { ...previous, ...routing };
+    if (ctx.model.id.replace(/^~/, "").endsWith(":free")) {
+      provider.data_collection = "allow";
+      delete provider.require_zdr;
+    }
     const next = { ...payload };
     if (Object.keys(provider).length > 0) next.provider = provider;
     else delete next.provider;
@@ -113,6 +130,7 @@ export const createPiKeyExtension = Effect.fn("PiKeyProviders.createExtension")(
   provider: KeyOnlyProviderId,
   key: string,
   directory?: string,
+  freeKey?: string,
 ) {
   const { variable, source } = KEY_EXTENSIONS[provider];
   const root = directory ?? tmpdir();
@@ -124,8 +142,11 @@ export const createPiKeyExtension = Effect.fn("PiKeyProviders.createExtension")(
   );
   return {
     path,
-    environment: { [variable]: key },
-    secrets: [key],
+    environment: {
+      [variable]: key,
+      ...(provider === "openrouter" && freeKey ? { OPENBOT_PI_OPENROUTER_FREE_API_KEY: freeKey } : {}),
+    },
+    secrets: [key, ...(freeKey ? [freeKey] : [])],
     close: () => providerCall(() => rm(folder, { recursive: true, force: true })),
   } satisfies PiMcpExtension;
 });

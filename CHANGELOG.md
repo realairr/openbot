@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.88.5] - 2026-12-10
+
+### Fixed
+
+- Modele OpenRouter `:free` uzywaja oddzielnego klucza z limitem 0 USD.
+- Katalog OpenRouter odswieza sie automatycznie.
+
 ## [0.88.4] - 2026-12-09
 
 ### Added

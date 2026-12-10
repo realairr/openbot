@@ -87,6 +87,9 @@ function millionPrice(value: string | undefined): number {
   return Math.round(numeric * 1_000_000 * 1_000_000) / 1_000_000;
 }
 
+const EMBER_MODEL = /^meta\/muse-ember(?:-1(?:\.\d+)?(?:-\d+)?)?(?::free)?$/u;
+const EMBER_THINKING_LEVELS = { xhigh: "xhigh", max: "max" };
+
 /** One `models.json` entry for a live OpenRouter model, in the shape Pi documents. */
 function catalogEntry(model: LiveModel): JsonObject | null {
   const { id } = model;
@@ -105,6 +108,7 @@ function catalogEntry(model: LiveModel): JsonObject | null {
     id,
     name: model.name ?? id,
     reasoning,
+    ...(reasoning && EMBER_MODEL.test(id) ? { thinkingLevelMap: EMBER_THINKING_LEVELS } : {}),
     input: ["text", ...((model.architecture?.input_modalities ?? []).includes("image") ? ["image"] : [])],
     cost: {
       input: millionPrice(pricing?.prompt),
@@ -151,6 +155,20 @@ export async function syncOpenRouterCatalog(
   const providers = objectAt(document.providers) ?? {};
   const openrouter = objectAt(providers.openrouter) ?? {};
   const existing = Array.isArray(openrouter.models) ? openrouter.models : [];
+  let updated = false;
+  for (const value of existing) {
+    const entry = objectAt(value);
+    if (
+      entry &&
+      typeof entry.id === "string" &&
+      EMBER_MODEL.test(entry.id) &&
+      entry.reasoning === true &&
+      entry.thinkingLevelMap === undefined
+    ) {
+      entry.thinkingLevelMap = EMBER_THINKING_LEVELS;
+      updated = true;
+    }
+  }
   const present = new Set<string>();
   for (const entry of existing) {
     const id = objectAt(entry)?.id;
@@ -164,7 +182,7 @@ export async function syncOpenRouterCatalog(
     present.add(model.id);
     added.push(entry);
   }
-  if (added.length === 0) return 0;
+  if (added.length === 0 && !updated) return 0;
   openrouter.models = [...existing, ...added];
   providers.openrouter = openrouter;
   document.providers = providers;

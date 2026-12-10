@@ -46,11 +46,25 @@ test("adds the models Pi does not list and skips what it already has", async () 
     id: "meta/muse-ember-1.1:free",
     name: "Name meta/muse-ember-1.1:free",
     reasoning: true,
+    thinkingLevelMap: { xhigh: "xhigh", max: "max" },
     input: ["text", "image"],
     contextWindow: 1_000_000,
     maxTokens: 65_536,
     cost: { input: 0, output: 0, cacheRead: 0.1, cacheWrite: 0 },
   });
+});
+
+test("repairs existing Ember entries without changing explicit effort settings", async () => {
+  const { env, directory } = await fixture();
+  const entries = [
+    { id: "meta/muse-ember-1.1:free", reasoning: true },
+    { id: "meta/muse-ember", reasoning: true, thinkingLevelMap: { max: null } },
+  ];
+  await writeFile(join(directory, "models.json"), JSON.stringify({ providers: { openrouter: { models: entries } } }));
+  expect(await syncOpenRouterCatalog(env, request(entries.map((entry) => liveModel(entry.id))))).toBe(0);
+  const saved = JSON.parse(await readFile(join(directory, "models.json"), "utf8"));
+  expect(saved.providers.openrouter.models[0].thinkingLevelMap).toEqual({ xhigh: "xhigh", max: "max" });
+  expect(saved.providers.openrouter.models[1].thinkingLevelMap).toEqual({ max: null });
 });
 
 test("a second sync adds nothing and keeps an existing routing preference", async () => {

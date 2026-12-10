@@ -119,6 +119,7 @@ import { whatsAppDriver } from "../backend/messaging/whatsapp/whatsapp-driver";
 import { WhatsAppRuntime } from "../backend/messaging/whatsapp/whatsapp-runtime";
 import { WhatsAppAgentRuntime, whatsAppAgentDriver } from "../backend/messaging/whatsapp-agent/whatsapp-agent-driver";
 import { OpenBotDatabase } from "../backend/openbot-database";
+import { syncOpenRouterCatalog } from "../backend/openrouter-catalog";
 import { PASSWORD_MANAGER_BRANDS } from "../backend/password-vault";
 import { passwordVaultRouter } from "../backend/password-vault-router";
 import { perfTime } from "../backend/perf-probe-hooks";
@@ -1917,12 +1918,14 @@ export async function createApplicationServices({
   });
   let updateCheckWait: Fiber.Fiber<void> | null = null;
   let nvidiaModelRefresh: Fiber.Fiber<void> | null = null;
+  let openRouterCatalogRefresh: Fiber.Fiber<void> | null = null;
   let modelReasoningWait: Fiber.Fiber<void> | null = null;
   teardown.push(TEARDOWN_ORDER.providerRuntimes, "the provider runtimes", () =>
     runCauseEffect(
       Effect.gen(function* () {
         if (updateCheckWait) yield* Fiber.interrupt(updateCheckWait);
         if (nvidiaModelRefresh) yield* Fiber.interrupt(nvidiaModelRefresh);
+        if (openRouterCatalogRefresh) yield* Fiber.interrupt(openRouterCatalogRefresh);
         if (modelReasoningWait) yield* Fiber.interrupt(modelReasoningWait);
         yield* providerRuntimes.stop();
       }),
@@ -3326,6 +3329,20 @@ export async function createApplicationServices({
         yield* customProviderChanges
           .refreshNvidiaModels()
           .pipe(Effect.catch(() => Effect.sync(() => logger.warn("Could not refresh the NVIDIA NIM model catalog."))));
+        yield* Effect.sleep("6 hours");
+      }
+    }),
+  );
+  // Fork: OpenRouter's live catalog, so a model that just opened (a free one included) shows up
+  // without waiting for a new Pi release. Existing entries stay untouched.
+  openRouterCatalogRefresh = Effect.runFork(
+    Effect.gen(function* () {
+      while (true) {
+        yield* Effect.tryPromise(() => syncOpenRouterCatalog()).pipe(
+          Effect.catch((cause) =>
+            Effect.sync(() => logger.warn("Could not refresh the OpenRouter model catalog.", toLogValue(cause))),
+          ),
+        );
         yield* Effect.sleep("6 hours");
       }
     }),

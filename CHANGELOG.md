@@ -6,6 +6,16 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.88.4] - 2026-12-09
+
+### Added
+
+- **Katalog modeli OpenRoutera odświeża się sam**: przy starcie i co 6 godzin OpenBot czyta publiczną
+  listę OpenRoutera i dopisuje do Pi modele, których Pi jeszcze nie zna. Dzięki temu nowe modele,
+  także darmowe (np. `meta/muse-ember-1.1:free`), pojawiają się bez czekania na nowe wydanie Pi.
+- Istniejące wpisy i wybór providera OpenRoutera zostają nietknięte; dopisywane są tylko brakujące
+  modele, które obsługują narzędzia.
+
 ## [0.88.3] - 2026-12-09
 
 ### Fixed

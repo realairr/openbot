@@ -67,6 +67,14 @@ test("repairs existing Ember entries without changing explicit effort settings",
   expect(saved.providers.openrouter.models[1].thinkingLevelMap).toEqual({ max: null });
 });
 
+test("accepts a catalog with null provider output limits", async () => {
+  const { env, directory } = await fixture();
+  const model = { ...liveModel("meta/muse-ember-1.1:free"), top_provider: { max_completion_tokens: null } };
+  expect(await syncOpenRouterCatalog(env, request([model]))).toBe(1);
+  const saved = JSON.parse(await readFile(join(directory, "models.json"), "utf8"));
+  expect(saved.providers.openrouter.models[0].thinkingLevelMap.max).toBe("max");
+});
+
 test("a second sync adds nothing and keeps an existing routing preference", async () => {
   const { env, directory } = await fixture();
   await writeFile(

@@ -73,7 +73,9 @@ const LiveModel = Schema.Struct({
       input_cache_write: Schema.optional(Schema.String),
     }),
   ),
-  top_provider: Schema.optional(Schema.Struct({ max_completion_tokens: Schema.optional(Schema.Number) })),
+  top_provider: Schema.optional(
+    Schema.NullOr(Schema.Struct({ max_completion_tokens: Schema.optional(Schema.NullOr(Schema.Number)) })),
+  ),
 });
 
 const LiveCatalog = Schema.Struct({ data: Schema.Array(LiveModel) });

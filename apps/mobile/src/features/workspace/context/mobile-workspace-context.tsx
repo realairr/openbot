@@ -69,6 +69,7 @@ import {
 } from "@openbot/contracts/team-protocol/current";
 import { EVENTS_CAPABILITY } from "@openbot/contracts/team-protocol/events-v1";
 import { FOCUS_USE_CAPABILITY, FOCUS_USE_ROUTES } from "@openbot/contracts/team-protocol/focus-use-v1";
+import { GOOGLE_APPS_USAGE_CAPABILITY } from "@openbot/contracts/team-protocol/google-apps-usage-v1";
 import { HOST_ADMIN_CAPABILITY } from "@openbot/contracts/team-protocol/host-admin-v1";
 import { HOST_AGENT_LIMIT_CAPABILITY } from "@openbot/contracts/team-protocol/host-agent-limit-v1";
 import { HOST_APPEARANCE_CAPABILITY } from "@openbot/contracts/team-protocol/host-appearance-v1";
@@ -377,6 +378,7 @@ import { trustedHostKeys } from "@/features/workspace/model/trusted-host-keys";
 import { appendTurnStepLine, latestThoughtId } from "@/features/workspace/model/turn-step-lines";
 import { type CachedPages, createWorkspaceCache } from "@/features/workspace/model/workspace-cache";
 import {
+  createAgentProjections,
   decodeAgent,
   decodeAgentSummaries,
   decodeConversationReads,
@@ -387,6 +389,7 @@ import {
   type RemoteAgent,
   remoteAgentOf,
   updateAgentPayload,
+  withServerAgents,
 } from "@/features/workspace/model/workspace-records";
 import type {
   MobileAgent,
@@ -681,6 +684,7 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
     return () => startDrawerSnapshots(null);
   }, [session.apiUrl, session.user.id]);
   const cachedSummaries = useRef(new Map<string, RemoteAgent[]>());
+  const [agentProjections] = useState(createAgentProjections);
   const restoredServers = useRef(new Set<string>());
   const pageRestores = useRef(new Map<string, { persistLater: boolean }>());
   const persistedInputs = useRef(new Map<string, readonly unknown[]>());
@@ -1229,26 +1233,23 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
       const knownIds = serverAgentIds.current.get(serverId) ?? new Set<string>();
       for (const agent of summaries) knownIds.add(agent.id);
       serverAgentIds.current.set(serverId, knownIds);
-      cachedSummaries.current.set(serverId, replaceEqualDeep(cachedSummaries.current.get(serverId), summaries));
+      const keptSummaries = replaceEqualDeep(cachedSummaries.current.get(serverId), summaries);
+      cachedSummaries.current.set(serverId, keptSummaries);
       setAgents((current) => {
         const previous = new Map(
           current.filter((agent) => agent.serverId === serverId).map((agent) => [agent.id, agent]),
         );
-        const next = [
-          ...current.filter((agent) => agent.serverId !== serverId),
-          ...summaries.map((agent) =>
-            replaceEqualDeep(
-              previous.get(agent.id),
-              projectAgent(serverId, agent, hostColors.current[serverId]?.[agent.id] ?? null),
-            ),
+        const colors = hostColors.current[serverId];
+        const projected = keptSummaries.map((agent) =>
+          replaceEqualDeep(
+            previous.get(agent.id),
+            agentProjections.project(serverId, agent, colors?.[agent.id] ?? null),
           ),
-        ];
-        return next.length === current.length && next.every((agent, index) => agent === current[index])
-          ? current
-          : next;
+        );
+        return withServerAgents(current, serverId, projected);
       });
     },
-    [preferenceStore],
+    [preferenceStore, agentProjections],
   );
 
   const pinChanges = useRef(new Map<string, number>());
@@ -3405,6 +3406,7 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
         canReadMachineMetrics: (serverId) => administers(serverId, MACHINE_RESOURCES_CAPABILITY),
         canManageAgentMemoryLimit: (serverId) => administers(serverId, AGENT_MEMORY_LIMIT_CAPABILITY),
         canManageMediaApprovalCredits: (serverId) => administers(serverId, MEDIA_APPROVAL_CREDITS_CAPABILITY),
+        canManageGoogleAppsUsage: (serverId) => administers(serverId, GOOGLE_APPS_USAGE_CAPABILITY),
         canChooseCreditAsks: (serverId) => {
           const server = servers.find((candidate) => candidate.id === serverId);
           return Boolean(

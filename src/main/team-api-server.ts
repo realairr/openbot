@@ -22,6 +22,7 @@ import {
   type DirectThreadSummary,
   type DirectTypingRealtimeEvent,
   type DuplicateAgentResult,
+  type GeminiLiveEvent,
   isAgentEvent,
   isTeamRealtimeEvent,
   type SidebarLayoutSnapshot,
@@ -286,7 +287,9 @@ import {
   EMAIL_TEMPLATES_CAPABILITY,
 } from "@openbot/contracts/team-protocol/email-v1";
 import { FOCUS_USE_INTERVAL_MS } from "@openbot/contracts/team-protocol/focus-use-v1";
+import { GEMINI_LIVE_VOICE_CAPABILITY } from "@openbot/contracts/team-protocol/gemini-live-voice-v1";
 import { GITHUB_SKILLS_CAPABILITY } from "@openbot/contracts/team-protocol/github-skills-v1";
+import { GOOGLE_APPS_USAGE_CAPABILITY } from "@openbot/contracts/team-protocol/google-apps-usage-v1";
 import { HERMES_IMPORT_CAPABILITY } from "@openbot/contracts/team-protocol/hermes-import-v1";
 import {
   HOST_APPEARANCE_CAPABILITY,
@@ -595,7 +598,9 @@ import { routeEvents } from "./team-api/route-events";
 import { routeFeedbackWithdraw } from "./team-api/route-feedback-withdraw";
 import { routeFiles } from "./team-api/route-files";
 import { routeFocusUse } from "./team-api/route-focus-use";
+import { geminiLiveVoiceWireEvent, routeGeminiLiveVoice } from "./team-api/route-gemini-live-voice";
 import { routeGithubSkills } from "./team-api/route-github-skills";
+import { routeGoogleAppsUsage } from "./team-api/route-google-apps-usage";
 import { routeHermesImport } from "./team-api/route-hermes-import";
 import { routeHostAdmin } from "./team-api/route-host-admin";
 import { routeHostAgentLimit } from "./team-api/route-host-agent-limit";
@@ -856,8 +861,10 @@ export class TeamApiServer {
   #stopAgentAccessListener: (() => void) | null = null;
   #stopMachineAlertListener: (() => void) | null = null;
   #stopLiveVoiceListener: (() => void) | null = null;
+  #stopGeminiLiveListener: (() => void) | null = null;
   #stopClientBrowserListener: (() => void) | null = null;
   readonly #liveVoiceSessions = new TeamLiveVoiceSessions();
+  readonly #geminiLiveSessions = new TeamLiveVoiceSessions();
   #stopNotificationLevelsListener: (() => void) | null = null;
   #stopSidebarPinsListener: (() => void) | null = null;
   #stopNotificationRulesListener: (() => void) | null = null;
@@ -1007,6 +1014,11 @@ export class TeamApiServer {
         if (event.type === "ended") this.#liveVoiceSessions.remove(event.sessionId);
         if (memberId) this.#sendLiveVoice(memberId, event);
       }) ?? null;
+    this.#stopGeminiLiveListener =
+      this.#options.geminiLive?.subscribe((event, memberId) => {
+        if (event.type === "ended") this.#geminiLiveSessions.remove(event.sessionId);
+        if (memberId) this.#sendGeminiLive(memberId, event);
+      }) ?? null;
     this.#stopClientBrowserListener =
       this.#options.clientBrowser?.subscribe((memberId, sessionId, event) =>
         this.#sendClientBrowserCommand(memberId, sessionId, event),
@@ -1043,6 +1055,8 @@ export class TeamApiServer {
     this.#stopMachineAlertListener = null;
     this.#stopLiveVoiceListener?.();
     this.#stopLiveVoiceListener = null;
+    this.#stopGeminiLiveListener?.();
+    this.#stopGeminiLiveListener = null;
     this.#stopClientBrowserListener?.();
     this.#stopClientBrowserListener = null;
     this.#stopNotificationLevelsListener?.();
@@ -1270,6 +1284,18 @@ export class TeamApiServer {
       if (
         connection.memberId === memberId &&
         connection.capabilities.has(LIVE_VOICE_CAPABILITY) &&
+        client.readyState === webSockets.WebSocket.OPEN
+      )
+        client.send(payload);
+    }
+  }
+
+  #sendGeminiLive(memberId: string, event: GeminiLiveEvent): void {
+    const payload = JSON.stringify(geminiLiveVoiceWireEvent(event));
+    for (const [client, connection] of this.#eventClients) {
+      if (
+        connection.memberId === memberId &&
+        connection.capabilities.has(GEMINI_LIVE_VOICE_CAPABILITY) &&
         client.readyState === webSockets.WebSocket.OPEN
       )
         client.send(payload);
@@ -1791,6 +1817,7 @@ export class TeamApiServer {
       if ((await routeContextCompactionSizes(context, this.#options.admin)) === "handled") return;
       if ((await routeCacheExpiryCompaction(context, this.#options.admin)) === "handled") return;
       if ((await routeMediaApprovalCredits(context, this.#options.admin)) === "handled") return;
+      if ((await routeGoogleAppsUsage(context, this.#options.admin)) === "handled") return;
       if ((await routeProviderEnvironment(context, this.#options.admin)) === "handled") return;
       if ((await routeProviderDetection(context, this.#options.admin)) === "handled") return;
       if ((await routeModelVisibility(context, this.#options.admin)) === "handled") return;
@@ -1863,6 +1890,23 @@ export class TeamApiServer {
                 connection.sessionId === teamSessionId &&
                 connection.memberId === memberId &&
                 connection.capabilities.has(LIVE_VOICE_CAPABILITY) &&
+                client.readyState === webSockets.WebSocket.OPEN,
+            ),
+        })) === "handled"
+      )
+        return;
+      if (
+        (await routeGeminiLiveVoice(context, {
+          geminiLive: this.#options.geminiLive,
+          agents: this.#options.agents,
+          hiddenAgentIds: hidden,
+          sessions: this.#geminiLiveSessions,
+          hasEventConnection: (teamSessionId, memberId) =>
+            [...this.#eventClients].some(
+              ([client, connection]) =>
+                connection.sessionId === teamSessionId &&
+                connection.memberId === memberId &&
+                connection.capabilities.has(GEMINI_LIVE_VOICE_CAPABILITY) &&
                 client.readyState === webSockets.WebSocket.OPEN,
             ),
         })) === "handled"
@@ -2962,6 +3006,12 @@ export class TeamApiServer {
             this.#liveVoiceSessions.remove(voice.sessionId);
             void runCauseEffect(liveVoice.stopLiveVoice(voice.sessionId, voice.memberId)).catch(() => undefined);
           }
+        const geminiLive = this.#options.geminiLive;
+        if (geminiLive)
+          for (const voice of this.#geminiLiveSessions.ofTeamSession(sessionId)) {
+            this.#geminiLiveSessions.remove(voice.sessionId);
+            void runCauseEffect(geminiLive.stop(voice.sessionId, voice.memberId)).catch(() => undefined);
+          }
       }
       if (directTypingRecipientId && !this.#hasDirectTyping(connection.memberId, directTypingRecipientId)) {
         this.#publishDirectTyping(connection.memberId, directTypingRecipientId, false);
@@ -3569,6 +3619,13 @@ export class TeamApiServer {
           this.#liveVoiceSessions.remove(voice.sessionId);
           void runCauseEffect(liveVoice.stopLiveVoice(voice.sessionId, voice.memberId)).catch(() => undefined);
         }
+    const geminiLive = this.#options.geminiLive;
+    if (geminiLive)
+      for (const voice of this.#geminiLiveSessions.all())
+        if (agentAccessRank(this.agentLevel(voice.memberId, voice.agentId)) < agentAccessRank("chat")) {
+          this.#geminiLiveSessions.remove(voice.sessionId);
+          void runCauseEffect(geminiLive.stop(voice.sessionId, voice.memberId)).catch(() => undefined);
+        }
     this.#endClosedAgentTabs();
   }
 
@@ -3637,6 +3694,7 @@ export class TeamApiServer {
         if (capability === ATTACHMENT_THUMBHASH_CAPABILITY)
           return this.#options.attachmentPreviews?.thumbhash !== undefined;
         if (capability === LIVE_VOICE_CAPABILITY) return this.#options.liveVoice !== undefined;
+        if (capability === GEMINI_LIVE_VOICE_CAPABILITY) return this.#options.geminiLive !== undefined;
         if (capability === VOICE_TRANSCRIPTION_CAPABILITY) return this.#options.voiceTranscription !== undefined;
         if (capability === CLIENT_BROWSER_CAPABILITY) return this.#options.clientBrowser !== undefined;
         if (capability === MCP_ACCOUNTS_CAPABILITY)
@@ -3825,6 +3883,7 @@ export class TeamApiServer {
           return this.#options.admin?.cacheExpiryCompaction !== undefined;
         if (capability === MEDIA_APPROVAL_CREDITS_CAPABILITY)
           return this.#options.admin?.mediaApprovalCredits !== undefined;
+        if (capability === GOOGLE_APPS_USAGE_CAPABILITY) return this.#options.admin?.googleAppsUsage !== undefined;
         if (capability === PROVIDER_ENVIRONMENT_CAPABILITY)
           return this.#options.admin?.providerEnvironment !== undefined;
         if (capability === PROVIDER_DETECTION_CAPABILITY) return this.#options.admin?.providerDetection !== undefined;

@@ -3002,6 +3002,7 @@ export function createConversationViewScope(props: ConversationProps) {
     channel
       ? !props.runtime
       : !props.runtime ||
+        props.runtime.geminiLive !== undefined ||
         (props.runtime.liveVoice !== undefined && codexLiveAccess(props.agentStatus.providers) !== "signIn");
   const voiceConversationOpen = () => {
     const ownerId = conversationOwnerId(props);

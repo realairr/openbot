@@ -6,6 +6,13 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.88.7] - 2026-12-10
+
+### Fixed
+
+- Naprawiono od?wie?anie katalogu OpenRouter, gdy limit wyj?cia modelu ma warto?? null.
+- Muse Ember otrzymuje dost?pne poziomy xhigh i max.
+
 ## [0.88.6] - 2026-12-10
 
 ### Fixed

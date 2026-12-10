@@ -25,20 +25,21 @@ describe("compact-model", () => {
     expect(isGptModel(fakeModel({ id: "nvidia/nemotron-3.5-super-vl:free", provider: "openrouter" }))).toBe(false);
   });
 
-  it("prefers Gemini over GPT models", () => {
+  it("prefers Gemini 4 Hydrogen on Antigravity at medium effort", () => {
     const models = [
       fakeModel({ id: "gpt-6-luna", name: "GPT-6 Luna", provider: "codex" }),
       fakeModel({ id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", provider: "antigravity" }),
+      fakeModel({ id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", provider: "antigravity" }),
     ];
     const pick = cheapestCompactModel(models, null);
-    expect(pick?.model.id).toBe("gemini-3.8-flash");
+    expect(pick?.model.id).toBe("gemini-4-hydrogen");
     expect(pick?.model.provider).toBe("antigravity");
     expect(pick?.reasoningEffort).toBe("medium");
   });
 
   it("starts on OpenCode when the Gemini account is at its limit", () => {
     const backup = fakeModel({ id: "opencode/beam-free", provider: "opencode" });
-    const models = [fakeModel({ id: "gemini-3.8-flash", provider: "antigravity" }), backup];
+    const models = [fakeModel({ id: "gemini-4-hydrogen", provider: "antigravity" }), backup];
     const usage = {
       limits: [
         { id: "antigravity", primary: { usedPercent: 100, windowDurationMins: 60, resetsAt: null }, secondary: null },

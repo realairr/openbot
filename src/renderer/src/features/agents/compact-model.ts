@@ -25,11 +25,11 @@ export function isGptModel(model: ClientAgentModelOption): boolean {
 }
 
 /**
- * Fork: the preferred /compact chain. Gemini models first (Gemini 3.8 Flash on medium,
+ * Fork: the preferred /compact chain. Gemini models first (Gemini 4 Hydrogen on medium,
  * Gemini 2.5 Flash, etc.), then OpenCode and smaller models from other providers.
  */
-const COMPACT_PREFERENCE: readonly { pattern: RegExp; effort?: AgentReasoningEffort }[] = [
-  { pattern: /gemini.*3\.8.*flash/iu, effort: "medium" },
+const COMPACT_PREFERENCE: readonly { pattern: RegExp; effort?: AgentReasoningEffort; provider?: AgentProviderId }[] = [
+  { pattern: /^gemini-4-hydrogen$/iu, provider: "antigravity", effort: "medium" },
   { pattern: /gemini.*2\.5.*flash/iu },
   { pattern: /gemini.*flash/iu },
   { pattern: /auto:gemini/iu },
@@ -66,8 +66,11 @@ export function cheapestCompactModel(
   const openCodeBackup = openCodeFree ?? openCode.find((model) => model.id.startsWith("opencode-go/"));
   if (exhausted.has("antigravity") && openCodeBackup) return { model: openCodeBackup };
 
-  for (const { pattern, effort } of COMPACT_PREFERENCE) {
-    const match = usable.find((model) => pattern.test(`${model.id} ${model.name}`));
+  for (const { pattern, effort, provider } of COMPACT_PREFERENCE) {
+    const match = usable.find(
+      (model) =>
+        (!provider || model.provider === provider) && pattern.test(provider ? model.id : `${model.id} ${model.name}`),
+    );
     if (!match) continue;
     const reasoningEffort = effort && match.supportedReasoningEfforts.includes(effort) ? effort : undefined;
     return reasoningEffort ? { model: match, reasoningEffort } : { model: match };

@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.88.8] - 2026-12-11
+
+### Fixed
+
+- Naprawiono wybór poziomu rozumowania (effort) dla modeli Cursora. Po aktualizacji CLI Cursora lista poziomów znikała zależnie od ostatnio użytego modelu; teraz OpenBot pobiera ją dla każdego modelu z osobna i zapamiętuje.
+
 ## [0.88.7] - 2026-12-10
 
 ### Fixed

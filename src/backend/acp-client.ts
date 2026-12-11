@@ -582,6 +582,7 @@ export interface AcpProviderOptions {
   allowNoModels?: boolean;
   noModelsWhenSignedOut?: boolean;
   discoveryCwd?: () => string;
+  stateDirectory?: string;
   additionalModels?: () => Effect.Effect<AcpModel[]>;
   modelName?: (id: string, name: string) => string;
   encodesModelIds?: "whole" | "afterProvider";
@@ -776,6 +777,13 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       requestTimeoutMs,
       discoveryCwd: options.discoveryCwd,
       processWideModel: options.flavor.processWideModel === true,
+      probeModelEfforts: options.flavor.probeModelEfforts === true,
+      ...(options.flavor.probeModelEfforts === true && options.stateDirectory
+        ? {
+            effortCacheFile: join(options.stateDirectory, "model-efforts-v1.json"),
+            effortCacheKey: `${options.provider}@${cli.version}`,
+          }
+        : {}),
       setsConfigOnlyOnChange: options.flavor.setsConfigOnlyOnChange === true,
       modelSetUnsaved: options.flavor.modelSetUnsaved,
       modelNotOffered: options.flavor.modelNotOffered,

@@ -1227,6 +1227,7 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
         flavor: CURSOR_ACP_FLAVOR,
         argv: ["acp"],
         env: {},
+        stateDirectory: context.providerStateDirectory,
         ...(confinement ? { confine: (target) => confineSpawnTarget(target, confinement, cursorStatePaths()) } : {}),
         extraEnv: () => ({
           ...context.agentEnvironment?.(),

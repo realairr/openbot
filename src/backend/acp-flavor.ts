@@ -124,6 +124,7 @@ export interface AcpFlavor {
   partialModelsAtStart?: true;
   noModelsAfterRetry?(): string;
   processWideModel?: true;
+  probeModelEfforts?: true;
   setsConfigOnlyOnChange?: true;
   modelSetUnsaved?(error: RequestError): boolean;
   modelNotOffered?(error: RequestError): boolean;
@@ -643,6 +644,7 @@ export const CURSOR_ACP_FLAVOR: AcpFlavor = {
   failureCause: (error) => (CURSOR_STREAM_FAILURE.test(errorText(error)) ? "network" : null),
   subagentTools: ["Task"],
   processWideModel: true,
+  probeModelEfforts: true,
   mcpServersLoadWithSession: true,
   enableMcpServers: enableCursorMcpServers,
 };

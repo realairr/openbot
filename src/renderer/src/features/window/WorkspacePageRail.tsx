@@ -149,7 +149,11 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
   }
   const current = (): PageRailPage | null => {
     const page = windowPage.page();
-    if (page === "agents") return "agents";
+    // Fork: Agents, Chats and Subagents share one page, so the open view picks the lit button.
+    if (page === "agents") {
+      const view = windowPage.sidebarWorkspace();
+      return view === "chat" ? "chats" : view === "subagent" ? "subagents" : "agents";
+    }
     if (page === "server-settings") {
       const providers =
         serverSettingsShownSection() === "providers" && serverSettingsTarget()?.id === activeServer()?.id;

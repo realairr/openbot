@@ -122,6 +122,21 @@
   width: var(--openbot-icon-lg);
   height: var(--openbot-icon-lg);
 }
+
+/* Fork: a struck-through, dimmed mark says that the Discord card is off. */
+.window-rail-discord[aria-pressed="false"] > svg {
+  opacity: 0.45;
+}
+
+.window-rail-discord[aria-pressed="false"]::after {
+  position: absolute;
+  width: var(--openbot-icon-lg);
+  height: 2px;
+  border-radius: var(--openbot-radius-pill);
+  background: currentcolor;
+  content: "";
+  transform: rotate(-45deg);
+}
 .window-rail-notice {
   position: absolute;
   top: var(--openbot-space-1-5);

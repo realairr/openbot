@@ -95,6 +95,8 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
     userHiddenAgentIds,
     userPausedAgentIds,
     userHiddenAgentsWork,
+    neverHideAgentIds,
+    setAgentNeverHide,
     mutedAgentIds,
   } = useAgents();
   const {
@@ -430,6 +432,10 @@ export function WorkspaceSidebar(props: { peopleEnabled: boolean }) {
         onSetAgentMuted={muteSupported() ? (agentId, muted) => void setAgentMuted(agentId, muted) : undefined}
         onHideAgent={hideAllowed() ? (agentId) => void setAgentHiddenByUser(agentId, true) : undefined}
         onRestoreAgent={hideAllowed() ? (agentId) => void setAgentHiddenByUser(agentId, false) : undefined}
+        neverHideAgentIds={neverHideAgentIds()}
+        onSetAgentNeverHide={
+          hideAllowed() && workspace() !== "agent" && activeServer()?.kind === "local" ? setAgentNeverHide : undefined
+        }
         onNewAgentThread={newAgentThread()}
         agentThreads={sideThreads()}
         onOpenAgentWindow={

@@ -137,6 +137,9 @@ export interface SidebarProps {
   /** Hides an agent. Without it, the agent menu shows no hide item. */
   onHideAgent?: ((agentId: string) => void) | undefined;
   onRestoreAgent?: ((agentId: string) => void) | undefined;
+  /** Fork: chats that the three-day auto-hide skips. Without the handler, the menu shows no item. */
+  neverHideAgentIds?: ReadonlySet<string> | undefined;
+  onSetAgentNeverHide?: ((agentId: string, neverHide: boolean) => void) | undefined;
   onNewAgentThread?: ((agentId: string) => void) | undefined;
   agentThreads?: SidebarAgentThreads | undefined;
   onOpenAgentWindow?: ((agentId: string) => void) | undefined;

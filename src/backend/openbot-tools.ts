@@ -510,8 +510,8 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
   {
     name: "list_agents",
     description:
-      "List local OpenBot agents: name, title, description (300 characters; read_agent has all), status (working, queued or ready), queuedMessages, turnStartedAt, waitingFor (approval, answer, browser) while working, lastActivityAt, openWaits. Changed files are not tracked.",
-    shape: {},
+      "List local OpenBot agents: name, title, description (300 characters; read_agent has all), status (working, queued or ready), queuedMessages, turnStartedAt, waitingFor (approval, answer, browser) while working, lastActivityAt, openWaits. Changed files are not tracked. Hidden chats are left out and counted in hiddenCount; includeHidden true lists them too, marked hidden: true. 'All agents' or 'everyone' means only the chats listed without it, unless the user asks for hidden ones too.",
+    shape: { includeHidden: z.boolean().optional() },
   },
   {
     name: "list_models",
@@ -988,6 +988,12 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
       text: z.string().min(1).max(100_000),
       paths: z.array(z.string()).max(10).optional(),
       replyToMessageId: z.string().nullable().optional(),
+      wakeHidden: z
+        .boolean()
+        .describe(
+          "A message to a hidden chat brings it back and starts work there, so it is refused without this. Set true only when the user named that chat or asked for hidden chats too.",
+        )
+        .optional(),
       expectsReply: z
         .boolean()
         .describe(

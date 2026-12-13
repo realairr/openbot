@@ -6,6 +6,23 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.88.9] - 2026-12-13
+
+### Added
+
+- W menu czatu jest nowa opcja **Nigdy nie ukrywaj**: taki czat nie znika do ukrytych po 3 dniach bezczynności.
+
+### Changed
+
+- Agenci widzą teraz, które czaty są ukryte. Domyślnie nie ma ich na liście agentów ani wśród sąsiadów z sekcji, więc „wyślij wszystkim” nie obejmuje ukrytych czatów.
+- Wiadomość do ukrytego czatu jest odrzucana, dopóki agent wyraźnie nie zaznaczy, że chce go obudzić.
+
+### Fixed
+
+- Lewy pasek podświetla otwarty widok (Agenci, Czaty lub Subagenci), a nie zawsze Agentów.
+- Wyłączony status Discorda ma przygaszoną, przekreśloną ikonę.
+- Z menu czatu zniknęły zdublowane pozycje.
+
 ## [0.88.8] - 2026-12-11
 
 ### Fixed

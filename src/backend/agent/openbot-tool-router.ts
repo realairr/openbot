@@ -2174,6 +2174,7 @@ export class OpenBotToolRouter {
     const permissions = this.#permissionLevel(agent);
     return {
       id: agent.id,
+      ...(agent.hiddenAt === undefined ? {} : { hidden: true }),
       name: agent.name,
       title: agent.title,
       description: agent.description,
@@ -2480,7 +2481,13 @@ export class OpenBotToolRouter {
       const unresolved = this.#mailbox.unresolvedAgentIds();
       const openWaits = this.#waits.countByAgent();
       const requesterIds = this.#memberRequesters(senderAgentId, params.turnId);
-      const agents = this.#reachableAgents(senderAgentId, requesterIds).map((agent) => {
+      const includeHidden = isRecord(params.arguments) && params.arguments.includeHidden === true;
+      const reachable = this.#reachableAgents(senderAgentId, requesterIds);
+      // Fork: a hidden chat must not pass for an active one, or "message all agents" wakes every one.
+      const listed = reachable.filter(
+        (agent) => includeHidden || agent.hiddenAt === undefined || agent.id === senderAgentId,
+      );
+      const agents = listed.map((agent) => {
         const deliveries = this.#mailbox.listQueue(agent.id).deliveries;
         const queuedMessages = deliveries.filter((delivery) => delivery.status === "queued").length;
         const working = this.#hooks.runsTurn(agent.id) || unresolved.has(agent.id);
@@ -2506,9 +2513,11 @@ export class OpenBotToolRouter {
           ...(waitingFor.length > 0 ? { waitingFor } : {}),
           ...(lastActivity > 0 ? { lastActivityAt: new Date(lastActivity).toISOString() } : {}),
           ...(openWaits.has(agent.id) ? { openWaits: openWaits.get(agent.id) } : {}),
+          ...(agent.hiddenAt === undefined ? {} : { hidden: true }),
         };
       });
-      return openBotToolResult({ agents });
+      const hiddenCount = reachable.length - listed.length;
+      return openBotToolResult({ agents, ...(hiddenCount > 0 ? { hiddenCount } : {}) });
     }
 
     if (params.tool === "list_models") {
@@ -4456,6 +4465,18 @@ export class OpenBotToolRouter {
               recipient,
               agents.filter((candidate) => candidate.id !== senderAgentId),
             ),
+          );
+      }
+      // Fork: a message brings a hidden chat back, so the sender must say that it means to. A reply,
+      // a chat that already runs, and the sender's own parent chat need no such word.
+      if (params.arguments.wakeHidden !== true && !isString(params.arguments.replyToMessageId)) {
+        const parentId = /(?:^|\s)parent:(\S+)/u.exec(known.get(senderAgentId)?.description ?? "")?.[1];
+        const hidden = recipientValues.filter(
+          (id) => known.get(id)?.hiddenAt !== undefined && id !== parentId && !this.#hooks.runsTurn(id),
+        );
+        if (hidden.length > 0)
+          throw new Error(
+            `Nothing was sent. These chats are hidden: ${hidden.join(", ")}. Leave them out, or set wakeHidden true only if the user named them or asked for hidden chats too.`,
           );
       }
       const paths = params.arguments.paths ?? [];

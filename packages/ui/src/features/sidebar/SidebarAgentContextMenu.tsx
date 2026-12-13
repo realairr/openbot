@@ -7,6 +7,8 @@ import {
   CircleDot,
   ContextMenu,
   Copy,
+  Eye,
+  EyeOff,
   MessageCirclePlus,
   MessageSquare,
   Moon,
@@ -29,6 +31,7 @@ export function SidebarAgentContextMenu(menuProps: { agent: AgentProfile; pinned
   const ref = (): SidebarPinnedItem => ({ kind: "agent", id: menuProps.agent.id });
   const unread = () => props.unreadAgentIds?.has(menuProps.agent.id) ?? false;
   const muted = () => props.mutedAgentIds?.has(menuProps.agent.id) ?? false;
+  const neverHide = () => props.neverHideAgentIds?.has(menuProps.agent.id) ?? false;
   const hasOpenActions = () =>
     !menuProps.userHidden && (props.onNewAgentThread !== undefined || props.onOpenAgentWindow !== undefined);
   const restoreLabel = () => {
@@ -99,23 +102,6 @@ export function SidebarAgentContextMenu(menuProps: { agent: AgentProfile; pinned
             </ContextMenu.Item>
           )}
         </Show>
-        <Show when={!menuProps.userHidden && props.onNewAgentThread}>
-          {(start) => (
-            <ContextMenu.Item onSelectAfterClose={() => start()(menuProps.agent.id)}>
-              <MessageCirclePlus class="agent-context-icon size-4" aria-hidden="true" />
-              <span>{t("sidebar.agentMenu.newThread")}</span>
-            </ContextMenu.Item>
-          )}
-        </Show>
-        <Show when={!menuProps.userHidden && props.onOpenAgentWindow}>
-          {(open) => (
-            <ContextMenu.Item onSelect={() => open()(menuProps.agent.id)}>
-              <AppWindow class="agent-context-icon size-4" aria-hidden="true" />
-              <span>{t("sidebar.agentMenu.openWindow")}</span>
-            </ContextMenu.Item>
-          )}
-        </Show>
-        <SidebarMoveToSubmenu chatId={menuProps.agent.id} />
         <Show when={props.onMoveToOtherWorkspace}>
           {(move) => (
             <ContextMenu.Item onSelectAfterClose={() => move()(menuProps.agent.id)}>
@@ -154,6 +140,19 @@ export function SidebarAgentContextMenu(menuProps: { agent: AgentProfile; pinned
             <Moon class="agent-context-icon size-4" aria-hidden="true" />
             <span>{t("sidebar.agentMenu.hide")}</span>
           </ContextMenu.Item>
+        </Show>
+        <Show when={props.onSetAgentNeverHide}>
+          {(setNeverHide) => (
+            <ContextMenu.Item
+              data-cuelume-tap="toggle"
+              onSelect={() => setNeverHide()(menuProps.agent.id, !neverHide())}
+            >
+              <Show when={neverHide()} fallback={<Eye class="agent-context-icon size-4" aria-hidden="true" />}>
+                <EyeOff class="agent-context-icon size-4" aria-hidden="true" />
+              </Show>
+              <span>{neverHide() ? t("sidebar.agentMenu.allowAutoHide") : t("sidebar.agentMenu.neverHide")}</span>
+            </ContextMenu.Item>
+          )}
         </Show>
         <Show when={menuProps.userHidden && props.onRestoreAgent}>
           <ContextMenu.Item onSelectAfterClose={() => props.onRestoreAgent?.(menuProps.agent.id)}>

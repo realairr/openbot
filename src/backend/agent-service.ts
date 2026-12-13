@@ -274,8 +274,8 @@ import {
   FinishCheckResult,
   finishCheckPrompt,
 } from "./agent/finish-check";
-import { COMPACT_HELPER } from "./agent/history-tools";
 import { type GeminiLiveFetch, GeminiLiveVoice } from "./agent/gemini-live-voice";
+import { COMPACT_HELPER } from "./agent/history-tools";
 import { type AgentHostedSites, HostedSiteCoordinator } from "./agent/hosted-site-coordinator";
 import { ImageGenRuntime } from "./agent/image-gen-runtime";
 import {
@@ -2799,7 +2799,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return index === -1 ? Number.MAX_SAFE_INTEGER : index;
     };
     const members = this.listAgents()
-      .filter((agent) => agent.id !== agentId && layout.agentAssignments[agent.id] === section.id)
+      // Fork: a hidden chat is no teammate to reach for.
+      .filter(
+        (agent) =>
+          agent.id !== agentId && agent.hiddenAt === undefined && layout.agentAssignments[agent.id] === section.id,
+      )
       .sort((a, b) => rank(a.id) - rank(b.id))
       .slice(0, MAX_SECTION_TEAMMATES)
       .map((agent) => ({ id: agent.id, name: agent.name, title: agent.title }));

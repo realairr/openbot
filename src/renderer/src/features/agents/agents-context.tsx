@@ -30,6 +30,7 @@ import type { AgentSettingsRequest } from "../conversation/conversation-types";
 import { useDirectMessages } from "../conversation/direct-messages-context";
 import { remoteAdminServer } from "../servers/server-capabilities";
 import { useServers } from "../servers/servers-context";
+import { readNeverHide, writeNeverHide } from "../sidebar/sidebar-never-hide";
 import { readSidebarPins } from "../sidebar/sidebar-pins-storage";
 import { defaultSidebarWorkspace, isTemporaryAgent, readSidebarWorkspaces } from "../sidebar/sidebar-workspace";
 import { useWindowPage } from "../window/window-page-context";
@@ -141,6 +142,16 @@ const Agents = createSimpleContext({
      * Local server only: a joined server's host archives its own agents. Silent: the Hidden group
      * keeps them with thread, files, memories and section.
      */
+    const [neverHide, setNeverHide] = createSignal(readNeverHide());
+    const neverHideAgentIds = createMemo(() => new Set(neverHide()[activeServerId()] ?? []));
+    let archiveNow = (): void => undefined;
+
+    /** Fork: "Never hide" keeps a chat out of the auto-hide, and brings it back if that hid it. */
+    function setAgentNeverHide(agentId: string, value: boolean): void {
+      setNeverHide(writeNeverHide(activeServerId(), agentId, value));
+      if (value) archiveNow();
+    }
+
     {
       let archiveTimer: ReturnType<typeof setInterval> | null = null;
       const archiveInactive = () => {
@@ -155,10 +166,13 @@ const Agents = createSimpleContext({
           .filter((agent) => agent.id === active || cachedPins.has(agent.id))
           .map((agent) => agent.id);
         const categories = readSidebarWorkspaces()[serverId];
+        // Read at call time: another window of this app may have changed the choice.
+        const kept = new Set(readNeverHide()[serverId] ?? []);
         const persistentAgentIds = profiles
           .filter(
             (agent) =>
-              (categories?.[agent.id] ?? defaultSidebarWorkspace(agent)) === "agent" && !isTemporaryAgent(agent),
+              kept.has(agent.id) ||
+              ((categories?.[agent.id] ?? defaultSidebarWorkspace(agent)) === "agent" && !isTemporaryAgent(agent)),
           )
           .map((agent) => agent.id);
         void agentsPort()
@@ -168,6 +182,7 @@ const Agents = createSimpleContext({
           })
           .catch(() => undefined);
       };
+      archiveNow = archiveInactive;
       createEffect(
         () => agentListSettled(),
         (settled) => {
@@ -446,6 +461,8 @@ const Agents = createSimpleContext({
       userHiddenAgentsWork,
       userPausedAgentIds,
       applyUserHiddenAgents,
+      neverHideAgentIds,
+      setAgentNeverHide,
       ownAgentLevels,
       mutedAgentIds,
       applyOwnAgentLevels,

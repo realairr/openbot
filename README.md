@@ -57,7 +57,7 @@ tasks that you trust, and keep backups. Read [SECURITY.md](SECURITY.md) first.
 You need [Bun](https://bun.sh/) 1.4.2, Node.js 24 (see `.nvmrc`) and at least one agent CLI.
 
 ```
-git clone https://github.com/c-airr/openbot.git
+git clone https://github.com/realairr/openbot.git
 cd openbot
 bun install --frozen-lockfile
 bun run dev

@@ -20,7 +20,7 @@ electronFuses:
   grantFileProtocolExtraPrivileges: false
 publish:
   provider: github
-  owner: c-airr
+  owner: realairr
   repo: openbot
 files:
   - out/**/*

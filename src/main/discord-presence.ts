@@ -41,7 +41,7 @@ const APP_LINE = "OpenBot (fork)";
  * The card's image: the fork's own icon in the public repository. Discord accepts an external image
  * URL here and serves it from its own proxy, so the card needs no asset uploaded to the application.
  */
-const LOGO_URL = "https://raw.githubusercontent.com/c-airr/openbot/main/build/icon-production.png";
+const LOGO_URL = "https://raw.githubusercontent.com/realairr/openbot/main/build/icon-production.png";
 
 /** The config file: the application id, and the image key when the developer uploaded one. */
 const Config = Schema.Struct({

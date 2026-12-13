@@ -226,7 +226,7 @@ export function AccountUsageWindowList(props: {
                 {usageWindow.group?.window ?? usageWindow.label}
               </span>
               <span class="account-usage-window-bar" aria-hidden="true">
-                <span class="account-usage-window-fill" style={{ "inline-size": `${usageWindow.remainingPercent}%` }} />
+                <span class="account-usage-window-fill" style={{ "inline-size": `${usageWindow.usedPercent}%` }} />
                 <Show
                   when={
                     props.paceShown
@@ -234,13 +234,15 @@ export function AccountUsageWindowList(props: {
                       : null
                   }
                 >
-                  {(pace) => <span class="account-usage-window-pace" style={{ "inset-inline-start": `${pace()}%` }} />}
+                  {(pace) => (
+                    <span class="account-usage-window-pace" style={{ "inset-inline-start": `${100 - pace()}%` }} />
+                  )}
                 </Show>
               </span>
               <strong class="account-usage-window-remaining">
-                {t("account.usage.window.remaining", {
-                  percent: text.format.percent(usageWindow.remainingPercent / 100),
-                })}
+                {usageWindow.usedPercent >= 100
+                  ? t("account.usage.window.blocked")
+                  : t("account.usage.window.used", { percent: text.format.percent(usageWindow.usedPercent / 100) })}
               </strong>
               <span
                 class="account-usage-window-reset"

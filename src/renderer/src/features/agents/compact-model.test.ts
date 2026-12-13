@@ -1,6 +1,6 @@
 import type { ClientAgentModelOption } from "@openbot/contracts/ipc";
 import { describe, expect, it } from "vitest";
-import { cheapestCompactModel, isGptModel } from "./compact-model";
+import { cheapestCompactModel } from "./compact-model";
 
 function fakeModel(
   partial: Partial<ClientAgentModelOption> & { id: string; provider: ClientAgentModelOption["provider"] },
@@ -15,16 +15,6 @@ function fakeModel(
 }
 
 describe("compact-model", () => {
-  it("strictly identifies GPT / Codex / OpenAI models", () => {
-    expect(isGptModel(fakeModel({ id: "gpt-4o", provider: "codex" }))).toBe(true);
-    expect(isGptModel(fakeModel({ id: "gpt-6-luna", provider: "codex" }))).toBe(true);
-    expect(isGptModel(fakeModel({ id: "o1-mini", provider: "codex" }))).toBe(true);
-    expect(isGptModel(fakeModel({ id: "o3-mini", provider: "codex" }))).toBe(true);
-    expect(isGptModel(fakeModel({ id: "openai/gpt-4o-mini", provider: "openrouter" }))).toBe(true);
-    expect(isGptModel(fakeModel({ id: "gemini-3.8-flash", provider: "antigravity" }))).toBe(false);
-    expect(isGptModel(fakeModel({ id: "nvidia/nemotron-3.5-super-vl:free", provider: "openrouter" }))).toBe(false);
-  });
-
   it("prefers Gemini 4 Hydrogen on Antigravity at low effort", () => {
     const models = [
       fakeModel({ id: "gpt-6-luna", name: "GPT-6 Luna", provider: "codex" }),
@@ -37,30 +27,36 @@ describe("compact-model", () => {
     expect(pick?.reasoningEffort).toBe("low");
   });
 
-  it("starts on OpenCode when the Gemini account is at its limit", () => {
-    const backup = fakeModel({ id: "opencode/beam-free", provider: "opencode" });
-    const models = [fakeModel({ id: "gemini-4-hydrogen", provider: "antigravity" }), backup];
+  it("leaves a spent weekly Gemini limit for a free model that does not train", () => {
+    const training = fakeModel({ id: "opencode/big-pickle", provider: "opencode" });
+    const backup = fakeModel({ id: "opencode/deepseek-v4.1-flash-free", provider: "opencode" });
+    const models = [fakeModel({ id: "gemini-4-hydrogen", provider: "antigravity" }), training, backup];
+    const window = (usedPercent: number, windowDurationMins: number) => ({
+      usedPercent,
+      windowDurationMins,
+      resetsAt: null,
+    });
     const usage = {
       limits: [
-        { id: "antigravity", primary: { usedPercent: 100, windowDurationMins: 60, resetsAt: null }, secondary: null },
+        {
+          id: "antigravity",
+          primary: window(10, 300),
+          secondary: window(100, 10_080),
+          groups: [{ name: "Gemini", models: ["gemini"], primary: window(10, 300), secondary: window(100, 10_080) }],
+        },
       ],
     };
     expect(cheapestCompactModel(models, usage)?.model).toBe(backup);
   });
 
-  it("keeps both paid and free OpenRouter routes out of chat compaction", () => {
-    const paid = fakeModel({ id: "google/gemini-3.8-flash", provider: "openrouter" });
-    const free = fakeModel({ id: "nvidia/nemotron-3.5-super-vl:free", provider: "openrouter" });
-    const routed = fakeModel({ id: "openrouter/google/gemini-3.8-flash", provider: "opencode" });
-    const backup = fakeModel({ id: "opencode-go/deepseek-v4-flash", provider: "opencode" });
-    expect(cheapestCompactModel([paid, free, routed], null)).toBeNull();
-    expect(cheapestCompactModel([paid, free, routed, backup], null)?.model).toBe(backup);
-  });
-
-  it("returns null when only GPT models are available", () => {
+  it("returns no model when each other route can train on the chat", () => {
     const models = [
-      fakeModel({ id: "gpt-4o", name: "GPT-4o", provider: "codex" }),
-      fakeModel({ id: "gpt-6-luna", name: "GPT-6 Luna", provider: "codex" }),
+      fakeModel({ id: "gpt-6-luna", provider: "codex" }),
+      fakeModel({ id: "claude-haiku-5-5", provider: "claude" }),
+      fakeModel({ id: "google/gemini-3.8-flash", provider: "openrouter" }),
+      fakeModel({ id: "opencode/big-pickle", provider: "opencode" }),
+      fakeModel({ id: "opencode/iceman-free", provider: "opencode" }),
+      fakeModel({ id: "freellmapi/auto:gemini", provider: "opencode" }),
     ];
     expect(cheapestCompactModel(models, null)).toBeNull();
   });

@@ -6,6 +6,18 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.88.10] - 2026-12-13
+
+### Changed
+
+- Limity pokazują, ile jest zużyte (np. 80% sesji), a przy 100% „zablokowane”, zamiast „X% zostało”.
+- `/compact` korzysta tylko z modeli, które nie trenują na Twoich danych: najpierw Gemini, potem DeepSeek V4.1 Flash Free, Hy4 flash Free, Muse Ember i SubQ Savant z OpenCode. Gdy tygodniowy limit Gemini jest wyczerpany, od razu bierze model zapasowy.
+
+### Fixed
+
+- `/compact` po trafieniu na limit nie przełącza się już na model, który może trenować na danych (np. Big Pickle).
+- `/compact` nie wisi przez wiele minut: kończy się błędem, gdy czat jest zajęty albo nie ma dostępnego modelu.
+
 ## [0.88.9] - 2026-12-13
 
 ### Added

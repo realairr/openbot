@@ -29,7 +29,6 @@ export interface AccountUsageWindowRow {
   group?: { name: string; window: string };
   remainingPercent: number;
   usedPercent: number;
-  showRemaining?: boolean;
   tone: AccountUsageTone;
   durationMins: number | null;
   resetsAt: number | null;
@@ -121,15 +120,13 @@ function usageRow(
 ): AccountUsageProviderRow {
   const freeRequests = provider === "openrouter" ? limit?.freeRequests : undefined;
   const windowRow = (window: AccountUsageWindow, label: string): AccountUsageWindowRow => {
-    const showRemaining = freeRequests !== undefined && freeRequests.limit > 0 && window === limit?.primary;
-    const remainingPercent = showRemaining
-      ? Math.max(0, Math.min(100, ((freeRequests.limit - freeRequests.used) / freeRequests.limit) * 100))
-      : usageRemainingPercent(window.usedPercent);
+    const countsFreeRequests = freeRequests !== undefined && freeRequests.limit > 0 && window === limit?.primary;
+    const spent = countsFreeRequests ? (freeRequests.used / freeRequests.limit) * 100 : window.usedPercent;
+    const remainingPercent = spent < 100 ? Math.max(1, usageRemainingPercent(spent)) : 0;
     return {
       label,
       remainingPercent,
       usedPercent: 100 - remainingPercent,
-      ...(showRemaining ? { showRemaining } : {}),
       tone: usageTone(remainingPercent),
       durationMins: window.windowDurationMins,
       resetsAt: window.resetsAt,
@@ -144,8 +141,8 @@ function usageRow(
       provider === "cursor" && limit?.primary && limit?.secondary && window !== limit.tertiary
         ? text.t(window === limit?.primary ? "account.usage.window.cursorModels" : "account.usage.window.otherModels")
         : limit?.freeRequests
-          ? text.t("account.usage.window.freeRequests", {
-              remaining: limit.freeRequests.limit - limit.freeRequests.used,
+          ? text.t("account.usage.window.freeRequestsUsed", {
+              used: limit.freeRequests.used,
               limit: limit.freeRequests.limit,
             })
           : usageWindowLabel(window.windowDurationMins, text),
@@ -291,11 +288,7 @@ export function accountUsageRowLabel(
     return t(loading ? "account.usage.row.loading" : "account.usage.row.unavailable", { name: row.name });
   const parts = [row.name];
   for (const window of row.windows) {
-    parts.push(
-      window.showRemaining
-        ? t("account.usage.row.window", { window: window.label, percent: window.remainingPercent })
-        : t("account.usage.row.windowUsed", { window: window.label, percent: window.usedPercent }),
-    );
+    parts.push(t("account.usage.row.windowUsed", { window: window.label, percent: window.usedPercent }));
     if (window.resetsAtLabel) parts.push(t("account.usage.row.resets", { time: window.resetsAtLabel }));
   }
   return parts.join(", ");

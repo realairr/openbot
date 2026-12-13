@@ -1424,10 +1424,12 @@ function LowUsageBadge(props: {
           class: "provider-settings-usage-badge",
         })}
       >
-        {t("provider.settings.usageLow", {
-          percent: format.percent(limit().remainingPercent / 100),
-          window: limit().label,
-        })}
+        {limit().usedPercent >= 100
+          ? t("provider.settings.usageBlocked", { window: limit().label })
+          : t("provider.settings.usageHigh", {
+              percent: format.percent(limit().usedPercent / 100),
+              window: limit().label,
+            })}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content class="ui-popover-menu-surface account-usage-popover">

@@ -9,7 +9,7 @@ import {
   agentSteersTurns,
   customAgentIdOfModel,
   isCursorComposerModel,
-  OPENCODE_RECOMMENDED_FREE_MODELS,
+  OPENCODE_NO_TRAINING_FREE_MODELS,
 } from "@openbot/contracts/agent-providers";
 import { sortConversationMessages } from "@openbot/contracts/conversation-order";
 import { CREDIT_MEDIA_PREFERRED_MODELS } from "@openbot/contracts/credit-media";
@@ -5469,16 +5469,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return !this.#usageLimits.mayDrain(agentId) && !this.#usageLimits.mayTry(agentId);
   }
 
-  /** Compaction can retry on OpenCode or a small direct model without passing history to OpenRouter. */
   #compactBackupModels(agent: AgentSummary): AgentModelChoice[] {
     const candidates = this.listModels();
-    const openCode = candidates.filter((model) => model.provider === "opencode");
     const ordered = [
-      ...OPENCODE_RECOMMENDED_FREE_MODELS.flatMap((id) => openCode.filter((model) => model.id === id)),
-      ...openCode.filter((model) => /^opencode\/[^/]+-free$/iu.test(model.id)),
-      ...openCode.filter((model) => model.id.startsWith("opencode-go/")),
+      ...OPENCODE_NO_TRAINING_FREE_MODELS.flatMap((id) =>
+        candidates.filter((model) => model.provider === "opencode" && model.id === id),
+      ),
       ...candidates.filter((model) => model.provider === "antigravity" && /^gemini.*flash/iu.test(model.id)),
-      ...candidates.filter((model) => model.provider === "deepseek" && /chat|flash/iu.test(model.id)),
     ];
     const current = agentModelChoice(agent);
     const order: AgentModelChoice[] = [];
@@ -5490,7 +5487,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         this.#usageLimitReady(choice)
       ) {
         order.push(choice);
-        if (order.length === 3) break;
+        if (order.length === OPENCODE_NO_TRAINING_FREE_MODELS.length) break;
       }
     }
     return order;

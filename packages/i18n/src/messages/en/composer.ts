@@ -62,7 +62,9 @@ export const messages = defineMessages("composer", {
   "composer.compact.done": "Chat compacted in the background.",
   "composer.compact.running": "Compaction of this chat is already running.",
   "composer.compact.failed": "Could not compact this chat",
-  "composer.compact.noModel": "No model is available for automatic compaction. Connect OpenCode or another provider.",
+  "composer.compact.notApplied": "The chat was not compacted. Run /compact again when the reply is complete.",
+  "composer.compact.noModel":
+    "No model that does not train on your data is available. Wait for the Gemini limit to reset or connect OpenCode.",
   "composer.command.compact": "Summarise this chat on a cheap model in the background",
   "composer.command.claude": "Read the Claude Code memory first, then answer",
   "composer.picker.badge.file": "File",

@@ -27,8 +27,8 @@ function tokenWindow(row: FreeLlmBudgetProvider, resetsAt: number, text: Text): 
   const remainingPercent = usageRemainingPercent(used);
   return {
     label: row.tokensPerDay
-      ? text.t("account.freeLlm.tokensLeft", {
-          left: text.format.compact(row.tokensLeft ?? 0),
+      ? text.t("account.freeLlm.tokensUsed", {
+          used: text.format.compact(Math.max(0, row.tokensPerDay - (row.tokensLeft ?? 0))),
           perDay: text.format.compact(row.tokensPerDay),
         })
       : text.t("account.freeLlm.tokensToday", { today: text.format.compact(row.tokensToday) }),
@@ -48,8 +48,8 @@ function requestWindow(model: FreeLlmBudgetModel, resetsAt: number, text: Text):
   );
   return [
     {
-      label: text.t("account.freeLlm.requestsLeft", {
-        left: text.format.number(model.requestsLeft ?? 0),
+      label: text.t("account.freeLlm.requestsUsed", {
+        used: text.format.number(Math.max(0, model.requestsPerDay - (model.requestsLeft ?? 0))),
         perDay: text.format.number(model.requestsPerDay),
       }),
       remainingPercent,

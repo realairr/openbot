@@ -315,7 +315,8 @@ export const messages = {
   "provider.settings.disconnectLocal":
     "OpenBot จะออกจากระบบ {provider} บนคอมพิวเตอร์เครื่องนี้ {provider} CLI ในเทอร์มินัลของคุณจะออกจากระบบด้วย",
   "provider.settings.disconnectHost": "OpenBot จะออกจากระบบ {provider} บนเซิร์ฟเวอร์",
-  "provider.settings.usageLow": "เหลือ {percent} · {window}",
+  "provider.settings.usageBlocked": "ถูกระงับ · {window}",
+  "provider.settings.usageHigh": "ใช้แล้ว {percent} · {window}",
   "provider.settings.usageOf": "การใช้งานของ {name}",
   "provider.settings.signIn": "การลงชื่อเข้าใช้",
   "provider.settings.apiKey": "คีย์ API",

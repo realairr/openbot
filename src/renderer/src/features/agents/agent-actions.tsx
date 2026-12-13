@@ -336,6 +336,8 @@ const AgentActions = createSimpleContext({
     const COMPACT_POLL_MS = 5000;
     const COMPACT_TIMEOUT_MS = 15 * 60 * 1000;
     const COMPACT_IDLE_MS = 3 * 60 * 1000;
+    const COMPACT_HELD_MS = 90 * 1000;
+    const compactHeldSince = new Map<string, number>();
     const compactTimer = window.setInterval(() => void pollCompactRuns(), COMPACT_POLL_MS);
     onCleanup(() => window.clearInterval(compactTimer));
 
@@ -375,13 +377,24 @@ const AgentActions = createSimpleContext({
             ({ status }) => status === "queued" || status === "starting" || status === "running",
           );
           const helperWorking = helperMessages.length > 0 || helperActive;
+          const helperHeld =
+            !helperActive && queues()[run.helperId]?.deliveries.some(({ status }) => status === "queued");
+          if (!helperHeld) compactHeldSince.delete(run.helperId);
+          else if (!compactHeldSince.has(run.helperId)) compactHeldSince.set(run.helperId, Date.now());
+          const stuck = Date.now() - (compactHeldSince.get(run.helperId) ?? Date.now()) > COMPACT_HELD_MS;
           // The marker is written before the helper answers, so a finished helper without one failed.
           if (
             elapsed > COMPACT_TIMEOUT_MS ||
+            stuck ||
             (parentPage && !helperActive && !retryPending && (helperDone || failedTurns()[run.helperId])) ||
             (parentPage && !helperWorking && elapsed > COMPACT_IDLE_MS)
           )
-            await finishCompactRun(parentId, run, false);
+            await finishCompactRun(
+              parentId,
+              run,
+              false,
+              stuck ? "composer.compact.noModel" : helperDone ? "composer.compact.notApplied" : undefined,
+            );
         } catch {
           // The next tick tries again; the timeout bounds the wait.
         }
@@ -389,10 +402,16 @@ const AgentActions = createSimpleContext({
     }
 
     /** Fork: ends one /compact run: the helper is deleted and the parent notice goes away. */
-    async function finishCompactRun(parentId: string, run: CompactRun, ok: boolean) {
+    async function finishCompactRun(
+      parentId: string,
+      run: CompactRun,
+      ok: boolean,
+      reason?: "composer.compact.noModel" | "composer.compact.notApplied",
+    ) {
       if (compacting()[parentId] !== run) return;
-      const description = conversationErrors()[composerDraftKey({ agentId: run.helperId, serverId: run.serverId })];
+      const helperError = conversationErrors()[composerDraftKey({ agentId: run.helperId, serverId: run.serverId })];
       clearCompacting(parentId);
+      compactHeldSince.delete(run.helperId);
       try {
         await agentsPort().agent.deleteAgent(run.helperId, run.serverId);
       } catch {
@@ -405,7 +424,10 @@ const AgentActions = createSimpleContext({
       }
       const { t } = currentText();
       if (ok) actionToast.success(t("composer.compact.done"));
-      else actionToast.error(t("composer.compact.failed"), description ? { description } : undefined);
+      else {
+        const description = helperError ?? (reason ? t(reason) : undefined);
+        actionToast.error(t("composer.compact.failed"), description ? { description } : undefined);
+      }
     }
 
     async function startChatInFolder() {

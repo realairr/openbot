@@ -2585,7 +2585,14 @@ export class OpenBotToolRouter {
       if (Date.now() - Number(helper?.[1]) > COMPACT_HELPER_MAX_AGE_MS)
         return openBotToolFailure("This /compact started too long ago. The chat was not compacted. Stop now.");
       if (!summary.trim()) return openBotToolFailure("summary is required.");
-      yield* this.#hooks.applyCompact(parentId, summary);
+      const applied = yield* this.#hooks.applyCompact(parentId, summary).pipe(
+        Effect.as(true),
+        Effect.catch(() => Effect.succeed(false)),
+      );
+      if (!applied)
+        return openBotToolFailure(
+          "The chat was not compacted, most likely because it is busy. Do not call apply_compact again. Answer with one short line and stop.",
+        );
       return openBotToolResult({
         status: "applied",
         note: "The parent chat now starts from your briefing. Tell the user in one line that it is done.",

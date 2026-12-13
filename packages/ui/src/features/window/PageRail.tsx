@@ -203,7 +203,7 @@ function UsageRings(props: {
           name: format.list(rows().map((row) => row.name)),
           windows: rows()
             .flatMap((row) => row.windows)
-            .map((window) => t("account.usage.row.window", { window: window.label, percent: window.remainingPercent }))
+            .map((window) => t("account.usage.row.windowUsed", { window: window.label, percent: window.usedPercent }))
             .join(", "),
         });
   const ringRow = () => {
@@ -231,8 +231,7 @@ function UsageRings(props: {
       <svg class="window-rail-usage-ring" viewBox={`0 0 ${RING.size} ${RING.size}`} fill="none" aria-hidden="true">
         <For each={windows()} keyed={false}>
           {(window, index) => {
-            // Fork: a ring fills with what is used, unless the window counts free requests left.
-            const percent = () => (window().showRemaining ? window().remainingPercent : window().usedPercent);
+            const percent = () => window().usedPercent;
             return (
               <g>
                 <circle
@@ -259,7 +258,7 @@ function UsageRings(props: {
                   when={paceShown() ? usagePaceRemainingPercent(window().durationMins, window().resetsAt, now()) : null}
                 >
                   {(pace) => {
-                    const tick = () => paceTick(outerRadius - index * RING.spacing, pace());
+                    const tick = () => paceTick(outerRadius - index * RING.spacing, 100 - pace());
                     return (
                       <line
                         class="window-rail-usage-pace"
@@ -474,7 +473,7 @@ function MediaCreditsButton(props: { row: MediaCreditsRailRow; onOpen: (button: 
                 windows={[
                   {
                     label: t("app.rail.mediaCreditsWindow", {
-                      credits: format.number(props.row.available),
+                      credits: format.number(Math.max(0, (props.row.quota ?? 0) - props.row.available)),
                       quota: format.number(props.row.quota ?? 0),
                     }),
                     remainingPercent: percent(),

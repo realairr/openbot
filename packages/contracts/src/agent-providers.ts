@@ -682,6 +682,13 @@ export const OPENCODE_RECOMMENDED_FREE_MODELS: readonly AgentModelId[] = [
   "opencode/glm-5.3-flash-free",
 ];
 
+export const OPENCODE_NO_TRAINING_FREE_MODELS: readonly AgentModelId[] = [
+  "opencode/deepseek-v4.1-flash-free",
+  "opencode/hy4-flash-free",
+  "opencode/muse-ember-1.1-free",
+  "opencode/subq-savant-1.4-free",
+];
+
 export function isFreeOpencodeModel(id: string, name: string): boolean {
   return FREE_TIER_MODEL_IDS.has(id.trim().toLowerCase()) || isFreeOpencodeModelName(name);
 }

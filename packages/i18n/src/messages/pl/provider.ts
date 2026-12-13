@@ -425,6 +425,8 @@ export const messages = {
   "provider.settings.removeDownloadFailed": "Nie udało się usunąć pobranych plików.",
   "provider.settings.disconnectLocalOnly":
     "OpenBot wylogowuje {provider} na tym komputerze. CLI {provider} w terminalu pozostaje zalogowane.",
+  "provider.settings.usageBlocked": "zablokowane · {window}",
+  "provider.settings.usageHigh": "{percent} zajęte · {window}",
   "provider.settings.updateAll": "Aktualizuj wszystkie",
   "provider.account.apiKeyNumbered": "Klucz API {number}",
   "provider.account.sameEmail": "Ten sam email co {name}",

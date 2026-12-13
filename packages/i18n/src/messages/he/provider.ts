@@ -332,7 +332,8 @@ export const messages = {
   "provider.settings.disconnectLocal":
     "OpenBot מנתק את {provider} במחשב הזה. גם ה-CLI של {provider} בטרמינל שלך מתנתק.",
   "provider.settings.disconnectHost": "OpenBot מנתק את {provider} בשרת.",
-  "provider.settings.usageLow": "נותרו {percent} · {window}",
+  "provider.settings.usageBlocked": "חסום · {window}",
+  "provider.settings.usageHigh": "נוצלו {percent} · {window}",
   "provider.settings.usageOf": "השימוש של {name}",
   "provider.settings.signIn": "התחברות",
   "provider.settings.apiKey": "מפתח API",

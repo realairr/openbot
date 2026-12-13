@@ -66,7 +66,9 @@ export const messages = {
   "composer.compact.done": "Skompaktowano czat w tle.",
   "composer.compact.running": "Kompaktowanie tego czatu już trwa.",
   "composer.compact.failed": "Nie udało się skompaktować czatu",
-  "composer.compact.noModel": "Brak modelu do automatycznej kompresji. Podłącz OpenCode lub innego dostawcę.",
+  "composer.compact.notApplied": "Czat nie został skompresowany. Uruchom /compact ponownie, gdy odpowiedź się skończy.",
+  "composer.compact.noModel":
+    "Brak modelu, który nie trenuje na Twoich danych. Poczekaj na reset limitu Gemini albo podłącz OpenCode.",
   "composer.command.compact": "Streść ten czat na tanim modelu w tle",
   "composer.command.claude": "Najpierw przeczytaj pamięć Claude Code, potem odpowiedz",
   "composer.picker.badge.file": "Plik",

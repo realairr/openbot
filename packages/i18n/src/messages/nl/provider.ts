@@ -317,7 +317,8 @@ export const messages = {
   "provider.settings.disconnectLocal":
     "OpenBot meldt {provider} af op deze computer. De {provider}-CLI in je terminal wordt ook afgemeld.",
   "provider.settings.disconnectHost": "OpenBot meldt {provider} af op de server.",
-  "provider.settings.usageLow": "{percent} over · {window}",
+  "provider.settings.usageBlocked": "Geblokkeerd · {window}",
+  "provider.settings.usageHigh": "{percent} gebruikt · {window}",
   "provider.settings.usageOf": "Gebruik van {name}",
   "provider.settings.signIn": "Inloggen",
   "provider.settings.apiKey": "API-sleutel",

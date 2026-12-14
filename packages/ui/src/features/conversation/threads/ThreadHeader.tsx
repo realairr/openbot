@@ -105,7 +105,23 @@ function ThreadRow(props: ThreadHeaderProps) {
     const observer = new ResizeObserver(measure);
     observer.observe(group);
     measure();
-    return () => observer.disconnect();
+    const chatName = () => group.querySelector(".conversation-title")?.textContent ?? "";
+    let measuredName = chatName();
+    let frame = 0;
+    const renames = new MutationObserver(() => {
+      if (chatName() === measuredName) return;
+      measuredName = chatName();
+      setMode("tabs");
+      setFold(undefined);
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
+    renames.observe(group, { subtree: true, childList: true, characterData: true });
+    return () => {
+      observer.disconnect();
+      renames.disconnect();
+      cancelAnimationFrame(frame);
+    };
   });
   return (
     <div

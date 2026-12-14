@@ -6,6 +6,10 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Nagłówek czatu nie zostaje zwinięty po przełączeniu z czatu o długiej nazwie: nazwa czatu i modelu wraca, gdy jest na nią miejsce.
+
 ## [0.88.10] - 2026-12-13
 
 ### Changed

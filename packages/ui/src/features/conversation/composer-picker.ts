@@ -43,10 +43,18 @@ export type PickerOption =
 
 /** Fork: the commands the `/` picker offers. OpenBot handles /compact; /claude is an instruction to the model. */
 export interface ComposerCommand {
-  name: "compact" | "claude";
+  name: "compact" | "compact-haiku" | "compact-luna" | "compact-composer" | "claude";
+  /** The model that a `/compact-…` command uses; it is never replaced by another one. */
+  model?: string;
 }
 
-export const COMPOSER_COMMANDS: readonly ComposerCommand[] = [{ name: "compact" }, { name: "claude" }];
+export const COMPOSER_COMMANDS: readonly ComposerCommand[] = [
+  { name: "compact" },
+  { name: "compact-haiku", model: "Claude Haiku 5.5" },
+  { name: "compact-luna", model: "GPT-6 Luna" },
+  { name: "compact-composer", model: "Cursor Composer 2.5" },
+  { name: "claude" },
+];
 
 /**
  * A group of the `@` list. When the list has more than one group, each group shows its title and
@@ -110,7 +118,11 @@ export function pickerOptionDescription(
 ): string | undefined {
   if (option.type === "everyone") return t("composer.picker.everyoneDescription");
   if (option.type === "command")
-    return option.command.name === "compact" ? t("composer.command.compact") : t("composer.command.claude");
+    return option.command.model
+      ? t("composer.command.compactModel", { model: option.command.model })
+      : option.command.name === "compact"
+        ? t("composer.command.compact")
+        : t("composer.command.claude");
   if (option.type === "attachment") return format.fileSize(option.attachment.size);
   if (option.type === "skill") return skillDescription(option.skill);
   if (option.type === "mcp") return mcpServerDescription(option.server);

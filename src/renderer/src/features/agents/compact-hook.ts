@@ -2,6 +2,7 @@
 // It also tracks /compact runs that work in the background: the helper chat is
 // hidden and deleted, and the parent chat shows a "compacting" notice meanwhile.
 import { createSignal } from "solid-js";
+import type { CompactChoice } from "./compact-model";
 
 export interface CompactRun {
   helperId: string;
@@ -10,7 +11,7 @@ export interface CompactRun {
 }
 
 export const compactHook: {
-  run: ((agentId: string) => Promise<void>) | null;
+  run: ((agentId: string, choice?: CompactChoice) => Promise<void>) | null;
   subagent: ((parentId: string) => Promise<void>) | null;
 } = { run: null, subagent: null };
 

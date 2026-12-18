@@ -88,8 +88,17 @@ test("submitMessage runs the compact helper instead of sending /compact", async 
   const actions = createComposerActions(deps(clearSubmittedDraft));
   const sent = await actions.submitMessage(draft, target, draft, undefined, false, true);
   expect(sent).toBe(true);
-  expect(run).toHaveBeenCalledWith("agent-1");
+  expect(run).toHaveBeenCalledWith("agent-1", "auto");
   expect(clearSubmittedDraft).toHaveBeenCalledWith(target, draft);
+});
+
+test("submitMessage passes the model that /compact-haiku picks", async () => {
+  const run = vi.fn(async () => {});
+  compactHook.run = run;
+  const picked: ComposerDraft = { text: "/compact-haiku", attachments: [], replyToMessageId: null };
+  const actions = createComposerActions(deps(() => {}));
+  expect(await actions.submitMessage(picked, target, picked, undefined, false, true)).toBe(true);
+  expect(run).toHaveBeenCalledWith("agent-1", "haiku");
 });
 
 test("a message that only mentions /compact inside text is still sent", async () => {

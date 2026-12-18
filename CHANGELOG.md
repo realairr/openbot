@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.92.2] - 2026-12-18
+
+### Added
+
+- Pick the model for `/compact`. Type `/compact-haiku` (Claude Haiku 5.5), `/compact-luna` (GPT-6 Luna) or `/compact-composer` (Cursor Composer 2.5), or choose one from the `/` list. OpenBot uses the model that you pick and never another one: when its limit or subscription is gone, you get a message and nothing is sent. Plain `/compact` still uses only free OpenCode models that do not train on your data.
+
 ## [0.92.1] - 2026-12-18
 
 ### Added

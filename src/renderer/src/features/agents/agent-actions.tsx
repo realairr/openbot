@@ -34,7 +34,7 @@ import { attentionAgentId, withoutAttention } from "./agent-runtime-snapshot";
 import { useAgents } from "./agents-context";
 import { agentsPort } from "./agents-port";
 import { type CompactRun, clearCompacting, compactHook, compacting, markCompacting } from "./compact-hook";
-import { cheapestCompactModel } from "./compact-model";
+import { type CompactChoice, cheapestCompactModel, manualCompactLabel, manualCompactModel } from "./compact-model";
 import { forgetPendingAgentDelete, readPendingAgentDeletes, rememberPendingAgentDelete } from "./pending-agent-deletes";
 
 /**
@@ -253,7 +253,7 @@ const AgentActions = createSimpleContext({
      * a "compacting" notice meanwhile (see the compact watcher below). The marker carries the
      * briefing, so the user can open and copy it there.
      */
-    async function compactChat(agentId: string) {
+    async function compactChat(agentId: string, choice: CompactChoice = "auto") {
       if (creatingAgent()) return;
       if (compacting()[agentId]) {
         actionToast.warning(currentText().t("composer.compact.running"));
@@ -264,8 +264,16 @@ const AgentActions = createSimpleContext({
       const serverId = activeServerId();
       setCreatingAgent(true);
       try {
-        const cheap = cheapestCompactModel(modelOptions());
+        const cheap =
+          choice === "auto" ? cheapestCompactModel(modelOptions()) : manualCompactModel(modelOptions(), choice);
         const { t } = currentText();
+        if (!cheap && choice !== "auto") {
+          // A model that the user picked is never replaced by another one.
+          actionToast.error(t("composer.compact.failed"), {
+            description: t("composer.compact.modelUnavailable", { model: manualCompactLabel(choice) }),
+          });
+          return;
+        }
         if (!cheap) {
           actionToast.error(t("composer.compact.failed"), {
             description: t("composer.compact.noModel"),

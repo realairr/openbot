@@ -27,6 +27,7 @@ import { composerFilePreview } from "@openbot/ui/features/conversation/composer-
 import { currentText } from "@openbot/ui/text";
 import { playActionSound } from "../../../action-sounds";
 import { compactHook } from "../../agents/compact-hook";
+import { compactCommandChoice } from "../../agents/compact-model";
 import { claimDictatedSend, forgetDictatedMessage } from "../../speech/speech-replies";
 import { rememberAttachmentKinds } from "../attachment-analytics";
 import { type PastedComposerCopy, rememberComposerFile } from "../composer-clipboard";
@@ -812,8 +813,9 @@ export function createComposerActions(deps: ComposerActionsDeps) {
     )
       return false;
     // Fork: /compact summarises the chat on a cheap model in a new chat; it is not sent to the model.
-    if (!voice && draft.attachments.length === 0 && text.trim() === "/compact" && compactHook.run) {
-      void compactHook.run(agentId);
+    const compactChoice = !voice && draft.attachments.length === 0 ? compactCommandChoice(text) : null;
+    if (compactChoice && compactHook.run) {
+      void compactHook.run(agentId, compactChoice);
       deps.clearSubmittedDraft(target, submittedSnapshot ?? draft);
       return true;
     }

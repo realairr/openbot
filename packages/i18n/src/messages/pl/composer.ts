@@ -68,7 +68,10 @@ export const messages = {
   "composer.compact.failed": "Nie udało się skompaktować czatu",
   "composer.compact.notApplied": "Czat nie został skompresowany. Uruchom /compact ponownie, gdy odpowiedź się skończy.",
   "composer.compact.noModel": "Brak modelu, który nie trenuje na Twoich danych. Podłącz OpenCode.",
+  "composer.compact.modelUnavailable":
+    "{model} jest niedostępny. Sprawdź jego limit lub subskrypcję albo użyj /compact.",
   "composer.command.compact": "Streść ten czat na tanim modelu w tle",
+  "composer.command.compactModel": "Streść ten czat w tle na {model}, tylko gdy go wybierzesz",
   "composer.command.claude": "Najpierw przeczytaj pamięć Claude Code, potem odpowiedz",
   "composer.picker.badge.file": "Plik",
   "composer.picker.badge.custom": "Własna",

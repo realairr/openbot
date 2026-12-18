@@ -1,6 +1,6 @@
 import type { ClientAgentModelOption } from "@openbot/contracts/ipc";
 import { describe, expect, it } from "vitest";
-import { cheapestCompactModel } from "./compact-model";
+import { cheapestCompactModel, compactCommandChoice, manualCompactModel } from "./compact-model";
 
 function fakeModel(
   partial: Partial<ClientAgentModelOption> & { id: string; provider: ClientAgentModelOption["provider"] },
@@ -44,5 +44,31 @@ describe("compact-model", () => {
       fakeModel({ id: "freellmapi/auto:gemini", provider: "opencode" }),
     ];
     expect(cheapestCompactModel(models)).toBeNull();
+  });
+
+  it("reads which model a /compact command asks for", () => {
+    expect(compactCommandChoice("/compact")).toBe("auto");
+    expect(compactCommandChoice(" /compact-haiku ")).toBe("haiku");
+    expect(compactCommandChoice("/compact-luna")).toBe("luna");
+    expect(compactCommandChoice("/compact-composer")).toBe("composer");
+    expect(compactCommandChoice("/compact-gemini")).toBeNull();
+    expect(compactCommandChoice("/compact now")).toBeNull();
+  });
+
+  it("finds the picked model only on its own provider and never falls back", () => {
+    const haiku = fakeModel({ id: "claude-haiku-5-5", name: "Claude Haiku 5.5", provider: "claude" });
+    const luna = fakeModel({ id: "gpt-6-luna", name: "GPT-6 Luna", provider: "codex" });
+    const composer = fakeModel({ id: "composer-2.5", name: "Composer 2.5", provider: "cursor" });
+    const models = [
+      haiku,
+      luna,
+      composer,
+      fakeModel({ id: "opencode/deepseek-v4.1-flash-free", provider: "opencode" }),
+    ];
+    expect(manualCompactModel(models, "haiku")?.model).toBe(haiku);
+    expect(manualCompactModel(models, "luna")?.model).toBe(luna);
+    expect(manualCompactModel(models, "composer")?.model).toBe(composer);
+    expect(manualCompactModel([luna, composer], "haiku")).toBeNull();
+    expect(manualCompactModel([fakeModel({ id: "composer-2.5", provider: "opencode" })], "composer")).toBeNull();
   });
 });

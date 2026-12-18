@@ -758,7 +758,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
     if (!selection || selection.anchor !== selection.focus) return null;
     const beforeCaret = editorText(editor).slice(0, selection.focus);
     // Fork: a command only opens at the start of the message.
-    const slash = beforeCaret.match(/^\/([a-z]{0,20})$/u);
+    const slash = beforeCaret.match(/^\/([a-z-]{0,20})$/u);
     if (slash) return { query: slash[1] ?? "", start: 0, end: beforeCaret.length, trigger: "/" };
     const match = beforeCaret.match(/(?:^|\s)([@$])([^@$\n\uFFFC]{0,60})$/u);
     if (!match) return null;

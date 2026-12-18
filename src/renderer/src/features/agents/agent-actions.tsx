@@ -264,11 +264,7 @@ const AgentActions = createSimpleContext({
       const serverId = activeServerId();
       setCreatingAgent(true);
       try {
-        const usage = await agentsPort()
-          .providerAdmin.accountUsage(serverId)
-          .catch(() => null);
-        if (!scopeIsCurrent() || activeServerId() !== serverId) return;
-        const cheap = cheapestCompactModel(modelOptions(), usage);
+        const cheap = cheapestCompactModel(modelOptions());
         const { t } = currentText();
         if (!cheap) {
           actionToast.error(t("composer.compact.failed"), {

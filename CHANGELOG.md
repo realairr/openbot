@@ -25,6 +25,7 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ### Changed
 
+- `/compact` no longer uses Gemini. It picks the first free OpenCode model that does not train on your data: DeepSeek V4.1 Flash, Hy4 flash, Muse Ember 1.1, then SubQ Savant 1.4. Your Gemini limit stays for your own chats.
 - An account pool no longer moves agents between Gemini accounts. Google can suspend accounts that a tool switches automatically. Each Gemini agent stays on the account that you pick for it. A Gemini pool that you turned on before no longer has an effect.
 - You can keep chatting while an agent runs routines in the background. On desktop and web,
   a single run takes one row. When you scroll away, select the bar at the top to return to

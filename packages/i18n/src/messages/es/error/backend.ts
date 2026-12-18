@@ -251,7 +251,7 @@ export const messages = {
   "error.backend.routineIntervalTooShort":
     "Los intervalos de las rutinas deben ser de al menos {minutes} minutos. Usa {minutes} minutos o más, o una programación diaria, semanal o cron.",
   "error.backend.routineIntervalTooShortFixed":
-    "Los intervalos de las rutinas deben ser de al menos {minutes} minutos. Usa {minutes} minutos o más, o una hora fija.",
+    "El intervalo de una rutina debe ser de {minutes} minutos como mínimo. Elige {minutes} minutos o más, o una hora fija.",
   "error.backend.routineCronTooOften":
     "Las programaciones personalizadas no deben ejecutarse con más frecuencia que cada {minutes} minutos.",
   "error.backend.routineAnchorInvalid": "El punto de inicio del intervalo de la rutina no es válido.",
@@ -314,6 +314,7 @@ export const messages = {
   "error.backend.mcpHeaderNameInvalid":
     "Los nombres de encabezado no pueden tener espacios ni símbolos como : ( ) /. Usa un nombre como Authorization y pon la clave o el token en Valor.",
   "error.backend.mcpServerNoAnswer": "El servidor no respondió en {seconds} segundos.",
+  "error.backend.mcpServerNoAnswerWithOutput": "El servidor no respondió en {seconds} segundos. Escribió: {detail}",
   "error.backend.mcpSignInNotAccepted": "El servidor no aceptó ese inicio de sesión.",
   "error.backend.mcpSignInGrantRefused":
     "El servidor no aceptó el inicio de sesión. Inicia sesión de nuevo. Si el problema continúa, comprueba que tu cuenta esté en el mismo sitio o región que esta app.",
@@ -367,7 +368,7 @@ export const messages = {
   "error.backend.mcpSignInRefused": "La página de inicio de sesión rechazó el acceso. Inicia sesión de nuevo.",
   "error.backend.mcpSignInResponseTimedOut": "La respuesta del inicio de sesión no llegó a tiempo.",
   "error.backend.mcpSignInMetadataUnreadable":
-    "OpenBot no pudo leer la información de inicio de sesión de este servidor. Revisa la dirección del servidor y vuelve a intentarlo.",
+    "OpenBot no pudo leer la información de inicio de sesión de este servidor. Comprueba la dirección del servidor e inténtalo de nuevo.",
   "error.backend.mcpSignInAnswerUnreadable":
     "El servidor de inicio de sesión envió una respuesta que OpenBot no puede leer. Si el servicio te da una clave de API o un token, añádelo en la configuración de este servidor y vuelve a probar la conexión.",
   "error.backend.mcpServerExited":
@@ -445,11 +446,21 @@ export const messages = {
   "error.backend.libraryFolderMoveInvalid": "Esta carpeta no se puede mover ahí.",
   "error.backend.dashboardCardLimit": "El Panel solo puede tener {limit} tarjetas.",
   "error.backend.dashboardCardGone": "La tarjeta no existe o ya se quitó.",
+  "error.backend.customWidgetLimit": "Este servidor solo puede guardar {limit} widgets de la pantalla de inicio.",
+  "error.backend.customWidgetGone": "El widget no existe o ya se eliminó.",
+  "error.backend.customWidgetPictureGone": "La imagen del widget no existe o ya se reemplazó.",
   "error.backend.dashboardCardSize": "La tarjeta no puede tener este tamaño.",
   "error.backend.dashboardChart": "El gráfico de la tarjeta no es válido.",
   "error.backend.dashboardContent": "El título o el contenido de la tarjeta está vacío o es demasiado largo.",
   "error.backend.dashboardRefresh":
     "La actualización automática necesita un comando y un intervalo de 10 segundos a 1 día.",
+  "error.backend.dashboardPageLimit": "El Panel solo puede tener {limit} páginas.",
+  "error.backend.dashboardPageGone": "La página no existe o ya se quitó.",
+  "error.backend.dashboardPagePublishUnavailable": "Inicia sesión en OpenBot para publicar una página.",
+  "error.backend.dashboardPageContent":
+    "El título o el texto de la página está vacío o es demasiado largo, o sus fuentes o su rutina no son válidas.",
+  "error.backend.dashboardPageMasked":
+    "OpenBot oculta los secretos cuando muestra una página y ocultaría parte de este texto, por ejemplo el valor de un campo llamado key. Cambia el nombre del campo o quita el secreto y vuelve a escribir la página.",
   "error.backend.workflowFolderLimit": "Un servidor puede tener hasta {limit} carpetas de flujos de trabajo.",
   "error.backend.workflowFolderPlacementLimit": "Hay demasiados flujos de trabajo en las carpetas.",
   "error.backend.sectionNameDuplicate": "Los nombres de las secciones deben ser únicos.",
@@ -614,4 +625,5 @@ export const messages = {
     "OpenBot no pudo conectar con https://{domain}. Comprueba el registro DNS y el certificado TLS, y vuelve a intentarlo.",
   "error.backend.webhookDomainNotForwarded":
     "{domain} no envía las solicitudes de webhook sin cambios a hooks.openbot.run. Comprueba el proxy y vuelve a intentarlo.",
+  "error.backend.dashboardPageChanged": "La página del panel ha cambiado. Revísala e inténtalo de nuevo.",
 } as const satisfies PartialTranslation<typeof source>;

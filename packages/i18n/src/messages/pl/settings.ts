@@ -23,6 +23,27 @@ export const messages = {
   "settings.codeFont.title": "Czcionka kodu",
   "settings.codeFont.description": "Czcionka kodu, terminali i ścieżek plików.",
   "settings.codeFont.default": "Domyślna",
+  "settings.textWeight.title": "Grubość tekstu",
+  "settings.textWeight.description": "Jak grube są litery tekstu.",
+  "settings.textWeight.light": "Cienka",
+  "settings.textWeight.regular": "Normalna",
+  "settings.textWeight.medium": "Średnia",
+  "settings.letterSpacing.title": "Odstęp między literami",
+  "settings.letterSpacing.description": "Odstęp między literami tekstu.",
+  "settings.letterSpacing.tight": "Ciasny",
+  "settings.letterSpacing.regular": "Normalny",
+  "settings.letterSpacing.wide": "Szeroki",
+  "settings.chatTextSize.title": "Rozmiar tekstu czatu",
+  "settings.chatTextSize.description": "Rozmiar tekstu wiadomości w czatach.",
+  "settings.chatTextSize.small": "Mały",
+  "settings.chatTextSize.regular": "Normalny",
+  "settings.chatTextSize.large": "Duży",
+  "settings.chatTextSize.larger": "Większy",
+  "settings.chatLineSpacing.title": "Interlinia czatu",
+  "settings.chatLineSpacing.description": "Odstęp między wierszami wiadomości czatu.",
+  "settings.chatLineSpacing.compact": "Zwarta",
+  "settings.chatLineSpacing.regular": "Normalna",
+  "settings.chatLineSpacing.relaxed": "Luźna",
   "settings.motion.title": "Ruch",
   "settings.backgroundBlur.title": "Rozmycie tła",
   "settings.backgroundBlur.description":
@@ -30,6 +51,8 @@ export const messages = {
   "settings.movingFaces.title": "Ruchome twarze agentów",
   "settings.movingFaces.description":
     "Twarze agentów mrugają i się ruszają. Na komputerze bez GPU są na początku nieruchome.",
+  "settings.iconAnimations.title": "Animacje ikon",
+  "settings.iconAnimations.description": "Ikony podskakują po najechaniu kursorem na element sterujący.",
   "settings.startupAnimation.title": "Animacja startowa",
   "settings.startupAnimation.description": "Pokazuj animację agentów podczas otwierania OpenBot.",
   "settings.logoColor.title": "Kolor logo",
@@ -97,7 +120,10 @@ export const messages = {
   "settings.keepRunning.title": "Utrzymuj OpenBot w tle",
   "settings.keepRunning.description": "Aktywne zadania działają dalej po zamknięciu okna.",
   "settings.menuBar.title": "Pokazuj OpenBot na pasku menu",
-  "settings.menuBar.description": "Otwieraj i zamykaj OpenBot z ikony na pasku menu.",
+  "settings.menuBar.description": "Z paska menu możesz zadać pytanie o zawartość ekranu lub otworzyć OpenBot.",
+  "settings.showInDock.title": "Pokazuj OpenBot w Docku",
+  "settings.showInDock.description":
+    "Gdy ta opcja jest wyłączona, ikona w Docku jest widoczna tylko wtedy, gdy okno OpenBot jest otwarte.",
   "settings.keepAwake.title": "Nie usypiaj komputera",
   "settings.keepAwake.description":
     "Rutyny działają o czasie, gdy komputer jest podłączony do zasilania. Ekran nadal może się wyłączyć.",
@@ -232,6 +258,10 @@ export const messages = {
     "Włącz każdy rodzaj powiadomień, który chcesz. To ustawienie domyślne dla wszystkich serwerów, agentów i kanałów.",
   "settings.notificationRules.groupNeedsMe": "Gdy agent mnie potrzebuje",
   "settings.notificationRules.groupUpdates": "Aktualności",
+  "settings.notificationRules.groupAgents": "Agenci",
+  "settings.notificationRules.onlyMyAgents": "Tylko moi agenci",
+  "settings.notificationRules.onlyMyAgentsDetail":
+    "Wycisz agentów, których rola daje tylko innym członkom. Wycisza to także ich pytania i prośby o zgodę.",
   "settings.notificationRules.kindInput": "Pytania",
   "settings.notificationRules.kindInputDetail": "Agent o coś pyta i czeka.",
   "settings.notificationRules.kindApproval": "Zgody",
@@ -406,6 +436,13 @@ export const messages = {
     "Włączone: metadane użycia i niezawodności trafiają do samodzielnie hostowanej analityki OpenBot wraz z ID konta i adresem e-mail, a także strony odwiedzane przez Ciebie i Twoich agentów, użycie narzędzi i dzienne podsumowanie konfiguracji. Wyłączone: trafia tylko podstawowe użycie, takie jak tury i liczba tokenów, z losowym ID instalacji. Czaty, pliki i prompty nigdy nie są wysyłane.",
   "settings.analytics.webDescription":
     "Włączone: metadane użycia i niezawodności trafiają do samodzielnie hostowanej analityki OpenBot wraz z ID konta i adresem e-mail. Wyłączone: te same metadane trafiają tylko z losowym ID instalacji. Czaty, pliki i prompty nigdy nie są wysyłane. To ustawienie dotyczy tej przeglądarki.",
+  "settings.telemetryOff.title": "Wyłącz całą telemetrię",
+  "settings.telemetryOff.description":
+    "Ta aplikacja i serwer na tym komputerze nie wysyłają danych o użyciu ani raportów błędów. OpenBot usuwa losowy identyfikator instalacji.",
+  "settings.telemetryOff.confirmTitle": "Wyłączyć całą telemetrię?",
+  "settings.telemetryOff.confirmDescription":
+    "OpenBot przestaje wysyłać dane o użyciu i raporty błędów z tej aplikacji i z serwera na tym komputerze. Gdy coś nie działa, nie widzimy tego, więc naprawimy to wolniej.",
+  "settings.telemetryOff.confirm": "Wyłącz",
   "settings.tab.general.title": "Ogólne",
   "settings.tab.general.description": "Określ, jak działają czaty i co udostępnia OpenBot.",
   "settings.tab.agents.title": "Agenci",
@@ -686,6 +723,8 @@ export const messages = {
   "settings.profile.sessions.kind.hostedServer": "Hostowany serwer",
   "settings.profile.sessions.hostedServerNote":
     "Rozłączenie wylogowuje serwer. Uruchom serwer ponownie, aby go znowu zalogować.",
+  "settings.profile.sessions.hostedServerPoolNote":
+    "Ten serwer pozostaje zalogowany. Aby go usunąć, otwórz Rozliczenia.",
   "settings.profile.sessions.details": "{kind} · Zalogowano {signedIn} · Ostatnia aktywność {lastActive}",
   "settings.profile.sessions.disconnectLabel": "Odłącz sesję {name} z {signedIn}",
   "settings.profile.sessions.loadFailed": "Nie udało się wczytać sesji konta. Spróbuj ponownie.",
@@ -736,9 +775,9 @@ export const messages = {
     "OpenBot uruchamia się ponownie z pobraną aktualizacją, gdy agenci są bezczynni. Członkowie twoich serwerów zostają na krótko rozłączeni.",
   "settings.updates.idleRestart.title": "Uruchom ponownie OpenBot",
   "settings.updates.idleRestart.relaunchDescription":
-    "OpenBot uruchomi się ponownie, gdy żaden agent nie będzie pracować. Rutyny nadal działają do tego czasu.",
+    "OpenBot uruchamia się ponownie, gdy żaden agent nie pracuje. Do tego czasu rutyny nadal się wykonują.",
   "settings.updates.idleRestart.updateDescription":
-    "OpenBot zainstaluje {target}, gdy żaden agent nie będzie pracować. Rutyny nadal działają do tego czasu.",
+    "OpenBot instaluje {target}, gdy żaden agent nie pracuje. Do tego czasu rutyny nadal się wykonują.",
   "settings.updates.idleRestart.relaunch": "Uruchom ponownie, gdy bezczynny",
   "settings.updates.idleRestart.update": "Zainstaluj, gdy bezczynny",
   "settings.updates.allowRemote.title": "Zezwalaj członkom serwera na aktualizacje",
@@ -875,6 +914,8 @@ export const messages = {
   "settings.voice.pause.description":
     "W rozmowie głosowej OpenBot wysyła Twoje słowa, gdy przestaniesz mówić na tak długo. Wybierz dłuższą pauzę, jeśli mówisz wolno lub zatrzymujesz się, by pomyśleć. Głos na żywo Codex sam rozpoznaje koniec.",
   "settings.voice.pause.seconds": "{seconds} s",
+  "settings.voice.pause.custom": "Własna",
+  "settings.voice.pause.range": "Wpisz czas od {min} do {max} sekund.",
   "settings.voice.loadFailed": "Nie udało się odczytać modeli głosu.",
   "settings.voice.saveFailed": "Nie udało się zapisać ustawienia głosu. Spróbuj ponownie.",
   "settings.voice.downloadFailed": "Nie udało się rozpocząć pobierania. Spróbuj ponownie.",
@@ -917,17 +958,27 @@ export const messages = {
   "settings.voice.speech.sample": "Cześć. Tak będą brzmieć Twoje odpowiedzi.",
   "settings.voice.speech.listenFailed": "Nie udało się odtworzyć próbki.",
   "settings.voice.live.section": "Głos na żywo",
-  "settings.voice.talk.section": "Rozmowa głosowa",
-  "settings.voice.talkKey.title": "Klawisz do mówienia",
-  "settings.voice.talkKey.description": "Przytrzymaj te klawisze, aby mówić w rozmowie głosowej.",
-  "settings.voice.talkKey.change": "Zmień klawisz do mówienia",
-  "settings.voice.talkKey.recording": "Naciśnij klawisze",
-  "settings.voice.talkKey.refused": "Dodaj jeszcze jeden klawisz",
-  "settings.voice.talkKey.reset": "Przywróć",
+  "settings.voice.talk.section": "Rozmowy głosowe",
+  "settings.voice.talkKey.title": "Klawisz „naciśnij i mów”",
+  "settings.voice.talkKey.description": "Przytrzymaj te klawisze, kiedy chcesz mówić podczas rozmowy głosowej.",
+  "settings.voice.talkKey.change": "Zmień klawisz „naciśnij i mów”",
+  "settings.voice.talkKey.recording": "Wciśnij klawisze",
+  "settings.voice.talkKey.refused": "Dodaj kolejny klawisz",
+  "settings.voice.talkKey.reset": "Resetuj",
   "settings.tab.keyboard.title": "Klawiatura",
   "settings.tab.keyboard.description": "Zmień skróty klawiszowe na tym urządzeniu.",
   "settings.shortcuts.section": "Skróty",
   "settings.shortcuts.fixed.section": "Stałe skróty",
+  "settings.shortcuts.command.readSelection": "Czytaj zaznaczony tekst na głos",
+  "settings.shortcuts.readSelection.description":
+    "Zaznacz tekst w aplikacji i kliknij ikonę głośnika. Możesz też użyć skrótu, aby rozpocząć lub zatrzymać czytanie. W razie potrzeby OpenBot pobierze model Supertonic 3 (145 MB).",
+  "settings.shortcuts.readSelection.permission":
+    "Zezwól aplikacji OpenBot na dostęp w Ustawieniach systemowych > Prywatność i ochrona > Dostępność.",
+  "settings.shortcuts.readSelection.empty":
+    "Zaznacz tekst w aplikacji, która udostępnia zaznaczenie, i spróbuj ponownie.",
+  "settings.shortcuts.readSelection.tooLong": "Zaznacz maksymalnie 100 000 znaków naraz.",
+  "settings.shortcuts.readSelection.unsupported": "Supertonic nie obsługuje tego języka.",
+  "settings.shortcuts.readSelection.failed": "Nie udało się odczytać zaznaczonego tekstu na głos.",
   "settings.shortcuts.command.newThread": "Nowy wątek",
   "settings.shortcuts.command.previousThread": "Poprzedni wątek",
   "settings.shortcuts.command.nextThread": "Następny wątek",
@@ -941,6 +992,7 @@ export const messages = {
   "settings.shortcuts.command.showShortcuts": "Pokaż skróty klawiszowe",
   "settings.shortcuts.command.openSettings": "Otwórz ustawienia",
   "settings.shortcuts.command.stopAllAgents": "Zatrzymaj wszystkich agentów",
+  "settings.shortcuts.command.switchAgent": "Przełącz agenta",
   "settings.shortcuts.command.switchServer": "Przełącz serwer",
   "settings.shortcuts.command.zoom": "Powiększenie",
   "settings.shortcuts.refused.invalid": "Dodaj klawisz modyfikujący",
@@ -994,10 +1046,13 @@ export const messages = {
     "Wolniejszy. 30 języków, także chiński mieszany z angielskim. Sam rozpoznaje język mowy.",
   "settings.voice.model.senseVoice.description": "Szybki. Chiński, kantoński, japoński, koreański i angielski.",
   "settings.voice.model.zipformerThai.description": "Szybki. Tylko tajski. Mały plik do pobrania.",
+  "settings.voice.model.lomasubOpen.description": "Mniej błędów niż Zipformer Thai. Tylko tajski. Wolniejszy.",
   "settings.voice.language.findsItself":
     "Ten model sam rozpoznaje język mowy. Aby ustawić język, użyj Whisper, Cohere lub ElevenLabs.",
   "settings.voice.language.thaiOnly":
     "Zipformer Thai rozpoznaje tylko tajski. Aby ustawić język, użyj Whisper, Cohere lub ElevenLabs.",
+  "settings.voice.language.lomasubThaiOnly":
+    "Lomasub-open rozpoznaje tylko tajski. Aby ustawić język, użyj Whisper, Cohere lub ElevenLabs.",
   "settings.voice.languages.title": "Preferowane języki",
   "settings.voice.languages.description": "Modele, które dobrze znają te języki, są na górze, jako sugerowane.",
   "settings.voice.languages.edit": "Edytuj preferowane języki",
@@ -1200,4 +1255,6 @@ export const messages = {
   "settings.googleApps.apps.title": "Według aplikacji",
   "settings.googleApps.apps.description": "Wszystkie konta Google i członkowie na tym serwerze.",
   "settings.googleApps.apps.bar": "{app}: {calls} ({month})",
+  "settings.googleApps.tierNotice":
+    "Google zmienia zasady dla tych aplikacji {date}. Od tego dnia darmowe wywołania i ceny mogą się zmienić.",
 } as const satisfies PartialTranslation<typeof source>;

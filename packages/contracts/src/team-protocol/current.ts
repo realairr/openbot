@@ -1,5 +1,10 @@
+import { FEEDBACK_CHECK_CAPABILITY } from "../feedback";
 import { BROWSER_SECRET_CAPABILITY } from "../ipc-browser-secret";
-import { CHANNEL_DELETE_CAPABILITY, CHANNEL_TASK_CANCEL_CAPABILITY } from "../ipc-chat-channels";
+import {
+  CHANNEL_DELETE_CAPABILITY,
+  CHANNEL_TASK_CANCEL_CAPABILITY,
+  CHANNEL_TASK_RETRY_CAPABILITY,
+} from "../ipc-chat-channels";
 import { MCP_SERVERS_CAPABILITY } from "../ipc-mcp-servers";
 import { STORAGE_CAPABILITY } from "../ipc-storage";
 import { ACP_REGISTRY_CAPABILITY } from "./acp-registry-v1";
@@ -13,6 +18,7 @@ import { AGENT_BUILTIN_MEMORY_CAPABILITY } from "./agent-builtin-memory-v1";
 import { AGENT_COLORS_CAPABILITY } from "./agent-colors-v1";
 import { AGENT_CREATE_OPERATION_CAPABILITY } from "./agent-create-operation-v1";
 import { AGENT_DEFAULTS_CAPABILITY } from "./agent-defaults-v1";
+import { AGENT_EMAIL_SEND_CAPABILITY } from "./agent-email-send-v1";
 import { AGENT_ERROR_LINK_CAPABILITY } from "./agent-error-link-v1";
 import { AGENT_FAST_MODE_CAPABILITY } from "./agent-fast-mode-v1";
 import { AGENT_FOLDERS_CAPABILITY } from "./agent-folders-v1";
@@ -22,6 +28,7 @@ import { AGENT_IMPORT_CAPABILITY } from "./agent-import-v1";
 import { AGENT_IMPORT_V2_CAPABILITY } from "./agent-import-v2";
 import { AGENT_INSTALL_CAPABILITY } from "./agent-install-v1";
 import { AGENT_INSTRUCTIONS_CAPABILITY } from "./agent-instructions-v1";
+import { AGENT_MEET_MODEL_CAPABILITY } from "./agent-meet-model-v1";
 import { AGENT_MEMORIES_CAPABILITY } from "./agent-memories-v1";
 import { AGENT_MEMORY_LIMIT_CAPABILITY } from "./agent-memory-limit-v1";
 import { AGENT_MEMORY_SOURCE_CAPABILITY } from "./agent-memory-source-v1";
@@ -46,6 +53,7 @@ import { AGENT_THREAD_QUEUE_CAPABILITY } from "./agent-thread-queue-v1";
 import { AGENT_THREAD_READS_EVENTS_CAPABILITY } from "./agent-thread-reads-events-v1";
 import { AGENT_THREAD_READS_CAPABILITY } from "./agent-thread-reads-v1";
 import { AGENT_THREAD_REPLIES_CAPABILITY } from "./agent-thread-replies-v1";
+import { AGENT_THREAD_REQUESTS_EVENTS_CAPABILITY } from "./agent-thread-requests-events-v1";
 import { AGENT_THREAD_REQUESTS_CAPABILITY } from "./agent-thread-requests-v1";
 import { AGENT_THREAD_UNREAD_CAPABILITY } from "./agent-thread-unread-v1";
 import { AGENT_THREADS_CAPABILITY } from "./agent-threads-v1";
@@ -55,12 +63,15 @@ import { AGENT_USAGE_LIMIT_CAPABILITY } from "./agent-usage-limit-v1";
 import { AGENT_VOICES_CAPABILITY } from "./agent-voices-v1";
 import { AGENT_WAITS_CAPABILITY } from "./agent-waits-v1";
 import { AGENT_WELCOME_CAPABILITY } from "./agent-welcome-v1";
+import { ANTIGRAVITY_ACCOUNT_CODE_SIGN_IN_CAPABILITY } from "./antigravity-account-code-sign-in-v1";
 import { ANTIGRAVITY_CODE_SIGN_IN_CAPABILITY } from "./antigravity-code-sign-in-v1";
+import { APPROVAL_REQUEST_SCOPE_CAPABILITY } from "./approval-request-scope-v1";
 import { TEAM_ATTACHMENT_DIMENSIONS_CAPABILITY } from "./attachment-dimensions-v1";
 import { ATTACHMENT_PREVIEW_CAPABILITY } from "./attachment-preview-v1";
 import { ATTACHMENT_RANGES_CAPABILITY } from "./attachment-ranges-v1";
 import { ATTACHMENT_THUMBHASH_CAPABILITY } from "./attachment-thumbhash-v1";
 import { ATTENTION_QUEUE_CAPABILITY } from "./attention-queue-v1";
+import { BACKGROUND_COMPACTION_CAPABILITY } from "./background-compaction-v1";
 import { BACKGROUND_PROCESSES_CAPABILITY } from "./background-processes-v1";
 import { BITWARDEN_CONNECTOR_CAPABILITY } from "./bitwarden-connector-v1";
 import { BROWSER_EGRESS_CAPABILITY } from "./browser-egress-v1";
@@ -91,6 +102,7 @@ import {
 } from "./browser-view-v1";
 import { BROWSING_MEMORY_CAPABILITY } from "./browsing-memory-v1";
 import { CACHE_EXPIRY_COMPACTION_CAPABILITY } from "./cache-expiry-compaction-v1";
+import { CAPABILITY_SESSION_CAPABILITY } from "./capability-session-v1";
 import { TEAM_CHANNEL_ATTENTION_CAPABILITY } from "./channel-attention-v1";
 import { CHANNEL_BROWSER_CAPABILITY } from "./channel-browser-v1";
 import { CHANNEL_COMPACT_AVAILABILITY_CAPABILITY } from "./channel-compact-availability-v1";
@@ -108,9 +120,11 @@ import { CLAUDE_API_KEY_CAPABILITY } from "./claude-api-key-v1";
 import { CLAUDE_COMPACT_WINDOW_CAPABILITY } from "./claude-compact-window-v1";
 import { CLAUDE_USER_SETUP_CAPABILITY } from "./claude-user-setup-v1";
 import { CLIENT_BROWSER_CAPABILITY } from "./client-browser-v1";
+import { CLIENT_COMPUTER_CAPABILITY, CLIENT_COMPUTER_USE_CAPABILITY } from "./client-computer-v1";
 import { CODEX_API_KEY_CAPABILITY } from "./codex-api-key-v1";
 import { COMPUTER_ACTIVITY_CAPABILITY } from "./computer-activity-v1";
-import { CONNECTORS_CAPABILITY } from "./connectors-v1";
+import { CONDITIONAL_READ_CAPABILITY, SYNC_ONLY_RELOAD_CAPABILITY } from "./conditional-read-v1";
+import { CONNECTORS_CAPABILITY, GITHUB_ACCOUNTS_CAPABILITY } from "./connectors-v1";
 import { CONTEXT_COMPACT_CAPABILITY } from "./context-compact-v1";
 import { CONTEXT_COMPACTION_SIZES_CAPABILITY } from "./context-compaction-sizes-v1";
 import { CONTEXT_RESET_CAPABILITY } from "./context-reset-v1";
@@ -124,13 +138,18 @@ import { CUSTOM_AGENTS_CAPABILITY } from "./custom-agents-v1";
 import { CUSTOM_PROVIDER_EDIT_CAPABILITY } from "./custom-provider-edit-v1";
 import { CUSTOM_PROVIDER_HARNESS_CHOICE_CAPABILITY } from "./custom-provider-harness-choice-v1";
 import { CUSTOM_PROVIDER_HARNESS_CAPABILITY } from "./custom-provider-harness-v1";
-import { DASHBOARD_CAPABILITY } from "./dashboard-v1";
+import { CUSTOM_PROVIDER_MODEL_SETTINGS_CAPABILITY } from "./custom-provider-model-settings-v1";
+import { CUSTOM_WIDGETS_CAPABILITY } from "./custom-widgets-v1";
+import { DASHBOARD_PAGES_CAPABILITY } from "./dashboard-pages-v1";
+import { DASHBOARD_CAPABILITY, DASHBOARD_NUMBER_FORMS_CAPABILITY } from "./dashboard-v1";
 import { DISCORD_ACCESS_CAPABILITY } from "./discord-access-v1";
 import { EMAIL_DRAFTS_CAPABILITY } from "./email-drafts-v1";
 import {
+  EMAIL_BCC_CAPABILITY,
   EMAIL_CAPABILITY,
   EMAIL_DOMAIN_RULES_CAPABILITY,
   EMAIL_FILES_CAPABILITY,
+  EMAIL_LINKS_CAPABILITY,
   EMAIL_MULTI_ACCOUNT_CAPABILITY,
   EMAIL_ORDER_CAPABILITY,
   EMAIL_SIGNATURE_CARDS_CAPABILITY,
@@ -141,6 +160,8 @@ import {
 import { EVENTS_CAPABILITY } from "./events-v1";
 import { FEEDBACK_WITHDRAW_CAPABILITY } from "./feedback-withdraw-v1";
 import { FOCUS_USE_CAPABILITY } from "./focus-use-v1";
+import { FOLLOW_UPS_CAPABILITY } from "./follow-ups-v1";
+import { FRAME_DEFLATE_CAPABILITY } from "./frame-deflate-v1";
 import { GEMINI_LIVE_VOICE_CAPABILITY } from "./gemini-live-voice-v1";
 import { GITHUB_SKILLS_CAPABILITY } from "./github-skills-v1";
 import { GOOGLE_APPS_USAGE_CAPABILITY } from "./google-apps-usage-v1";
@@ -166,6 +187,7 @@ import { HOSTED_SITES_CAPABILITY } from "./hosted-sites-v1";
 import { INLINE_FILE_BODIES_CAPABILITY } from "./inline-file-bodies-v1";
 import { INSTANCE_TRANSFER_CHUNKS_CAPABILITY } from "./instance-transfer-chunks-v1";
 import { INSTANCE_TRANSFER_FULL_COPY_CAPABILITY } from "./instance-transfer-full-copy-v1";
+import { INSTANCE_TRANSFER_LARGE_CAPABILITY } from "./instance-transfer-large-v1";
 import { INSTANCE_TRANSFER_CAPABILITY } from "./instance-transfer-v1";
 import { LARGE_AGENT_LISTS_CAPABILITY } from "./large-agent-lists-v1";
 import { LIBRARY_FOLDERS_EVENTS_CAPABILITY } from "./library-folders-events-v1";
@@ -183,6 +205,7 @@ import { MCP_SIGN_IN_APP_CAPABILITY } from "./mcp-sign-in-app-v1";
 import { MCP_SIGN_IN_CAPABILITY } from "./mcp-sign-in-v1";
 import { MEDIA_APPROVAL_CHOICE_CAPABILITY } from "./media-approval-choice-v1";
 import { MEDIA_APPROVAL_CREDITS_CAPABILITY } from "./media-approval-credits-v1";
+import { MEMBER_MESSAGE_STATS_CAPABILITY } from "./member-message-stats-v1";
 import { TEAM_MEMORY_CHANGES_CAPABILITY } from "./memory-changes-v1";
 import { MEMORY_REVIEW_CAPABILITY } from "./memory-review-v1";
 import { TEAM_MESSAGE_CLIENT_ID_CAPABILITY } from "./message-client-id-v1";
@@ -195,9 +218,10 @@ import { MODEL_VISIBILITY_KEPT_CAPABILITY } from "./model-visibility-kept-v1";
 import { MODEL_VISIBILITY_CAPABILITY } from "./model-visibility-v1";
 import { TEAM_NEAR_PAYMENT_CAPABILITY } from "./near-payment-v1";
 import { NEAR_WALLET_CAPABILITY } from "./near-wallet-v1";
-import { NOTIFICATION_RULES_CAPABILITY } from "./notification-rules-v1";
+import { NOTIFICATION_ONLY_MY_AGENTS_CAPABILITY, NOTIFICATION_RULES_CAPABILITY } from "./notification-rules-v1";
 import { ONEPASSWORD_CONNECTOR_CAPABILITY } from "./onepassword-connector-v1";
 import { OPENBOT_CREDITS_EVENTS_CAPABILITY } from "./openbot-credits-events-v1";
+import { OPENBOT_MCP_CAPABILITY } from "./openbot-mcp-v1";
 import { OWNER_TRANSFER_CAPABILITY } from "./owner-transfer-v1";
 import { PASSWORD_MANAGERS_CAPABILITY } from "./password-managers-v1";
 import { PENDING_APPROVAL_CAPABILITY } from "./pending-approval-v1";
@@ -207,6 +231,7 @@ import { PLUGIN_CATALOG_CAPABILITY } from "./plugin-catalog-v1";
 import { PROMPT_CACHE_TTL_CAPABILITY, PROMPT_CACHE_TTL_PI_CAPABILITY } from "./prompt-cache-ttl-v1";
 import { TEAM_PROMPT_DETAIL_CAPABILITY } from "./prompt-detail-v1";
 import { TEAM_PROMPT_MULTI_SELECT_CAPABILITY } from "./prompt-multi-select-v1";
+import { PROMPT_SUGGESTION_CAPABILITY } from "./prompt-suggestion-v1";
 import { PROVIDER_ACCOUNT_CODE_CAPABILITY } from "./provider-account-code-v1";
 import { PROVIDER_ACCOUNT_API_KEYS_CAPABILITY, PROVIDER_ACCOUNT_KEYS_CAPABILITY } from "./provider-account-keys-v1";
 import { PROVIDER_ACCOUNT_MODELS_CAPABILITY } from "./provider-account-models-v1";
@@ -225,7 +250,7 @@ import { PROVIDER_MANY_ACCOUNTS_CAPABILITY } from "./provider-many-accounts-v1";
 import { PROVIDER_MANY_ACCOUNTS_V2_CAPABILITY } from "./provider-many-accounts-v2";
 import { PROVIDER_MODEL_SOURCE_CAPABILITY } from "./provider-model-source-v1";
 import { PROVIDER_SIGN_IN_RELAY_V2_CAPABILITY } from "./provider-sign-in-relay-v2";
-import { PROVIDER_SIGN_OUT_CAPABILITY } from "./provider-sign-out-v1";
+import { PROVIDER_SIGN_OUT_CAPABILITY, PROVIDER_SIGN_OUT_KEEPS_ACCOUNTS_CAPABILITY } from "./provider-sign-out-v1";
 import { PROVIDER_USAGE_RESET_CAPABILITY } from "./provider-usage-reset-v1";
 import { PROVIDER_USE_CAPABILITY } from "./provider-use-v1";
 import { PROVIDERS_ADMIN_CAPABILITY } from "./providers-v1";
@@ -244,8 +269,12 @@ import { QUEUE_HOLD_CAPABILITY, QUEUE_HOLD_SIGN_IN_CAPABILITY } from "./queue-ho
 import { QUEUE_WELCOME_CAPABILITY } from "./queue-welcome-v1";
 import { QUIET_TURN_CAPABILITY } from "./quiet-turn-v1";
 import { TEAM_REASONING_EFFORTS_CAPABILITY } from "./reasoning-efforts-v1";
+import { TEAM_PERSISTENT_REASONING_CAPABILITY } from "./reasoning-efforts-v2";
 import { REMOTE_CHAT_CONTENT_CAPABILITY } from "./remote-chat-content-v1";
 import { teamRoutePathname } from "./route-pathname";
+import { ROUTINE_CALENDAR_CAPABILITY } from "./routine-calendar-v1";
+import { ROUTINE_CALENDAR_WORKFLOWS_CAPABILITY } from "./routine-calendar-workflows-v1";
+import { ROUTINE_CARDS_CAPABILITY } from "./routine-cards-v1";
 import { ROUTINE_CHECK_SCRIPTS_CAPABILITY } from "./routine-check-scripts-v1";
 import { ROUTINE_FLOW_STOP_CAPABILITY } from "./routine-flow-stop-v1";
 import { ROUTINE_FLOWS_CAPABILITY } from "./routine-flows-v1";
@@ -267,19 +296,25 @@ import { SIDE_QUESTION_CAPABILITY, SIDE_QUESTION_THREADS_CAPABILITY } from "./si
 import { SIDEBAR_FOLDERS_CAPABILITY } from "./sidebar-folders-v1";
 import { SIDEBAR_FOLDER_PINS_CAPABILITY, SIDEBAR_PINS_CAPABILITY } from "./sidebar-pins-v1";
 import { SIGN_IN_RELAY_DEEP_LINK_CAPABILITY } from "./sign-in-relay-deep-link-v1";
+import { SIGN_IN_RELAY_RETURN_CAPABILITY } from "./sign-in-relay-return-v1";
 import { SIGN_IN_RELAY_CAPABILITY } from "./sign-in-relay-v1";
 import { SKILL_LEARNING_CAPABILITY } from "./skill-learning-v1";
 import { SKILL_LIBRARY_CAPABILITY } from "./skill-library-v1";
 import { SKILL_PROBLEMS_CAPABILITY } from "./skill-problems-v1";
 import { SKILLS_ADMIN_CAPABILITY } from "./skills-admin-v1";
 import { SKILLS_EVENTS_CAPABILITY } from "./skills-events-v1";
+import { SPOKEN_MESSAGE_CAPABILITY } from "./spoken-message-v1";
+import { STOPPED_NOTICE_TURN_CAPABILITY } from "./stopped-notice-turn-v1";
 import { STORAGE_CHANNEL_CAPABILITY } from "./storage-channel-v1";
 import { STORAGE_DISK_CAPABILITY } from "./storage-disk-v1";
 import { STORAGE_USER_FILES_CAPABILITY } from "./storage-user-files-v1";
 import { STORAGE_WORKFLOW_FILES_CAPABILITY } from "./storage-workflow-files-v1";
 import { TEAM_SUBAGENTS_CAPABILITY } from "./subagents-v1";
+import { SYNC_LOG_META_CAPABILITY } from "./sync-log-meta-v1";
 import { SYNC_CAPABILITY } from "./sync-v1";
+import { T3_CODE_CAPABILITY } from "./t3-code-v1";
 import { THREAD_MESSAGE_SEARCH_CAPABILITY } from "./thread-message-search-v1";
+import { TEAM_TURN_STARTED_AT_CAPABILITY } from "./turn-started-at-v1";
 import { TEAM_UI_BLOCK_AUTO_ANSWER_CAPABILITY } from "./ui-block-auto-answer-v1";
 import { TEAM_UI_BLOCK_HEALTH_CAPABILITY } from "./ui-block-health-v1";
 import { TEAM_UI_BLOCK_LOCATION_CAPABILITY } from "./ui-block-location-v1";
@@ -322,10 +357,13 @@ import { VAULT_V2_CAPABILITY } from "./vault-v2";
 import { VAULT_V3_CAPABILITY } from "./vault-v3";
 import { VAULT_V4_CAPABILITY } from "./vault-v4";
 import { TEAM_VIDEO_GENERATION_CAPABILITY } from "./video-generation-v1";
+import { VOICE_AGENT_PREPARE_CAPABILITY } from "./voice-agent-prepare-v1";
+import { VOICE_MESSAGE_AUDIO_CAPABILITY } from "./voice-message-audio-v1";
 import { VOICE_TRANSCRIPTION_CAPABILITY } from "./voice-transcription-v1";
 import { WATCH_RELAY_TEAM_CAPABILITY } from "./watch-relay-v1";
 import { WEBHOOK_AGENT_SECRET_CAPABILITY } from "./webhook-agent-secret-v1";
 import { WEBHOOK_DOMAIN_CAPABILITY } from "./webhook-domain-v1";
+import { WEBHOOK_SENDER_FORMATS_CAPABILITY } from "./webhook-sender-formats-v1";
 import { WEBHOOK_SENDER_SECRET_CAPABILITY } from "./webhook-sender-secret-v1";
 import { WEBHOOK_TESTS_CAPABILITY } from "./webhook-tests-v1";
 import { FILE_REQUEST_ID_CAPABILITY } from "./webrtc-framing";
@@ -335,14 +373,17 @@ import { WHATSAPP_EVERY_MESSAGE_CAPABILITY } from "./whatsapp-every-message-v1";
 import { WHATSAPP_READ_ONLY_CAPABILITY } from "./whatsapp-read-only-v1";
 import { WHATSAPP_STATUS_REACTIONS_CAPABILITY } from "./whatsapp-status-reactions-v1";
 import { WHATSAPP_WORKING_MESSAGE_CAPABILITY } from "./whatsapp-working-message-v1";
+import { WORKFLOW_BUILDER_CAPABILITY } from "./workflow-builder-v1";
 import { WORKFLOW_FOLDERS_CAPABILITY } from "./workflow-folders-v1";
 import { WORKFLOW_PRESENCE_CAPABILITY } from "./workflow-presence-v1";
 import { WORKFLOWS_AGENT_FILES_CAPABILITY } from "./workflows-agent-files-v1";
 import { WORKFLOWS_ANSWERS_CAPABILITY } from "./workflows-answers-v1";
 import { WORKFLOWS_CHANNELS_CAPABILITY } from "./workflows-channels-v1";
 import { WORKFLOWS_CHATS_CAPABILITY } from "./workflows-chats-v1";
+import { WORKFLOWS_CONCURRENCY_CAPABILITY } from "./workflows-concurrency-v1";
 import { WORKFLOWS_CREDIT_MEDIA_UNAVAILABLE_CAPABILITY } from "./workflows-credit-media-unavailable-v1";
 import { WORKFLOWS_CREDIT_MEDIA_CAPABILITY } from "./workflows-credit-media-v1";
+import { WORKFLOWS_EMAIL_CAPABILITY } from "./workflows-email-v1";
 import { WORKFLOWS_GITHUB_CAPABILITY } from "./workflows-github-v1";
 import { WORKFLOWS_HIGGSFIELD_CAPABILITY } from "./workflows-higgsfield-v1";
 import { WORKFLOWS_MEDIA_ACCOUNT_CAPABILITY } from "./workflows-media-account-v1";
@@ -379,6 +420,8 @@ export const MCP_ACCOUNTS_CAPABILITY = "mcp-accounts-v1";
 export const MCP_MEMBER_ACCESS_CAPABILITY = "mcp-member-access-v1";
 export const TEAM_MEMBER_LEAVE_CAPABILITY = "member-leave-v1";
 export const TEAM_QUEUE_WINDOW_CAPABILITY = "queue-window-v1";
+export const AGENT_MEET_CAPABILITY = "agent-meet-v1";
+export const AGENT_MEET_RECOVERY_CAPABILITY = "agent-meet-recovery-v1";
 export {
   ACP_REGISTRY_CAPABILITY,
   AGENT_ACCESS_CAPABILITY,
@@ -391,6 +434,7 @@ export {
   AGENT_COLORS_CAPABILITY,
   AGENT_CREATE_OPERATION_CAPABILITY,
   AGENT_DEFAULTS_CAPABILITY,
+  AGENT_EMAIL_SEND_CAPABILITY,
   AGENT_ERROR_LINK_CAPABILITY,
   AGENT_FAST_MODE_CAPABILITY,
   AGENT_FOLDERS_CAPABILITY,
@@ -432,6 +476,7 @@ export {
   ANDROID_PUSH_NOTIFICATIONS_CAPABILITY,
   ATTACHMENT_PREVIEW_CAPABILITY,
   ATTACHMENT_RANGES_CAPABILITY,
+  BACKGROUND_COMPACTION_CAPABILITY,
   BACKGROUND_PROCESSES_CAPABILITY,
   BITWARDEN_CONNECTOR_CAPABILITY,
   BROWSER_EGRESS_CAPABILITY,
@@ -459,6 +504,7 @@ export {
   CHANNEL_PICTURE_CAPABILITY,
   CHANNEL_SEEN_SUBTASKS_CAPABILITY,
   CHANNEL_TASK_CANCEL_CAPABILITY,
+  CHANNEL_TASK_RETRY_CAPABILITY,
   CHANNEL_TASK_WAITS_CAPABILITY,
   CHANNEL_TASK_WAITS_V2_CAPABILITY,
   CHAT_COLORS_CAPABILITY,
@@ -475,9 +521,12 @@ export {
   CUSTOM_PROVIDER_EDIT_CAPABILITY,
   CUSTOM_PROVIDER_HARNESS_CAPABILITY,
   CUSTOM_PROVIDER_HARNESS_CHOICE_CAPABILITY,
+  CUSTOM_WIDGETS_CAPABILITY,
   DASHBOARD_CAPABILITY,
+  DASHBOARD_PAGES_CAPABILITY,
   DISCORD_ACCESS_CAPABILITY,
   EVENTS_CAPABILITY,
+  FEEDBACK_CHECK_CAPABILITY,
   FEEDBACK_WITHDRAW_CAPABILITY,
   FOCUS_USE_CAPABILITY,
   HOST_ADMIN_CAPABILITY,
@@ -496,6 +545,7 @@ export {
   INSTANCE_TRANSFER_CAPABILITY,
   INSTANCE_TRANSFER_CHUNKS_CAPABILITY,
   INSTANCE_TRANSFER_FULL_COPY_CAPABILITY,
+  INSTANCE_TRANSFER_LARGE_CAPABILITY,
   LARGE_AGENT_LISTS_CAPABILITY,
   LIBRARY_FOLDERS_CAPABILITY,
   LIBRARY_FOLDERS_EVENTS_CAPABILITY,
@@ -510,6 +560,7 @@ export {
   MCP_SIGN_IN_CAPABILITY,
   MEDIA_APPROVAL_CHOICE_CAPABILITY,
   MEDIA_APPROVAL_CREDITS_CAPABILITY,
+  MEMBER_MESSAGE_STATS_CAPABILITY,
   MEMORY_REVIEW_CAPABILITY,
   MESSAGE_DELETE_CAPABILITY,
   MESSAGE_PINS_CAPABILITY,
@@ -519,6 +570,7 @@ export {
   NEAR_WALLET_CAPABILITY,
   ONEPASSWORD_CONNECTOR_CAPABILITY,
   OPENBOT_CREDITS_EVENTS_CAPABILITY,
+  OPENBOT_MCP_CAPABILITY,
   PASSWORD_MANAGERS_CAPABILITY,
   PENDING_APPROVAL_CAPABILITY,
   PHONE_FEEDBACK_CAPABILITY,
@@ -534,6 +586,7 @@ export {
   PROVIDER_MODEL_SOURCE_CAPABILITY,
   PROVIDER_SIGN_IN_RELAY_V2_CAPABILITY,
   PROVIDER_SIGN_OUT_CAPABILITY,
+  PROVIDER_SIGN_OUT_KEEPS_ACCOUNTS_CAPABILITY,
   PROVIDER_USAGE_RESET_CAPABILITY,
   PROVIDER_USE_CAPABILITY,
   PROVIDERS_ADMIN_CAPABILITY,
@@ -545,6 +598,9 @@ export {
   PUSH_NOTIFICATION_THREADS_CAPABILITY,
   PUSH_NOTIFICATIONS_CAPABILITY,
   QUIET_TURN_CAPABILITY,
+  ROUTINE_CALENDAR_CAPABILITY,
+  ROUTINE_CALENDAR_WORKFLOWS_CAPABILITY,
+  ROUTINE_CARDS_CAPABILITY,
   ROUTINE_CHECK_SCRIPTS_CAPABILITY,
   ROUTINE_FLOW_STOP_CAPABILITY,
   ROUTINE_FLOWS_CAPABILITY,
@@ -566,6 +622,7 @@ export {
   SIDEBAR_PINS_CAPABILITY,
   SIGN_IN_RELAY_CAPABILITY,
   SIGN_IN_RELAY_DEEP_LINK_CAPABILITY,
+  SIGN_IN_RELAY_RETURN_CAPABILITY,
   SKILL_LEARNING_CAPABILITY,
   SKILL_LIBRARY_CAPABILITY,
   SKILL_PROBLEMS_CAPABILITY,
@@ -576,6 +633,8 @@ export {
   STORAGE_DISK_CAPABILITY,
   STORAGE_USER_FILES_CAPABILITY,
   SYNC_CAPABILITY,
+  SYNC_LOG_META_CAPABILITY,
+  T3_CODE_CAPABILITY,
   TEAM_BROWSER_NAVIGATION_CAPABILITY,
   TEAM_BROWSER_VIEW_CAPABILITY,
   TEAM_BROWSER_VIEW_CLIPBOARD_CAPABILITY,
@@ -592,10 +651,12 @@ export {
   TEAM_MEMORY_CHANGES_CAPABILITY,
   TEAM_MESSAGE_CLIENT_ID_CAPABILITY,
   TEAM_NEAR_PAYMENT_CAPABILITY,
+  TEAM_PERSISTENT_REASONING_CAPABILITY,
   TEAM_PROMPT_DETAIL_CAPABILITY,
   TEAM_PROMPT_MULTI_SELECT_CAPABILITY,
   TEAM_REASONING_EFFORTS_CAPABILITY,
   TEAM_SUBAGENTS_CAPABILITY,
+  TEAM_TURN_STARTED_AT_CAPABILITY,
   TEAM_UI_BLOCK_AUTO_ANSWER_CAPABILITY,
   TEAM_UI_BLOCK_LOCATION_CAPABILITY,
   TEAM_UI_BLOCK_VAULT_CAPABILITY,
@@ -617,6 +678,7 @@ export {
   WATCH_RELAY_TEAM_CAPABILITY,
   WEBHOOK_AGENT_SECRET_CAPABILITY,
   WEBHOOK_DOMAIN_CAPABILITY,
+  WEBHOOK_SENDER_FORMATS_CAPABILITY,
   WEBHOOK_SENDER_SECRET_CAPABILITY,
   WEBHOOK_TESTS_CAPABILITY,
   WHATSAPP_CONNECTOR_CAPABILITY,
@@ -631,6 +693,7 @@ export {
   WORKFLOWS_CHATS_CAPABILITY,
   WORKFLOWS_CREDIT_MEDIA_CAPABILITY,
   WORKFLOWS_CREDIT_MEDIA_UNAVAILABLE_CAPABILITY,
+  WORKFLOWS_EMAIL_CAPABILITY,
   WORKFLOWS_GITHUB_CAPABILITY,
   WORKFLOWS_HIGGSFIELD_CAPABILITY,
   WORKFLOWS_MEDIA_ACCOUNT_CAPABILITY,
@@ -1046,6 +1109,52 @@ const TEAM_CAPABILITY_REGISTRY = [
   [USAGE_LIMIT_EVENT_CAPABILITY, V10],
   [GOOGLE_APPS_USAGE_CAPABILITY, V10],
   [GEMINI_LIVE_VOICE_CAPABILITY, V10],
+  [WORKFLOW_BUILDER_CAPABILITY, V10],
+  [AGENT_THREAD_REQUESTS_EVENTS_CAPABILITY, V10],
+  [DASHBOARD_NUMBER_FORMS_CAPABILITY, V10],
+  [CAPABILITY_SESSION_CAPABILITY, V10],
+  [FRAME_DEFLATE_CAPABILITY, V10],
+  [CONDITIONAL_READ_CAPABILITY, V10],
+  [SYNC_ONLY_RELOAD_CAPABILITY, V10],
+  [DASHBOARD_PAGES_CAPABILITY, V10],
+  [SYNC_LOG_META_CAPABILITY, V10],
+  [FEEDBACK_CHECK_CAPABILITY, V10],
+  [PROMPT_SUGGESTION_CAPABILITY, V10],
+  [INSTANCE_TRANSFER_LARGE_CAPABILITY, V10],
+  [TEAM_PERSISTENT_REASONING_CAPABILITY, V10],
+  [ANTIGRAVITY_ACCOUNT_CODE_SIGN_IN_CAPABILITY, V10],
+  [VOICE_AGENT_PREPARE_CAPABILITY, V10],
+  [CLIENT_COMPUTER_CAPABILITY, V10],
+  [WORKFLOWS_EMAIL_CAPABILITY, V10],
+  [VOICE_MESSAGE_AUDIO_CAPABILITY, V10],
+  [ROUTINE_CALENDAR_CAPABILITY, V10],
+  [BACKGROUND_COMPACTION_CAPABILITY, V10],
+  [MEMBER_MESSAGE_STATS_CAPABILITY, V10],
+  [CLIENT_COMPUTER_USE_CAPABILITY, V10],
+  [T3_CODE_CAPABILITY, V10],
+  [CHANNEL_TASK_RETRY_CAPABILITY, V10],
+  [OPENBOT_MCP_CAPABILITY, V10],
+  [AGENT_EMAIL_SEND_CAPABILITY, V10],
+  [SPOKEN_MESSAGE_CAPABILITY, V10],
+  [STOPPED_NOTICE_TURN_CAPABILITY, V10],
+  [CUSTOM_WIDGETS_CAPABILITY, V10],
+  [WEBHOOK_SENDER_FORMATS_CAPABILITY, V10],
+  [EMAIL_BCC_CAPABILITY, V10],
+  [TEAM_TURN_STARTED_AT_CAPABILITY, V10],
+  [CUSTOM_PROVIDER_MODEL_SETTINGS_CAPABILITY, V10],
+  [WORKFLOWS_CONCURRENCY_CAPABILITY, V10],
+  [ROUTINE_CALENDAR_WORKFLOWS_CAPABILITY, V10],
+  [APPROVAL_REQUEST_SCOPE_CAPABILITY, V10],
+  [EMAIL_LINKS_CAPABILITY, V10],
+  [PROVIDER_SIGN_OUT_KEEPS_ACCOUNTS_CAPABILITY, V10],
+  [NOTIFICATION_ONLY_MY_AGENTS_CAPABILITY, V10],
+  [FOLLOW_UPS_CAPABILITY, V10],
+  [GITHUB_ACCOUNTS_CAPABILITY, V10],
+  [SIGN_IN_RELAY_RETURN_CAPABILITY, V10],
+  [ROUTINE_CARDS_CAPABILITY, V10],
+  [AGENT_MEET_CAPABILITY, V10],
+  [AGENT_MEET_RECOVERY_CAPABILITY, V10],
+  [AGENT_MEET_MODEL_CAPABILITY, V10],
 ] as const satisfies readonly (readonly [string, TeamCapabilityPlacement])[];
 
 export const TEAM_CURRENT_CAPABILITIES = TEAM_CAPABILITY_REGISTRY.map(([capability]) => capability);
@@ -1056,6 +1165,10 @@ const TEAM_CAPABILITY_PLACEMENTS: ReadonlyMap<string, TeamCapabilityPlacement> =
 >(TEAM_CAPABILITY_REGISTRY);
 
 export type TeamCurrentCapability = (typeof TEAM_CURRENT_CAPABILITIES)[number];
+
+const TEAM_DESKTOP_CURRENT_CAPABILITIES: readonly TeamCurrentCapability[] = TEAM_CURRENT_CAPABILITIES.filter(
+  (capability) => capability !== SYNC_ONLY_RELOAD_CAPABILITY,
+);
 
 const TEAM_CURRENT_CAPABILITY_SET = new Set<string>(TEAM_CURRENT_CAPABILITIES);
 
@@ -1123,7 +1236,7 @@ export function teamWebRtcClientProtocol(
 
 export function teamCapabilitiesForProtocol(protocol: number | null | undefined): readonly TeamCurrentCapability[] {
   if (protocol === null || protocol === undefined || protocol < 7) return TEAM_BOOTSTRAP_CAPABILITIES;
-  if (protocol >= 10) return TEAM_CURRENT_CAPABILITIES;
+  if (protocol >= 10) return TEAM_DESKTOP_CURRENT_CAPABILITIES;
   if (protocol === 9) return TEAM_PROTOCOL_V10_BASELINE_CAPABILITIES;
   return protocol === 8 ? TEAM_PROTOCOL_V8_CURRENT_CAPABILITIES : TEAM_PROTOCOL_V7_CURRENT_CAPABILITIES;
 }

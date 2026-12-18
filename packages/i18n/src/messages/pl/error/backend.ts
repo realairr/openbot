@@ -243,7 +243,7 @@ export const messages = {
   "error.backend.routineIntervalTooShort":
     "Odstęp rutyny musi wynosić co najmniej {minutes} min. Użyj {minutes} min lub więcej albo harmonogramu dziennego, tygodniowego lub cron.",
   "error.backend.routineIntervalTooShortFixed":
-    "Odstęp rutyny musi wynosić co najmniej {minutes} min. Użyj {minutes} min lub więcej albo stałej godziny.",
+    "Odstępy między uruchomieniami rutyny muszą wynosić co najmniej {minutes} min. Użyj {minutes} min lub więcej albo stałej godziny.",
   "error.backend.routineCronTooOften": "Własne harmonogramy nie mogą uruchamiać się częściej niż co {minutes} min.",
   "error.backend.routineAnchorInvalid": "Punkt odniesienia odstępu rutyny jest nieprawidłowy.",
   "error.backend.routineNoOccurrence": "Harmonogram nie ma żadnego wystąpienia w ciągu najbliższych pięciu lat.",
@@ -302,6 +302,7 @@ export const messages = {
   "error.backend.mcpHeaderNameInvalid":
     "Nazwy nagłówków nie mogą zawierać spacji ani symboli, takich jak : ( ) /. Użyj nazwy takiej jak Authorization, a klucz lub token wpisz w polu Wartość.",
   "error.backend.mcpServerNoAnswer": "Serwer nie odpowiedział w ciągu {seconds} s.",
+  "error.backend.mcpServerNoAnswerWithOutput": "Serwer nie odpowiedział w ciągu {seconds} s. Napisał: {detail}",
   "error.backend.mcpSignInNotAccepted": "Serwer nie zaakceptował tego logowania.",
   "error.backend.mcpSignInGrantRefused":
     "Serwer nie zaakceptował logowania. Zaloguj się ponownie. Jeśli problem nie ustąpi, sprawdź, czy Twoje konto jest w tej samej witrynie lub regionie co ta aplikacja.",
@@ -354,7 +355,7 @@ export const messages = {
   "error.backend.mcpSignInRefused": "Strona logowania odmówiła dostępu. Zaloguj się ponownie.",
   "error.backend.mcpSignInResponseTimedOut": "Odpowiedź logowania nie dotarła na czas.",
   "error.backend.mcpSignInMetadataUnreadable":
-    "OpenBot nie mógł odczytać informacji o logowaniu tego serwera. Sprawdź adres serwera i spróbuj ponownie.",
+    "OpenBot nie mógł odczytać danych logowania tego serwera. Sprawdź adres serwera i spróbuj ponownie.",
   "error.backend.mcpSignInAnswerUnreadable":
     "Serwer logowania wysłał odpowiedź, której OpenBot nie może odczytać. Jeśli usługa daje Ci klucz API lub token, dodaj go w ustawieniach tego serwera, a potem ponownie przetestuj połączenie.",
   "error.backend.mcpServerExited":
@@ -432,10 +433,20 @@ export const messages = {
   "error.backend.libraryFolderMoveInvalid": "Tego folderu nie można tam przenieść.",
   "error.backend.dashboardCardLimit": "Pulpit może mieć tylko {limit} kart.",
   "error.backend.dashboardCardGone": "Karta nie istnieje lub została już usunięta.",
+  "error.backend.customWidgetLimit": "Limit widżetów ekranu głównego na tym serwerze to {limit}.",
+  "error.backend.customWidgetGone": "Widżet nie istnieje lub został już usunięty.",
+  "error.backend.customWidgetPictureGone": "Obraz widżetu nie istnieje lub został już zastąpiony.",
   "error.backend.dashboardCardSize": "Karta nie może mieć tego rozmiaru.",
   "error.backend.dashboardChart": "Wykres na karcie jest nieprawidłowy.",
   "error.backend.dashboardContent": "Tytuł lub treść karty jest pusta albo za długa.",
   "error.backend.dashboardRefresh": "Automatyczna aktualizacja wymaga polecenia i odstępu od 10 sekund do 1 dnia.",
+  "error.backend.dashboardPageLimit": "Pulpit może mieć tylko {limit} stron.",
+  "error.backend.dashboardPageGone": "Strona nie istnieje lub została już usunięta.",
+  "error.backend.dashboardPagePublishUnavailable": "Zaloguj się do OpenBot, aby opublikować stronę.",
+  "error.backend.dashboardPageContent":
+    "Tytuł lub tekst strony jest pusty albo za długi, albo jej źródła lub rutyna są nieprawidłowe.",
+  "error.backend.dashboardPageMasked":
+    "OpenBot ukrywa sekrety, gdy pokazuje stronę, i ukryłby część tego tekstu, na przykład wartość pola o nazwie key. Zmień nazwę pola lub usuń sekret, a potem zapisz stronę ponownie.",
   "error.backend.workflowFolderLimit": "Serwer może mieć maksymalnie {limit} folderów przepływów pracy.",
   "error.backend.workflowFolderPlacementLimit": "W folderach jest za dużo przepływów pracy.",
   "error.backend.sectionNameDuplicate": "Nazwy sekcji muszą być unikalne.",
@@ -595,4 +606,5 @@ export const messages = {
     "OpenBot nie mógł połączyć się z https://{domain}. Sprawdź rekord DNS i certyfikat TLS, a potem spróbuj ponownie.",
   "error.backend.webhookDomainNotForwarded":
     "{domain} nie wysyła żądań webhooków bez zmian do hooks.openbot.run. Sprawdź proxy, a potem spróbuj ponownie.",
+  "error.backend.dashboardPageChanged": "Strona pulpitu się zmieniła. Sprawdź ją i spróbuj ponownie.",
 } as const satisfies PartialTranslation<typeof source>;

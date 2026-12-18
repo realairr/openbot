@@ -38,7 +38,27 @@ export const messages = {
   "mobile.settings.billing.status.pastDue": "Pago fallido",
   "mobile.settings.billing.status.unpaid": "Sin pagar",
   "mobile.settings.billing.status.paused": "En pausa",
+  "mobile.settings.credits.title": "Créditos",
   "mobile.settings.credits.useLoadFailed": "No se pudo cargar la configuración de créditos de este servidor.",
+  "mobile.settings.credits.balances": "Saldos de servidores",
+  "mobile.settings.credits.search": "Buscar servidores",
+  "mobile.settings.credits.noMatches": "No hay servidores que coincidan",
+  "mobile.settings.credits.current": "Este servidor",
+  "mobile.settings.credits.switch": "Cambiar a este servidor",
+  "mobile.settings.credits.settings": "Ajustes de créditos",
+  "mobile.settings.credits.viewAll": "Ver todos los saldos",
+  "mobile.settings.credits.onServers": {
+    one: "{amount} servidor tiene créditos",
+    other: "{amount} servidores tienen créditos",
+  },
+  "mobile.settings.credits.yours": "Cuenta personal",
+  "mobile.settings.credits.move.serverHas": {
+    one: "{name} tiene {amount} crédito",
+    other: "{name} tiene {amount} créditos",
+  },
+  "mobile.settings.credits.move.from": "Desde",
+  "mobile.settings.credits.move.to": "A",
+  "mobile.settings.credits.move.swap": "Cambiar dirección",
   "mobile.settings.support.help": "Obtener ayuda",
   "mobile.settings.support.discord": "Abrir un ticket en Discord",
   "mobile.settings.support.discordHint": "La forma más rápida de obtener ayuda",
@@ -122,7 +142,7 @@ export const messages = {
   "mobile.settings.appearance.messageColorSaturation": "Saturación",
   "mobile.settings.appearance.messageColorLightness": "Luminosidad",
   "mobile.settings.appearance.messageColorFooter":
-    "Con Color del agente, tus mensajes en el chat de un agente usan su color. Con Color personalizado, tus mensajes en todos los chats usan el color que elijas. El color del texto cambia para que siga siendo legible.",
+    "Con Color del agente, tus mensajes en el chat de un agente usan su color. Con Color personalizado, tus mensajes en todos los chats usan el color que elijas. El color personalizado es el color de chat de tu cuenta: tus otros dispositivos y las personas de tus servidores también lo ven. El color del texto cambia para que siga siendo legible.",
   "mobile.settings.appearance.bubbleStyle": "Estilo de burbuja",
   "mobile.settings.appearance.bubbleStyleSolid": "Sólido",
   "mobile.settings.appearance.bubbleStyleTint": "Tenue",
@@ -280,6 +300,9 @@ export const messages = {
   "mobile.settings.notificationRules.kind.channelHint": "Un mensaje nuevo en un canal al que te uniste.",
   "mobile.settings.notificationRules.kind.thread": "Respuestas en hilos",
   "mobile.settings.notificationRules.kind.threadHint": "Una respuesta en un hilo secundario que sigues.",
+  "mobile.settings.notificationRules.onlyMyAgents": "Solo mis agentes",
+  "mobile.settings.notificationRules.onlyMyAgentsFooter":
+    "Silencia los agentes que un rol da solo a otros miembros. También silencia sus preguntas y aprobaciones.",
   "mobile.settings.notificationRules.exceptionsTitle": "Excepciones",
   "mobile.settings.notificationRules.exceptionsFooter":
     "Un agente, un servidor o un canal puede tener sus propios tipos, dispositivos y silencio.",
@@ -582,9 +605,11 @@ export const messages = {
   "mobile.settings.voice.models.description.parakeetUltra":
     "Menos errores que Parakeet v3, en los mismos 25 idiomas europeos.",
   "mobile.settings.voice.models.description.zipformerThai": "Solo tailandés. Pequeño y rápido.",
+  "mobile.settings.voice.models.description.lomasubOpen": "Solo tailandés. Menos errores que Zipformer Thai.",
   "mobile.settings.voice.models.description.senseVoice": "Chino, cantonés, japonés, coreano e inglés. Rápido.",
   "mobile.settings.voice.recognition.parakeetUltra": "Parakeet Ultra",
   "mobile.settings.voice.recognition.zipformerThai": "Zipformer Thai",
+  "mobile.settings.voice.recognition.lomasubOpen": "Lomasub-open",
   "mobile.settings.voice.recognition.senseVoice": "SenseVoice Small",
   "mobile.settings.voice.models.description.scribe": "Más de 90 idiomas. Envía tu voz a ElevenLabs.",
   "mobile.settings.voice.models.description.serverListen":
@@ -639,14 +664,9 @@ export const messages = {
   "mobile.settings.voice.server.removeFailed": "No se pudo quitar el servidor de voz.",
   "mobile.settings.voice.elevenLabs.recognitionFooter":
     "OpenBot transmite tu voz a ElevenLabs con un token de un solo uso, y ElevenLabs lo cobra en tu cuenta. La clave se queda en este teléfono.",
-  "mobile.settings.agents.title": "Agentes",
-  "mobile.settings.agents.serversFooter":
-    "Elige un servidor. Aquí solo aparecen los servidores en los que eres propietario o administrador.",
   "mobile.settings.agents.offline": "Conéctate a este servidor para cambiar los ajustes de sus agentes.",
   "mobile.settings.agents.loadFailed": "No se pudieron leer los agentes.",
   "mobile.settings.agents.defaults": "Predeterminados",
-  "mobile.settings.agents.defaultsFooter": "Los agentes siguen estos valores, salvo que los cambies para un agente.",
-  "mobile.settings.agents.value": "Predeterminado: {value}",
   "mobile.settings.agents.on": "Activado",
   "mobile.settings.agents.off": "Desactivado",
   "mobile.settings.agents.count": "Activado para {on} de {total}",

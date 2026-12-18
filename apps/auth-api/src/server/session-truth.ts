@@ -3,6 +3,7 @@ import type { AccountLive } from "./account-live-object";
 import { type ActivityKind, activityTruthMode } from "./activity-truth";
 import { primaryD1 } from "./observed-d1";
 import { currentRequestContinent } from "./request-continent";
+import { SESSION_CHANGES_STALE_MS } from "./session-cache";
 import { fillSessionDirectory, type SessionTokenKind } from "./session-directory";
 import { laterUtcDay, SESSION_ACTIVITY_UPDATE_INTERVAL_MS, SESSION_IDLE_TIMEOUT_MS } from "./session-policy";
 import {
@@ -18,7 +19,7 @@ import {
 } from "./session-truth-store";
 import {
   sendTruthCounts,
-  TRUTH_COUNTER_SINK_FLUSH_MS,
+  TRUTH_COUNTER_SEND_MS,
   type TruthCounterBindings,
   truthCounterDay,
   truthCounterSink,
@@ -73,6 +74,7 @@ interface SessionTruthReadInput {
 
 interface SessionTruthAnswerInput extends SessionTruthReadInput {
   readonly createdAt: number | null;
+  readonly shared?: boolean;
 }
 
 interface SessionTruthWatchInput {
@@ -128,6 +130,7 @@ class SessionTruthError extends Schema.TaggedError<SessionTruthError>()("Session
 const SESSION_TRUTH_CALL_LIMIT = "2 seconds";
 const SESSION_TRUTH_CRON_CALL_LIMIT = "5 seconds";
 const SESSION_TRUTH_SLOW_CALL_MS = 2_000;
+const SESSION_TRUTH_JOIN_MS = 2_000;
 const SESSION_TRUTH_CONCURRENCY = 6;
 const SESSION_TRUTH_DIRECT_SYNC_LIMIT = 300;
 const SESSION_TRUTH_AUTH_LIMIT = 500;
@@ -154,7 +157,8 @@ const ACTIVITY_USES_KEPT = 10_000;
 const ACTIVITY_DAY_MS = 24 * 60 * 60_000;
 const DIRECTORY_KINDS: readonly SessionTokenKind[] = ["auth", "watch"];
 
-const SNAPSHOT_USER_SQL = "SELECT id, email, name, avatar_url, analytics_enabled, chat_color FROM users WHERE id = ?";
+const SNAPSHOT_USER_SQL =
+  "SELECT id, email, name, avatar_url, analytics_enabled, chat_color, follow_up_preferences FROM users WHERE id = ?";
 const SNAPSHOT_AUTH_SQL = `SELECT a.id, a.token_hash, a.created_at, a.expires_at, a.last_used_at, a.revoked_at,
   m.device_id, m.device_name, m.platform, m.connect_link_host_id
 FROM auth_sessions a LEFT JOIN mobile_auth_sessions m ON m.session_id = a.id
@@ -193,7 +197,7 @@ const SWEEP_USERS_SQL = "SELECT DISTINCT user_id FROM auth_sessions WHERE user_i
 const LAST_USER_CHANGE_SQL = "SELECT COALESCE(MAX(id), 0) AS id FROM auth_session_changes";
 const USER_CHANGES_SQL = "SELECT id, kind, subject_id FROM auth_session_changes WHERE id > ? ORDER BY id LIMIT ?";
 const READ_CHECK_SQL = `SELECT a.revoked_at, a.expires_at, u.email, u.name, u.avatar_url, u.analytics_enabled, u.chat_color,
-  u.updated_at, EXISTS (SELECT 1 FROM mobile_auth_sessions m WHERE m.session_id = a.id) AS mobile
+  u.follow_up_preferences, u.updated_at, EXISTS (SELECT 1 FROM mobile_auth_sessions m WHERE m.session_id = a.id) AS mobile
 FROM auth_sessions a JOIN users u ON u.id = a.user_id WHERE a.id = ? AND a.user_id = ?`;
 
 interface AuthSnapshotRow {
@@ -229,6 +233,7 @@ interface ReadCheckRow {
   avatar_url: string | null;
   analytics_enabled: number | null;
   chat_color: string | null;
+  follow_up_preferences: string | null;
   updated_at: number;
   mobile: number;
 }
@@ -328,6 +333,38 @@ function truthObject(namespace: DurableObjectNamespace<AccountLive>, userId: str
   return namespace.get(namespace.idFromName(userId));
 }
 
+type ObjectSessionRead = Awaited<ReturnType<ReturnType<typeof truthObject>["sessionTruthRead"]>>;
+
+const objectSessionReads = new WeakMap<
+  DurableObjectNamespace<AccountLive>,
+  Map<string, { readonly read: Promise<ObjectSessionRead>; readonly startedAt: number }>
+>();
+
+function joinedSessionRead(
+  namespace: DurableObjectNamespace<AccountLive>,
+  userId: string,
+  sessionId: string,
+  now: number,
+): Promise<ObjectSessionRead> {
+  let reads = objectSessionReads.get(namespace);
+  if (!reads) {
+    reads = new Map();
+    objectSessionReads.set(namespace, reads);
+  }
+  const key = JSON.stringify([userId, sessionId]);
+  const startedAt = Date.now();
+  const current = reads.get(key);
+  if (current && startedAt - current.startedAt < SESSION_TRUTH_JOIN_MS) return current.read;
+  const read = (async () => await truthObject(namespace, userId).sessionTruthRead(sessionId, now))();
+  const entry = { read, startedAt };
+  reads.set(key, entry);
+  const settled = () => {
+    if (reads.get(key) === entry) reads.delete(key);
+  };
+  read.then(settled, settled);
+  return read;
+}
+
 function retryDelay(attempts: number): number {
   const base = Math.min(SESSION_TRUTH_RETRY_MAX_MS, SESSION_TRUTH_RETRY_BASE_MS * 2 ** attempts);
   return Math.round(base / 2 + Math.random() * (base / 2));
@@ -412,7 +449,7 @@ function countNow(database: D1Database, now: number, kind: string, count = 1): E
 }
 
 function countFlushMs(bindings: SessionTruthBindings) {
-  return truthCounterSink(bindings) ? TRUTH_COUNTER_SINK_FLUSH_MS : SESSION_TRUTH_COUNT_FLUSH_MS;
+  return truthCounterSink(bindings) ? TRUTH_COUNTER_SEND_MS : SESSION_TRUTH_COUNT_FLUSH_MS;
 }
 
 function countLater(bindings: SessionTruthBindings, now: number, kind: string): Effect.Effect<void> {
@@ -536,6 +573,7 @@ function objectAnswer<R extends ObjectAnswerRead>(
   schedule: SessionTruthSchedule,
   input: { userId: string; now: number; createdAt: number | null; changedSince: (at: number) => boolean },
   readObject: () => Promise<R>,
+  rereadObject: () => Promise<R> = readObject,
 ): Effect.Effect<Extract<R, { state: "valid" }> | null, SessionTruthError> {
   const counted = (kind: string) => schedule(countLater(bindings, input.now, `object.${kind}`));
   const isValid = (read: R): read is Extract<R, { state: "valid" }> => read.state === "valid";
@@ -555,7 +593,7 @@ function objectAnswer<R extends ObjectAnswerRead>(
     }
     counted(`repair.${reason}`);
     rememberRepair(input.userId, yield* syncUser(bindings.DB, namespace, input.userId, SESSION_TRUTH_CALL_LIMIT));
-    const second = yield* objectCall(readObject);
+    const second = yield* objectCall(rereadObject);
     if (isValid(second)) return second;
     if (second.state === "unsynced" || second.state === "stale") {
       return yield* new SessionTruthError({ reason: "object" });
@@ -571,12 +609,13 @@ function sameUser(row: ReadCheckRow, user: SessionTruthUser): boolean {
     row.name === user.name &&
     row.avatar_url === user.avatar_url &&
     row.analytics_enabled === user.analytics_enabled &&
-    row.chat_color === user.chat_color
+    row.chat_color === user.chat_color &&
+    row.follow_up_preferences === user.follow_up_preferences
   );
 }
 
 function readDifference(row: ReadCheckRow | null, session: SessionTruthValid, now: number): string | null {
-  const settled = now - SESSION_TRUTH_SETTLE_MS;
+  const settled = now - Math.max(SESSION_TRUTH_SETTLE_MS, SESSION_CHANGES_STALE_MS);
   if (!row) return "read.missing";
   if (row.revoked_at !== null) return row.revoked_at <= settled ? "read.revoked" : null;
   if (row.expires_at <= now) return "read.expired";
@@ -735,7 +774,7 @@ export function sessionTruth(
     objectCall<SessionTruthRead>(async () => {
       const at = readAt();
       const started = Date.now();
-      const { ageMs, ...answer } = await truthObject(namespace, userId).sessionTruthRead(sessionId, now);
+      const { ageMs, ...answer } = await joinedSessionRead(namespace, userId, sessionId, now);
       const took = Date.now() - started;
       schedule(countLater(bindings, now, `read.ms.${at}.${latencyBucket(took)}`));
       if (ageMs <= took) schedule(countLater(bindings, now, `read.cold.${at}`));
@@ -787,14 +826,17 @@ export function sessionTruth(
     source,
     activity: sessionActivity(bindings, schedule),
     read: mode === "read" || source === "object" ? read : null,
-    answer: ({ userId, sessionId, now, changedSince, createdAt }) =>
-      objectAnswer(
+    answer: ({ userId, sessionId, now, changedSince, createdAt, shared }) => {
+      const ownRead = async () => await truthObject(namespace, userId).sessionTruthRead(sessionId, now);
+      return objectAnswer(
         bindings,
         namespace,
         schedule,
         { userId, now, createdAt, changedSince },
-        async () => await truthObject(namespace, userId).sessionTruthRead(sessionId, now),
-      ),
+        shared ? () => joinedSessionRead(namespace, userId, sessionId, now) : ownRead,
+        ownRead,
+      );
+    },
     watch: ({ userId, tokenHash, now, createdAt }) =>
       objectAnswer(
         bindings,

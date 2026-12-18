@@ -23,6 +23,27 @@ export const messages = {
   "settings.codeFont.title": "Lettertype voor code",
   "settings.codeFont.description": "Het lettertype van code, terminals en bestandspaden.",
   "settings.codeFont.default": "Standaard",
+  "settings.textWeight.title": "Tekstdikte",
+  "settings.textWeight.description": "Hoe dik de letters van de tekst zijn.",
+  "settings.textWeight.light": "Licht",
+  "settings.textWeight.regular": "Normaal",
+  "settings.textWeight.medium": "Medium",
+  "settings.letterSpacing.title": "Letterafstand",
+  "settings.letterSpacing.description": "De ruimte tussen de letters van de tekst.",
+  "settings.letterSpacing.tight": "Smal",
+  "settings.letterSpacing.regular": "Normaal",
+  "settings.letterSpacing.wide": "Breed",
+  "settings.chatTextSize.title": "Tekstgrootte in chats",
+  "settings.chatTextSize.description": "De grootte van de berichttekst in chats.",
+  "settings.chatTextSize.small": "Klein",
+  "settings.chatTextSize.regular": "Normaal",
+  "settings.chatTextSize.large": "Groot",
+  "settings.chatTextSize.larger": "Groter",
+  "settings.chatLineSpacing.title": "Regelafstand in chats",
+  "settings.chatLineSpacing.description": "De ruimte tussen de regels van chatberichten.",
+  "settings.chatLineSpacing.compact": "Compact",
+  "settings.chatLineSpacing.regular": "Normaal",
+  "settings.chatLineSpacing.relaxed": "Ruim",
   "settings.motion.title": "Beweging",
   "settings.backgroundBlur.title": "Achtergrondvervaging",
   "settings.backgroundBlur.description":
@@ -30,6 +51,9 @@ export const messages = {
   "settings.movingFaces.title": "Bewegende agentgezichten",
   "settings.movingFaces.description":
     "Agentgezichten knipperen en bewegen. Staan eerst stil op een computer zonder GPU.",
+  "settings.iconAnimations.title": "Pictogramanimaties",
+  "settings.iconAnimations.description":
+    "Pictogrammen springen op als je de aanwijzer over een bedieningselement beweegt.",
   "settings.startupAnimation.title": "Startanimatie",
   "settings.startupAnimation.description": "Toon de agentanimatie terwijl OpenBot opent.",
   "settings.logoColor.title": "Logokleur",
@@ -98,7 +122,10 @@ export const messages = {
   "settings.keepRunning.title": "Laat OpenBot op de achtergrond draaien",
   "settings.keepRunning.description": "Laat actieve taken doorlopen nadat je het venster sluit.",
   "settings.menuBar.title": "OpenBot in de menubalk tonen",
-  "settings.menuBar.description": "Open of stop OpenBot via een symbool in de menubalk.",
+  "settings.menuBar.description": "Stel een vraag over het scherm of open OpenBot via de menubalk.",
+  "settings.showInDock.title": "OpenBot in het Dock tonen",
+  "settings.showInDock.description":
+    "Als dit uit staat, zie je het Dock-symbool alleen zolang er een OpenBot-venster open is.",
   "settings.keepAwake.title": "Houd deze computer wakker",
   "settings.keepAwake.description":
     "Routines starten op tijd zolang de computer op netstroom is aangesloten. Het scherm kan nog steeds uitgaan.",
@@ -228,6 +255,10 @@ export const messages = {
     "Zet elk soort melding aan dat je wilt. Dit is de standaard voor alle servers, agents en kanalen.",
   "settings.notificationRules.groupNeedsMe": "Als een agent mij nodig heeft",
   "settings.notificationRules.groupUpdates": "Updates",
+  "settings.notificationRules.groupAgents": "Agents",
+  "settings.notificationRules.onlyMyAgents": "Alleen mijn agents",
+  "settings.notificationRules.onlyMyAgentsDetail":
+    "Demp de agents die een rol alleen aan andere leden geeft. Dit dempt ook hun vragen en goedkeuringen.",
   "settings.notificationRules.kindInput": "Vragen",
   "settings.notificationRules.kindInputDetail": "Een agent vraagt je iets en wacht.",
   "settings.notificationRules.kindApproval": "Goedkeuringen",
@@ -405,6 +436,13 @@ export const messages = {
     "Aan: metadata over gebruik en betrouwbaarheid gaat met je account-ID en e-mailadres naar de zelfgehoste analyse van OpenBot, met de websites die jij en je agents bezoeken, het gebruik van tools en een dagelijks overzicht van je installatie. Uit: alleen basisgebruik, zoals beurten en aantallen tokens, gaat met een willekeurige installatie-ID. Chats, bestanden en prompts worden nooit verstuurd.",
   "settings.analytics.webDescription":
     "Aan: metadata over gebruik en betrouwbaarheid gaat met je account-ID en e-mailadres naar de zelfgehoste analyse van OpenBot. Uit: dezelfde metadata gaat alleen met een willekeurige installatie-ID. Chats, bestanden en prompts worden nooit verstuurd. Deze instelling geldt voor deze browser.",
+  "settings.telemetryOff.title": "Alle telemetrie uitzetten",
+  "settings.telemetryOff.description":
+    "Deze app en de server op deze computer sturen geen gebruiksgegevens en geen foutrapporten. OpenBot verwijdert de willekeurige installatie-ID.",
+  "settings.telemetryOff.confirmTitle": "Alle telemetrie uitzetten?",
+  "settings.telemetryOff.confirmDescription":
+    "OpenBot stuurt geen gebruiksgegevens en foutrapporten meer van deze app en van de server op deze computer. Als er iets misgaat, zien we het niet en lossen we het minder snel op.",
+  "settings.telemetryOff.confirm": "Uitzetten",
   "settings.tab.general.title": "Algemeen",
   "settings.tab.general.description": "Bepaal hoe chats werken en wat OpenBot deelt.",
   "settings.tab.agents.title": "Agents",
@@ -666,6 +704,8 @@ export const messages = {
   "settings.profile.sessions.kind.hostedServer": "Gehoste server",
   "settings.profile.sessions.hostedServerNote":
     "Verbreken logt de server uit. Start de server opnieuw om hem weer in te loggen.",
+  "settings.profile.sessions.hostedServerPoolNote":
+    "Deze server blijft ingelogd. Open Facturering om hem te verwijderen.",
   "settings.profile.sessions.details": "{kind} · Ingelogd {signedIn} · Laatst actief {lastActive}",
   "settings.profile.sessions.disconnectLabel": "Verbreek sessie {name} van {signedIn}",
   "settings.profile.sessions.loadFailed": "Kan accountsessies niet laden. Probeer het opnieuw.",
@@ -714,9 +754,9 @@ export const messages = {
     "OpenBot start opnieuw met een gedownloade update wanneer de agents inactief zijn. Leden van je servers worden kort losgekoppeld.",
   "settings.updates.idleRestart.title": "OpenBot opnieuw starten",
   "settings.updates.idleRestart.relaunchDescription":
-    "OpenBot start opnieuw wanneer geen agent werkt. Routines blijven tot dan draaien.",
+    "OpenBot start opnieuw op als geen enkele agent aan het werk is. Routines blijven tot dan draaien.",
   "settings.updates.idleRestart.updateDescription":
-    "OpenBot installeert {target} wanneer geen agent werkt. Routines blijven tot dan draaien.",
+    "OpenBot installeert {target} als geen enkele agent aan het werk is. Routines blijven tot dan draaien.",
   "settings.updates.idleRestart.relaunch": "Herstart bij inactiviteit",
   "settings.updates.idleRestart.update": "Installeer bij inactiviteit",
   "settings.updates.allowRemote.title": "Sta updates van serverleden toe",
@@ -836,6 +876,8 @@ export const messages = {
   "settings.voice.pause.description":
     "In een spraakgesprek verstuurt OpenBot je woorden als je zo lang niet spreekt. Kies een langere pauze als je langzaam spreekt of stopt om na te denken. Codex live spraak vindt het einde zelf.",
   "settings.voice.pause.seconds": "{seconds} s",
+  "settings.voice.pause.custom": "Aangepast",
+  "settings.voice.pause.range": "Voer een waarde van {min} tot {max} seconden in.",
   "settings.voice.loadFailed": "Kan de spraakmodellen niet lezen.",
   "settings.voice.saveFailed": "Kan de spraakinstelling niet opslaan. Probeer het opnieuw.",
   "settings.voice.downloadFailed": "Kan de download niet starten. Probeer het opnieuw.",
@@ -878,17 +920,27 @@ export const messages = {
   "settings.voice.speech.sample": "Hallo. Zo klinken je antwoorden.",
   "settings.voice.speech.listenFailed": "Kan het voorbeeld niet afspelen.",
   "settings.voice.live.section": "Live spraak",
-  "settings.voice.talk.section": "Spraakgesprek",
-  "settings.voice.talkKey.title": "Toets om te praten",
-  "settings.voice.talkKey.description": "Houd deze toetsen ingedrukt om te praten in een spraakgesprek.",
-  "settings.voice.talkKey.change": "Toets om te praten wijzigen",
-  "settings.voice.talkKey.recording": "Druk op de toetsen",
-  "settings.voice.talkKey.refused": "Voeg nog een toets toe",
-  "settings.voice.talkKey.reset": "Herstellen",
+  "settings.voice.talk.section": "Gesproken gesprek",
+  "settings.voice.talkKey.title": "Praattoets",
+  "settings.voice.talkKey.description": "Houd deze toetsen ingedrukt om in een spraakgesprek te praten.",
+  "settings.voice.talkKey.change": "De toets om te praten wijzigen",
+  "settings.voice.talkKey.recording": "Druk de toetsen in",
+  "settings.voice.talkKey.refused": "Voeg een extra toets toe",
+  "settings.voice.talkKey.reset": "Opnieuw instellen",
   "settings.tab.keyboard.title": "Toetsenbord",
   "settings.tab.keyboard.description": "Wijzig de sneltoetsen op dit apparaat.",
   "settings.shortcuts.section": "Sneltoetsen",
   "settings.shortcuts.fixed.section": "Vaste sneltoetsen",
+  "settings.shortcuts.command.readSelection": "Geselecteerde tekst voorlezen",
+  "settings.shortcuts.readSelection.description":
+    "Selecteer tekst in een app en klik op het luidsprekerpictogram. Je kunt het voorlezen ook starten of stoppen met de sneltoets. OpenBot downloadt zo nodig Supertonic 3 (145 MB).",
+  "settings.shortcuts.readSelection.permission":
+    "Geef OpenBot toegang via Systeeminstellingen > Privacy en beveiliging > Toegankelijkheid.",
+  "settings.shortcuts.readSelection.empty":
+    "Selecteer tekst in een app die toegang tot de selectie toestaat en probeer het opnieuw.",
+  "settings.shortcuts.readSelection.tooLong": "Selecteer maximaal 100.000 tekens tegelijk.",
+  "settings.shortcuts.readSelection.unsupported": "Supertonic kan deze taal niet voorlezen.",
+  "settings.shortcuts.readSelection.failed": "Kan de geselecteerde tekst niet voorlezen.",
   "settings.shortcuts.command.newThread": "Nieuwe thread",
   "settings.shortcuts.command.previousThread": "Vorige thread",
   "settings.shortcuts.command.nextThread": "Volgende thread",
@@ -902,6 +954,7 @@ export const messages = {
   "settings.shortcuts.command.showShortcuts": "Sneltoetsen tonen",
   "settings.shortcuts.command.openSettings": "Instellingen openen",
   "settings.shortcuts.command.stopAllAgents": "Alle agents stoppen",
+  "settings.shortcuts.command.switchAgent": "Agent wisselen",
   "settings.shortcuts.command.switchServer": "Server wisselen",
   "settings.shortcuts.command.zoom": "Zoom",
   "settings.shortcuts.refused.invalid": "Voeg een speciale toets toe",
@@ -955,10 +1008,13 @@ export const messages = {
     "Trager. 30 talen, ook Chinees gemengd met Engels. Herkent zelf de gesproken taal.",
   "settings.voice.model.senseVoice.description": "Snel. Chinees, Kantonees, Japans, Koreaans en Engels.",
   "settings.voice.model.zipformerThai.description": "Snel. Alleen Thai. Kleine download.",
+  "settings.voice.model.lomasubOpen.description": "Minder fouten dan Zipformer Thai. Alleen Thai. Langzamer.",
   "settings.voice.language.findsItself":
     "Dit model herkent zelf de gesproken taal. Gebruik Whisper, Cohere of ElevenLabs om een taal in te stellen.",
   "settings.voice.language.thaiOnly":
     "Zipformer Thai herkent alleen Thai. Gebruik Whisper, Cohere of ElevenLabs om een taal in te stellen.",
+  "settings.voice.language.lomasubThaiOnly":
+    "Lomasub-open herkent alleen Thai. Gebruik Whisper, Cohere of ElevenLabs om een taal in te stellen.",
   "settings.voice.languages.title": "Voorkeurstalen",
   "settings.voice.languages.description": "Modellen die deze talen goed kennen, staan bovenaan, als voorgesteld.",
   "settings.voice.languages.edit": "Voorkeurstalen bewerken",
@@ -1132,4 +1188,6 @@ export const messages = {
   "settings.googleApps.apps.title": "Per app",
   "settings.googleApps.apps.description": "Alle Google-accounts en leden op deze server.",
   "settings.googleApps.apps.bar": "{app}: {calls} in {month}",
+  "settings.googleApps.tierNotice":
+    "Google wijzigt op {date} zijn beleid voor deze apps. Vanaf die datum kunnen de gratis aanroepen en de prijzen veranderen.",
 } as const satisfies PartialTranslation<typeof source>;

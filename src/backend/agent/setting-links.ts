@@ -140,7 +140,7 @@ const SETTING_LINKS: Record<SettingLinkId, SettingLinkEntry> = {
   },
   "voice.read-replies": {
     title: "Read replies aloud",
-    place: `${APP} > Voice`,
+    place: `On a computer: ${APP} > Voice. The phone app has no switch that reads replies aloud automatically: there, the user touches and holds one reply, then taps Read aloud.`,
     about: "When the user dictates a message, OpenBot reads the agent's reply aloud.",
     words: "text to speech tts speak voice output read aloud audio say cloud elevenlabs xai api key",
   },
@@ -534,6 +534,15 @@ const SERVER_PLACES: readonly ServerPlaceEntry[] = [
       "Only the owner or an admin. On: Claude agents load the CLAUDE.md, skills, agents, hooks and plugins from ~/.claude on that server. Off, the default: each turn sends a shorter prompt. Workspace files load either way. A member asks the owner.",
     words: "claude code claude.md home user own personal setup config hooks plugins skills load",
     foundWithoutServerWord: ["claude"],
+  },
+  {
+    title: "Email",
+    place:
+      "On a computer, in the OpenBot app (also in a browser at openbot.run/app): the Email page. It is in More (the button after the page buttons at the top of the narrow bar on the left) > Email, and in that bar when it is pinned. With no mailbox, an owner or an admin sees Connect an email account on that page; with a mailbox, the mailbox menu at the top of the Mailboxes column has Add account. When Email is not there, an owner or an admin turns on Server settings > General > Email first. The phone app has no Email page.",
+    about:
+      "Only an owner or an admin connects a mailbox; a member asks them. Every member of the server reads and sends from it, and agents use it with their email tools. It needs an email account that signs in with a password over IMAP and SMTP. OpenBot finds the server settings of many providers; some providers, such as Gmail, need an app password (Make an app password). A provider that accepts only its own sign-in, such as Microsoft 365, cannot connect yet.",
+    words: "email emails mail mailbox mailboxes inbox inboxes imap smtp gmail",
+    foundWithoutServerWord: ["email", "mail", "mailbox", "inbox", "imap", "smtp", "gmail"],
   },
   {
     title: "Providers",

@@ -18,6 +18,7 @@ import {
   MarkerContent,
   MarkerIcon,
   MessageCircle,
+  MessagesSquare,
   Play,
   Puzzle,
   TriangleAlert,
@@ -25,22 +26,26 @@ import {
 } from "@openbot/ui";
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
-import { createSignal, createUniqueId, For, Show, untrack } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Show, untrack } from "solid-js";
 import { avatarHeadColor } from "../../bloub-avatar";
 import type {
   AgentMessageMarkerModel,
   AgentProfile,
   ChatActionMarkerModel,
   ChatActionMarkerStatus,
+  RoutineRunCardControls,
+  RoutineRunMarkerModel,
   RoutineRunMarkerTransition,
 } from "../../data";
 import { useText } from "../../text";
 import { prefersReducedMotion } from "../../utils";
 import { AgentAvatar } from "../agents/AgentAvatar";
 import type { AgentInstructionsFileCalls } from "./AgentInstructionsView";
+import { routineCards } from "./chat-grouping";
 import { formatChatTimestamp } from "./chat-timestamp";
 import { FeedbackSentCard } from "./FeedbackSentCard";
 import { InstructionsChangeActions } from "./InstructionsChangeActions";
+import { RoutineRunCard } from "./RoutineRunCard";
 import { MAIN_THREAD_ID } from "./threads/thread-types";
 
 interface ChatActionMarkerProps {
@@ -49,9 +54,12 @@ interface ChatActionMarkerProps {
   announce?: boolean | undefined;
   onOpenSkill?: ((skill: { skillId: string }) => void) | undefined;
   routineAvailable?: boolean | undefined;
+  hasRoutine?: ((marker: ChatActionMarkerModel) => boolean) | undefined;
   onSelectAgent: (agentId: string, tabId?: string) => void;
+  threadTitle?: ((taskId: string) => string | undefined) | undefined;
   onOpenRoutine?: ((routine: { routineId: string; name: string }) => void) | undefined;
   openRoutineThread?: ((routineId: string) => (() => void) | undefined) | undefined;
+  routineCard?: ((marker: RoutineRunMarkerModel) => RoutineRunCardControls) | undefined;
   routineRunFailure?: ((runId: string) => string | undefined) | undefined;
   onOpenHostedSite?: ((url: string) => void) | undefined;
   onOpenLink?: ((url: string) => void) | undefined;
@@ -66,7 +74,10 @@ interface ChatActionMarkerProps {
   onKeepWorking?: (() => void) | undefined;
 }
 
-export type ChangeMarkerActions = Pick<ChatActionMarkerProps, "onOpenSkill" | "instructions" | "onOpenInstructions">;
+export type ChangeMarkerActions = Pick<
+  ChatActionMarkerProps,
+  "hasRoutine" | "routineCard" | "onOpenRoutine" | "onOpenSkill" | "instructions" | "onOpenInstructions"
+>;
 
 type AgentMessageTextProps = Pick<ChatActionMarkerProps, "onToggleAgentMessage" | "agentMessageText">;
 
@@ -84,7 +95,7 @@ const STATUS_LABELS = {
 
 type SingleChatActionMarkerModel = Exclude<
   ChatActionMarkerModel,
-  { kind: "agent-message-group" } | { kind: "routine-run-group" } | { kind: "feedback-sent" }
+  { kind: "agent-message-group" } | { kind: "routine-run-group" | "routine-run-cards" } | { kind: "feedback-sent" }
 >;
 type FeedbackSentMarkerModel = Extract<ChatActionMarkerModel, { kind: "feedback-sent" }>;
 type AgentMessageGroupMarkerModel = Extract<ChatActionMarkerModel, { kind: "agent-message-group" }>;
@@ -104,12 +115,32 @@ function feedbackSent(marker: ChatActionMarkerModel): FeedbackSentMarkerModel | 
 }
 
 function singleMarker(marker: ChatActionMarkerModel): SingleChatActionMarkerModel | undefined {
-  return marker.kind === "agent-message-group" || marker.kind === "routine-run-group" || marker.kind === "feedback-sent"
+  return marker.kind === "agent-message-group" ||
+    marker.kind === "routine-run-group" ||
+    marker.kind === "routine-run-cards" ||
+    marker.kind === "feedback-sent"
     ? undefined
     : marker;
 }
 
 export function ChatActionMarker(props: ChatActionMarkerProps) {
+  const cards = createMemo(() => routineCards(props.marker));
+  return (
+    <Show when={cards()} fallback={<OtherChatActionMarker {...props} />}>
+      {(runs) => (
+        <RoutineRunCard
+          runs={runs()}
+          controls={props.routineCard}
+          failure={props.routineRunFailure}
+          hasRoutine={props.hasRoutine}
+          onOpenRoutine={props.onOpenRoutine}
+        />
+      )}
+    </Show>
+  );
+}
+
+function OtherChatActionMarker(props: ChatActionMarkerProps) {
   const drawnEntryCount = untrack(() => {
     if (props.announce) return 0;
     return agentMessageGroup(props.marker)?.messages.length ?? routineRunGroup(props.marker)?.runs.length ?? 1;
@@ -133,6 +164,7 @@ export function ChatActionMarker(props: ChatActionMarkerProps) {
                       onOpenSkill={props.onOpenSkill}
                       routineAvailable={props.routineAvailable}
                       onSelectAgent={props.onSelectAgent}
+                      threadTitle={props.threadTitle}
                       onOpenRoutine={props.onOpenRoutine}
                       openRoutineThread={props.openRoutineThread}
                       routineRunFailure={props.routineRunFailure}
@@ -198,6 +230,7 @@ export function ChatActionMarker(props: ChatActionMarkerProps) {
           agents={props.agents}
           drawnMessageCount={drawnEntryCount}
           onSelectAgent={props.onSelectAgent}
+          threadTitle={props.threadTitle}
           onToggleAgentMessage={props.onToggleAgentMessage}
           agentMessageText={props.agentMessageText}
         />
@@ -221,7 +254,9 @@ function MarkerGroup(
     drawnCount: number;
     agents: AgentProfile[];
     routineAvailable?: boolean | undefined;
+    hasRoutine?: ((marker: ChatActionMarkerModel) => boolean) | undefined;
     onSelectAgent: (agentId: string, tabId?: string) => void;
+    threadTitle?: ((taskId: string) => string | undefined) | undefined;
     onOpenRoutine?: ((routine: { routineId: string; name: string }) => void) | undefined;
     expanded?: boolean | undefined;
     onToggle?: (() => void) | undefined;
@@ -275,6 +310,7 @@ function MarkerGroup(
                         agents={props.agents}
                         routineAvailable={props.routineAvailable}
                         onSelectAgent={props.onSelectAgent}
+                        threadTitle={props.threadTitle}
                         onOpenRoutine={props.onOpenRoutine}
                         onToggleAgentMessage={props.onToggleAgentMessage}
                         agentMessageText={props.agentMessageText}
@@ -302,6 +338,7 @@ function AgentMessageGroupMarker(
     agents: AgentProfile[];
     drawnMessageCount: number;
     onSelectAgent: (agentId: string, tabId?: string) => void;
+    threadTitle?: ((taskId: string) => string | undefined) | undefined;
   },
 ) {
   const { t, format } = useText();
@@ -330,6 +367,7 @@ function AgentMessageGroupMarker(
       drawnCount={props.drawnMessageCount}
       agents={props.agents}
       onSelectAgent={props.onSelectAgent}
+      threadTitle={props.threadTitle}
       onToggleAgentMessage={props.onToggleAgentMessage}
       agentMessageText={props.agentMessageText}
       summary={(control) => (
@@ -375,6 +413,7 @@ function RoutineRunGroupMarker(props: {
   agents: AgentProfile[];
   drawnRunCount: number;
   routineAvailable?: boolean | undefined;
+  hasRoutine?: ((marker: ChatActionMarkerModel) => boolean) | undefined;
   onSelectAgent: (agentId: string, tabId?: string) => void;
   onOpenRoutine?: ((routine: { routineId: string; name: string }) => void) | undefined;
   openRoutineThread?: ((routineId: string) => (() => void) | undefined) | undefined;
@@ -505,6 +544,17 @@ function SingleChatActionMarker(
           <span class="chat-action-marker-label">{label()}</span>
           <Show when={props.marker.kind === "agent-message" && props.marker}>
             {(marker) => <AgentTarget marker={marker()} agents={props.agents} onSelectAgent={props.onSelectAgent} />}
+          </Show>
+          <Show when={senderThread(props.marker, props.threadTitle)}>
+            {(thread) => (
+              <ActionTarget
+                available
+                name={thread().title}
+                icon={MessagesSquare}
+                actionLabel={t("chat.marker.openThread", { name: thread().title })}
+                onOpen={() => props.onSelectAgent(thread().agentId, thread().taskId)}
+              />
+            )}
           </Show>
           <Show when={props.marker.kind === "routine-lifecycle" && props.marker}>
             {(marker) => (
@@ -1082,6 +1132,15 @@ function skillInstallCount(marker: SingleChatActionMarkerModel): number | undefi
   return count > 1 ? count : undefined;
 }
 
+function senderThread(
+  marker: SingleChatActionMarkerModel,
+  threadTitle: ((taskId: string) => string | undefined) | undefined,
+) {
+  if (marker.kind !== "agent-message" || marker.direction !== "incoming" || !marker.senderTaskId) return undefined;
+  const title = threadTitle?.(marker.senderTaskId);
+  return title ? { agentId: marker.sourceAgentId, taskId: marker.senderTaskId, title } : undefined;
+}
+
 function instructionsChange(
   marker: SingleChatActionMarkerModel,
   calls: AgentInstructionsFileCalls | undefined,
@@ -1115,6 +1174,11 @@ function markerLabel(
     return marker.stop === "limit"
       ? t("chat.marker.googleAppsLimit", { app: GOOGLE_APP_NAMES[marker.app] })
       : t("chat.marker.googleAppsCredits", { app: GOOGLE_APP_NAMES[marker.app] });
+  if (marker.kind === "dashboard-page") return t("chat.marker.dashboardPage");
+  if (marker.kind === "custom-widget")
+    return marker.action === "created"
+      ? t("chat.marker.customWidgetCreated", { name: marker.name })
+      : t("chat.marker.customWidgetUpdated", { name: marker.name });
   if (marker.kind === "skill-suggestion") return t("chat.marker.skillSuggestion");
   if (marker.kind === "mcp-sign-in") return t("chat.marker.mcpSignIn");
   if (marker.kind === "server-install") return t("chat.marker.serverInstall");
@@ -1195,6 +1259,8 @@ function markerAccessibleLabel(
     marker.kind === "marketplace-suggestion" ||
     marker.kind === "setting-link" ||
     marker.kind === "google-apps-stop" ||
+    marker.kind === "dashboard-page" ||
+    marker.kind === "custom-widget" ||
     marker.kind === "mcp-sign-in" ||
     marker.kind === "server-install" ||
     marker.kind === "model-switch" ||

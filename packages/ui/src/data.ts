@@ -20,7 +20,9 @@ import type {
   ConversationQuestionPrompt,
   ConversationReaction,
   ConversationSubagent,
+  ConversationTraceToolKind,
   ConversationTurnTrace,
+  DashboardPageEventAction,
   HostedSiteConversationEvent,
   ImageGenerationInfo,
   InstalledSkill,
@@ -36,6 +38,7 @@ import type {
   VideoGenerationInfo,
 } from "@openbot/contracts/ipc";
 import type { ConversationUiBlock } from "@openbot/contracts/ui-blocks";
+import type { MeetTranscript } from "@openbot/team-client/meet-transcript";
 
 export type MessageKind =
   | "text"
@@ -48,6 +51,51 @@ export type MessageKind =
   | "memory-changes"
   | "near-payment"
   | "error";
+
+/**
+ * A progress line of the host. Fork: a tool step of a stored trace also says what ran: its kind, and
+ * the command, file, query or tool it worked on.
+ */
+export interface AgentProgressStep {
+  id: string;
+  kind: "progress";
+  text: string;
+  /** The output of a failed tool step, which the line can open. */
+  error?: string | undefined;
+  tool?: { kind: ConversationTraceToolKind | null; detail: string | null; failed: boolean } | undefined;
+}
+
+export type AgentStep =
+  | { id: string; kind: "thinking"; text: string }
+  | AgentProgressStep
+  | { id: string; kind: "tools"; steps: AgentProgressStep[] }
+  | { id: string; kind: "memory"; change: ConversationMemoryChange }
+  | { id: string; kind: "memory-summary"; text: string };
+
+export interface AgentStepsFacts {
+  durationMs: number;
+  failed: number;
+}
+
+export type TraceSpanKind = "model" | "tool" | "waiting" | "handoff";
+
+export type TraceSpanIcon = "agent" | "thinking" | "text" | "search" | "read" | "edit" | "command" | "web" | "tool";
+
+export interface TraceSpan {
+  id: string;
+  parentId: string | null;
+  name: string;
+  detail?: string;
+  kind: TraceSpanKind;
+  icon?: TraceSpanIcon;
+  failed?: boolean;
+  error?: string | undefined;
+  start: number;
+  end: number | null;
+  tokens?: number;
+  cachedInput?: number;
+  costUsd?: number;
+}
 
 export interface AgentMessagePlan extends ConversationPlan {
   stopped: boolean;
@@ -85,7 +133,27 @@ export interface AgentMessageMarkerModel {
   expanded?: boolean;
 }
 
+export interface RoutineRunCardControls {
+  progress?: string | undefined;
+  request?: "approval" | "question" | "takeover" | undefined;
+  question?: string | undefined;
+  details?:
+    | (() =>
+        | {
+            instruction: string;
+            endedAt?: string | undefined;
+            steps: { id: string; text: string }[];
+            answer: string | undefined;
+          }
+        | undefined)
+    | undefined;
+  onExpand?: (() => void) | undefined;
+  onOpenThread?: (() => void) | undefined;
+  onStop?: (() => void) | undefined;
+}
+
 export interface RoutineRunMarkerModel {
+  card?: boolean;
   kind: "routine-run";
   sourceAgentId: string | null;
   routineId: string;
@@ -120,6 +188,11 @@ export type ChatActionMarkerModel =
     }
   | RoutineRunMarkerModel
   | {
+      kind: "routine-run-cards";
+      runs: Array<{ id: string; marker: RoutineRunMarkerModel }>;
+      timestamp: string;
+    }
+  | {
       kind: "routine-run-group";
       routineId: string;
       routineName: string;
@@ -148,6 +221,8 @@ export type ChatActionMarkerModel =
   | { kind: "marketplace-suggestion"; appId: string; timestamp: string }
   | { kind: "setting-link"; settingId: SettingLinkId; timestamp: string }
   | { kind: "google-apps-stop"; stop: GoogleAppsStop; app: GoogleApp; timestamp: string }
+  | { kind: "dashboard-page"; action: DashboardPageEventAction; pageId: string; title: string; timestamp: string }
+  | { kind: "custom-widget"; action: "created" | "updated"; name: string; timestamp: string }
   | (SkillSuggestionEvent & { kind: "skill-suggestion"; timestamp: string })
   | { kind: "mcp-sign-in"; mcpServerId: string; timestamp: string }
   | { kind: "server-install"; name: string | null; expiresAt: number; timestamp: string }
@@ -199,7 +274,11 @@ export interface MessageReactionSummary {
   overflowCount?: number;
 }
 
+export type MeetTranscriptModel = MeetTranscript<AgentMessage>;
+
 export interface AgentMessage {
+  meetTranscript?: MeetTranscriptModel;
+  meetSpeaker?: string;
   id: string;
   turnId?: string | undefined;
   author: "you" | "agent";

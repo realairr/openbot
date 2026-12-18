@@ -12,7 +12,7 @@ import { createOpenBotLogger } from "@openbot/logging";
 import { Deferred, Effect, Fiber, Option, Result, type Scope } from "effect";
 import { providerCheckTimeoutMs } from "./disk-restore";
 import type { SignInRegion } from "./kimi-region";
-import type { ProcessLaunch } from "./process-launch";
+import { limitProcessOutputDrain, type ProcessLaunch } from "./process-launch";
 import { launchedProcessOutput } from "./process-launch-output";
 import { type ProviderClientOperationError, providerCall, providerFailure } from "./provider-client-effects";
 import { PROVIDER_PROCESS_GROUP, readProcessGroupOutput } from "./provider-process-group";
@@ -658,15 +658,18 @@ export const kimiLoginArgs = Effect.fn("Cli.kimiLoginArgs")(function* (
 ): Effect.fn.Return<readonly string[], ProviderClientOperationError> {
   const target = cliSpawnTarget(cli.executable, ["login", "--help"]);
   const probe = Effect.tryPromise({
-    try: (signal) =>
-      execFileAsync(target.command, target.args, {
+    try: (signal) => {
+      const read = execFileAsync(target.command, target.args, {
         signal,
         timeout: CLI_VERSION_TIMEOUT_MS,
         maxBuffer: 64 * 1024,
         windowsHide: process.platform === "win32",
         windowsVerbatimArguments: target.windowsVerbatimArguments,
         env: { ...process.env, ...cliPathEnvironment(cli), ...env },
-      }),
+      });
+      limitProcessOutputDrain(read.child);
+      return read;
+    },
     catch: (cause) => {
       const timedOut = isDynamicRecord(cause) && cause.killed === true;
       return providerFailure(
@@ -784,6 +787,10 @@ export function codexTakesDynamicSubagentTools(version: string): boolean {
 
 export function codexTakesMcpToolListChanged(version: string): boolean {
   return isMinimumVersion(version, [0, 164, 0]);
+}
+
+export function codexCompactsInBackground(version: string): boolean {
+  return isMinimumVersion(version, [0, 174, 0]);
 }
 
 export function antigravityTakesStateFolders(version: string): boolean {
@@ -1180,7 +1187,7 @@ export function sharedWindowsLookup(key: string, read: () => Promise<string>): P
 
 export function forgetWindowsLookups(): void {
   windowsLookups.clear();
-  keptWindowsVersionReads.clear();
+  keptVersionReads.clear();
   registryPathRead = null;
 }
 
@@ -1208,12 +1215,14 @@ function launchedWhereOutput(launchProcess: ProcessLaunch, command: string, path
 }
 
 function execFileWhereOutput(command: string, path: string | null): Promise<string> {
-  return execFileAsync(windowsSystemTool("where.exe"), [command], {
+  const read = execFileAsync(windowsSystemTool("where.exe"), [command], {
     timeout: WHERE_TIMEOUT_MS,
     maxBuffer: WHERE_MAX_BUFFER_BYTES,
     windowsHide: true,
     ...(path === null ? {} : { env: withWindowsPath(process.env, path) }),
-  }).then(({ stdout }) => stdout);
+  });
+  limitProcessOutputDrain(read.child);
+  return read.then(({ stdout }) => stdout);
 }
 
 export function windowsWhere(command: string, path: string | null, launchProcess?: ProcessLaunch): Promise<string> {
@@ -1384,6 +1393,7 @@ export function runInLoginShell(
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
+    limitProcessOutputDrain(child);
     const chunks: Buffer[] = [];
     let size = 0;
     let failure: Error | null = null;
@@ -1428,20 +1438,47 @@ export function runInLoginShell(
 const LOGIN_PATH_TTL_MS = 60_000;
 
 let loginPath: { value: Deferred.Deferred<readonly string[]>; readAt: number } | null = null;
+let loginPathRefreshing = false;
 
-export const loginSearchPath = Effect.fn("Cli.loginSearchPath")(function* () {
-  if (loginPath && Date.now() - loginPath.readAt < LOGIN_PATH_TTL_MS) return yield* Deferred.await(loginPath.value);
-  const value = Deferred.makeUnsafe<readonly string[]>();
-  loginPath = { value, readAt: Date.now() };
-  const exit = yield* Effect.exit(
-    runInLoginShell('printf %s "$PATH"').pipe(
-      Effect.catch(() => Effect.succeed("")),
-      Effect.map((stdout) => stdout.split(/\r?\n/u).pop()?.trim() ?? ""),
-      Effect.map((shellPath) => [
-        ...new Set([...shellPath.split(delimiter), ...(process.env.PATH ?? "").split(delimiter)].filter(Boolean)),
-      ]),
+const readLoginPath = (): Effect.Effect<readonly string[]> =>
+  runInLoginShell('printf %s "$PATH"').pipe(
+    Effect.catch(() => Effect.succeed("")),
+    Effect.map((stdout) => stdout.split(/\r?\n/u).pop()?.trim() ?? ""),
+    Effect.map((shellPath) => [
+      ...new Set([...shellPath.split(delimiter), ...(process.env.PATH ?? "").split(delimiter)].filter(Boolean)),
+    ]),
+  );
+
+const refreshLoginPath = Effect.fn("Cli.refreshLoginPath")(function* () {
+  if (loginPathRefreshing) return;
+  loginPathRefreshing = true;
+  yield* Effect.forkDetach(
+    Effect.gen(function* () {
+      const folders = yield* readLoginPath();
+      const value = Deferred.makeUnsafe<readonly string[]>();
+      yield* Deferred.succeed(value, folders);
+      loginPath = { value, readAt: Date.now() };
+    }).pipe(
+      Effect.ignore,
+      Effect.ensuring(
+        Effect.sync(() => {
+          loginPathRefreshing = false;
+        }),
+      ),
     ),
   );
+});
+
+export const loginSearchPath = Effect.fn("Cli.loginSearchPath")(function* () {
+  const current = loginPath;
+  if (current) {
+    if (Date.now() - current.readAt >= LOGIN_PATH_TTL_MS && Deferred.isDoneUnsafe(current.value))
+      yield* refreshLoginPath();
+    return yield* Deferred.await(current.value);
+  }
+  const value = Deferred.makeUnsafe<readonly string[]>();
+  loginPath = { value, readAt: Date.now() };
+  const exit = yield* Effect.exit(readLoginPath());
   yield* Deferred.done(value, exit);
   return yield* exit;
 }, Effect.uninterruptible);
@@ -1536,29 +1573,27 @@ const CLI_VERSION_TIMEOUT_MS = 10_000;
 const ANTIGRAVITY_VERSION_TIMEOUT_MS = 90_000;
 const SLOW_CLI_VERSION_TIMEOUT_MS = 120_000;
 const slowVersionReads = new Set<string>();
-const keptWindowsVersionReads = new Map<string, { stdout: string; readAt: number }>();
+const keptVersionReads = new Map<string, { stdout: string; readAt: number }>();
 
 function isCliTimeout(error: unknown): error is CodexCliError {
   return error instanceof CodexCliError && error.code === "timeout";
 }
 
-const windowsVersionReadKey = (candidate: string, provider: AgentProviderId, args: readonly string[]) =>
+const versionReadKey = (candidate: string, provider: AgentProviderId, args: readonly string[]) =>
   Effect.promise(() =>
-    process.platform === "win32"
-      ? stat(candidate).then(
-          (info) =>
-            [provider, candidate, ...args, info.size, info.mtimeMs, info.ctimeMs, info.ino, info.dev].join("\u0000"),
-          () => null,
-        )
-      : Promise.resolve(null),
+    stat(candidate).then(
+      (info) =>
+        [provider, candidate, ...args, info.size, info.mtimeMs, info.ctimeMs, info.ino, info.dev].join("\u0000"),
+      () => null,
+    ),
   );
 
-function keepWindowsVersionRead(key: string, stdout: string): void {
+function keepVersionRead(key: string, stdout: string): void {
   const now = Date.now();
-  for (const [otherKey, other] of keptWindowsVersionReads) {
-    if (now - other.readAt >= WINDOWS_LOOKUP_REUSE_MS) keptWindowsVersionReads.delete(otherKey);
+  for (const [otherKey, other] of keptVersionReads) {
+    if (now - other.readAt >= WINDOWS_LOOKUP_REUSE_MS) keptVersionReads.delete(otherKey);
   }
-  keptWindowsVersionReads.set(key, { stdout, readAt: now });
+  keptVersionReads.set(key, { stdout, readAt: now });
 }
 
 interface VersionTarget {
@@ -1600,15 +1635,18 @@ function execFileVersionOutput(
   { timeout, env }: VersionReadOptions,
 ): Effect.Effect<{ stdout: string }, ProviderClientOperationError> {
   return Effect.tryPromise({
-    try: (signal) =>
-      execFileAsync(target.command, [...target.args], {
+    try: (signal) => {
+      const read = execFileAsync(target.command, [...target.args], {
         signal,
         timeout,
         maxBuffer: CLI_VERSION_MAX_BUFFER_BYTES,
         env,
         windowsHide: true,
         ...(target.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
-      }),
+      });
+      limitProcessOutputDrain(read.child);
+      return read;
+    },
     catch: providerFailure,
   });
 }
@@ -1653,8 +1691,8 @@ const readCliVersion = Effect.fn("Cli.readVersion")(function* (
 ) {
   const launchPath = yield* cliLaunchPath(candidate, source);
   const launch = launchPath ? { launchPath } : {};
-  const keptKey = yield* windowsVersionReadKey(candidate, provider, args);
-  const kept = keptKey === null ? undefined : keptWindowsVersionReads.get(keptKey);
+  const keptKey = yield* versionReadKey(candidate, provider, args);
+  const kept = keptKey === null ? undefined : keptVersionReads.get(keptKey);
   if (kept && Date.now() - kept.readAt < WINDOWS_LOOKUP_REUSE_MS) return { stdout: kept.stdout, launch };
   const slow = slowVersionReads.has(candidate);
   const firstTimeout = provider === "antigravity" ? ANTIGRAVITY_VERSION_TIMEOUT_MS : CLI_VERSION_TIMEOUT_MS;
@@ -1679,7 +1717,7 @@ const readCliVersion = Effect.fn("Cli.readVersion")(function* (
       );
     }),
   );
-  if (keptKey !== null) keepWindowsVersionRead(keptKey, output.stdout);
+  if (keptKey !== null) keepVersionRead(keptKey, output.stdout);
   return { stdout: output.stdout, launch };
 });
 

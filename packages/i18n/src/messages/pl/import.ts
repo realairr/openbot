@@ -98,6 +98,12 @@ export const messages = {
   "import.result.channel": "Kanał",
   "import.result.notImportedTitle": "Nie zaimportowano",
   "import.result.warnings": "Niektóre elementy nie zostały przeniesione",
+  "import.source.ledeServer": "OpenBot kopiuje je na serwer. Widzisz każdy element, zanim cokolwiek się zmieni.",
+  "import.source.hermesNoteServer": "Odczytaj folder Hermes na serwerze albo wyeksportuj plik .zip z Hermes.",
+  "import.source.hermesNoteExport": "Wyeksportuj plik .zip z Hermes.",
+  "import.hermes.notFoundServer": "Brak profili Hermes na tym serwerze",
+  "import.hermes.notFoundServerNote":
+    "OpenBot odczytuje folder Hermes na serwerze. Aby zaimportować Hermes z tego komputera, wyeksportuj plik .zip z Hermes.",
   "import.sessions.title": "Importuj sesje",
   "import.sessions.lede": "Wybierz sesje z aplikacji do kodowania na tym komputerze i zamień je w czaty.",
   "import.sessions.search": "Szukaj sesji",
@@ -118,12 +124,6 @@ export const messages = {
   "import.sessions.done": "Zaimportowano: {count}",
   "import.sessions.failed": "Błędy: {count}",
   "import.sessions.loadFailed": "Nie udało się odczytać sesji na tym komputerze.",
-  "import.source.ledeServer": "OpenBot kopiuje je na serwer. Widzisz każdy element, zanim cokolwiek się zmieni.",
-  "import.source.hermesNoteServer": "Odczytaj folder Hermes na serwerze albo wyeksportuj plik .zip z Hermes.",
-  "import.source.hermesNoteExport": "Wyeksportuj plik .zip z Hermes.",
-  "import.hermes.notFoundServer": "Brak profili Hermes na tym serwerze",
-  "import.hermes.notFoundServerNote":
-    "OpenBot odczytuje folder Hermes na serwerze. Aby zaimportować Hermes z tego komputera, wyeksportuj plik .zip z Hermes.",
   "import.sessions.prompt.paste": "Wklej tutaj sesję.",
   "import.sessions.prompt.compact": "Co ma zachować skompaktowany czat?",
 } as const satisfies PartialTranslation<typeof source>;

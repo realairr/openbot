@@ -54,6 +54,8 @@ type ChildGonePropertyName = `child_gone_${ChildType}_count`;
 export const RESOURCE_PROPERTY_NAMES = [
   "total_rss_mb_p95",
   "total_rss_mb_max",
+  "main_js_heap_mb_p95",
+  "main_js_heap_mb_max",
   "total_cpu_pct_p95",
   "total_cpu_pct_max",
   ...PROCESS_GROUPS.flatMap((group): GroupPropertyName[] => [
@@ -143,6 +145,40 @@ export function parsePsOutput(text: string): OsProcess[] {
     processes.push({ pid: Number(pid), ppid: Number(ppid), rssKb: Number(rss), cpuSeconds, command });
   }
   return processes;
+}
+
+const LINUX_CLOCK_TICKS_PER_SECOND = 100;
+
+export function parseLinuxProcStat(text: string, pageKb: number): OsProcess | null {
+  const open = text.indexOf("(");
+  const close = text.lastIndexOf(")");
+  if (open < 1 || close < open) return null;
+  const pid = Number(text.slice(0, open).trim());
+  const command = text.slice(open + 1, close);
+  const fields = text
+    .slice(close + 1)
+    .trim()
+    .split(/\s+/u);
+  const ppid = Number(fields[1]);
+  const userTicks = Number(fields[11]);
+  const systemTicks = Number(fields[12]);
+  const rssPages = Number(fields[21]);
+  if (
+    !Number.isInteger(pid) ||
+    !Number.isInteger(ppid) ||
+    !Number.isFinite(userTicks) ||
+    !Number.isFinite(systemTicks) ||
+    !Number.isFinite(rssPages) ||
+    !command
+  )
+    return null;
+  return {
+    pid,
+    ppid,
+    rssKb: Math.max(0, rssPages) * pageKb,
+    cpuSeconds: Math.floor((userTicks + systemTicks) / LINUX_CLOCK_TICKS_PER_SECOND),
+    command,
+  };
 }
 
 function parseCpuTime(text: string): number | null {
@@ -325,6 +361,7 @@ export const METRIC = {
   database: "db_ms",
   databaseCommit: "db_commit_ms.main",
   rendererInput: "renderer_input_ms",
+  mainJsHeap: "js_heap_mb.main",
   windowJsHeap: "js_heap_mb.window",
   windowJsHeapTotal: "js_heap_total_mb.window",
   windowDomHeap: "dom_heap_mb.window",
@@ -358,6 +395,8 @@ export function resourceEventProperties(day: ResourceDay, device: DeviceClass): 
   const properties: { [Name in ResourcePropertyName]?: string | number | boolean | undefined } = {
     total_rss_mb_p95: roundMb(percentile(day, METRIC.rss("total"), 0.95)),
     total_rss_mb_max: roundMb(day.peaks[METRIC.rss("total")]),
+    main_js_heap_mb_p95: roundMb(percentile(day, METRIC.mainJsHeap, 0.95)),
+    main_js_heap_mb_max: roundMb(day.peaks[METRIC.mainJsHeap]),
     total_cpu_pct_p95: roundWhole(percentile(day, METRIC.cpu("total"), 0.95)),
     total_cpu_pct_max: roundWhole(day.peaks[METRIC.cpu("total")]),
     main_loop_delay_ms_p95: roundWhole(percentile(day, METRIC.mainLoop, 0.95)),

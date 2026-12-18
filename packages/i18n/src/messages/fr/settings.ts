@@ -24,6 +24,27 @@ export const messages = {
   "settings.codeFont.title": "Police du code",
   "settings.codeFont.description": "La police du code, des terminaux et des chemins de fichier.",
   "settings.codeFont.default": "Par défaut",
+  "settings.textWeight.title": "Graisse du texte",
+  "settings.textWeight.description": "L’épaisseur des lettres du texte.",
+  "settings.textWeight.light": "Léger",
+  "settings.textWeight.regular": "Normal",
+  "settings.textWeight.medium": "Moyen",
+  "settings.letterSpacing.title": "Espacement des lettres",
+  "settings.letterSpacing.description": "L’espace entre les lettres du texte.",
+  "settings.letterSpacing.tight": "Serré",
+  "settings.letterSpacing.regular": "Normal",
+  "settings.letterSpacing.wide": "Large",
+  "settings.chatTextSize.title": "Taille du texte du chat",
+  "settings.chatTextSize.description": "La taille du texte des messages dans les chats.",
+  "settings.chatTextSize.small": "Petit",
+  "settings.chatTextSize.regular": "Normal",
+  "settings.chatTextSize.large": "Grand",
+  "settings.chatTextSize.larger": "Plus grand",
+  "settings.chatLineSpacing.title": "Interligne du chat",
+  "settings.chatLineSpacing.description": "L’espace entre les lignes des messages du chat.",
+  "settings.chatLineSpacing.compact": "Compact",
+  "settings.chatLineSpacing.regular": "Normal",
+  "settings.chatLineSpacing.relaxed": "Aéré",
   "settings.motion.title": "Mouvement",
   "settings.backgroundBlur.title": "Flou d’arrière-plan",
   "settings.backgroundBlur.description":
@@ -31,6 +52,8 @@ export const messages = {
   "settings.movingFaces.title": "Visages d’agents animés",
   "settings.movingFaces.description":
     "Les visages des agents clignent et bougent. Immobiles au départ sur un ordinateur sans GPU.",
+  "settings.iconAnimations.title": "Animation des icônes",
+  "settings.iconAnimations.description": "Les icônes rebondissent au survol des commandes.",
   "settings.startupAnimation.title": "Animation de démarrage",
   "settings.startupAnimation.description": "Affiche l’animation des agents pendant l’ouverture d’OpenBot.",
   "settings.logoColor.title": "Couleur du logo",
@@ -100,7 +123,10 @@ export const messages = {
   "settings.keepRunning.title": "Garder OpenBot actif en arrière-plan",
   "settings.keepRunning.description": "Poursuivre les tâches en cours après la fermeture de la fenêtre.",
   "settings.menuBar.title": "Afficher OpenBot dans la barre des menus",
-  "settings.menuBar.description": "Ouvrir ou quitter OpenBot depuis une icône dans la barre des menus.",
+  "settings.menuBar.description": "Posez une question sur l’écran ou ouvrez OpenBot depuis la barre des menus.",
+  "settings.showInDock.title": "Afficher OpenBot dans le Dock",
+  "settings.showInDock.description":
+    "Si cette option est désactivée, l’icône du Dock n’apparaît que lorsqu’une fenêtre OpenBot est ouverte.",
   "settings.keepAwake.title": "Empêcher la mise en veille",
   "settings.keepAwake.description":
     "Les routines s’exécutent à l’heure tant que l’ordinateur est branché. L’écran peut quand même s’éteindre.",
@@ -232,6 +258,10 @@ export const messages = {
     "Activez chaque type de notification que vous voulez. C'est le réglage par défaut pour tous les serveurs, agents et canaux.",
   "settings.notificationRules.groupNeedsMe": "Quand un agent a besoin de moi",
   "settings.notificationRules.groupUpdates": "Mises à jour",
+  "settings.notificationRules.groupAgents": "Agents",
+  "settings.notificationRules.onlyMyAgents": "Mes agents seulement",
+  "settings.notificationRules.onlyMyAgentsDetail":
+    "Coupe les agents qu'un rôle donne seulement à d'autres membres. Cela coupe aussi leurs questions et validations.",
   "settings.notificationRules.kindInput": "Questions",
   "settings.notificationRules.kindInputDetail": "Un agent vous pose une question et attend.",
   "settings.notificationRules.kindApproval": "Validations",
@@ -412,6 +442,13 @@ export const messages = {
     "Activé : les métadonnées d’utilisation et de fiabilité sont envoyées aux services analytiques auto-hébergés d’OpenBot avec l’identifiant et l’e-mail de votre compte, ainsi que les sites web que vous et vos agents visitez, l’utilisation des outils et un résumé quotidien de votre configuration. Désactivé : seule l’utilisation de base, comme les tours et le nombre de tokens, est envoyée avec un identifiant d’installation aléatoire. Les conversations, fichiers et prompts ne sont jamais envoyés.",
   "settings.analytics.webDescription":
     "Activé : les métadonnées d’utilisation et de fiabilité sont envoyées aux services analytiques auto-hébergés d’OpenBot avec l’identifiant et l’e-mail de votre compte. Désactivé : les mêmes métadonnées sont envoyées avec un identifiant d’installation aléatoire uniquement. Les conversations, fichiers et prompts ne sont jamais envoyés. Ce réglage s’applique à ce navigateur.",
+  "settings.telemetryOff.title": "Désactiver toute la télémétrie",
+  "settings.telemetryOff.description":
+    "Cette app et le serveur de cet ordinateur n’envoient aucune donnée d’utilisation ni aucun rapport d’erreur. OpenBot supprime l’ID d’installation aléatoire.",
+  "settings.telemetryOff.confirmTitle": "Désactiver toute la télémétrie ?",
+  "settings.telemetryOff.confirmDescription":
+    "OpenBot n’envoie plus de données d’utilisation ni de rapports d’erreur depuis cette app et le serveur de cet ordinateur. Si un problème survient, nous ne le verrons pas et le corrigerons moins vite.",
+  "settings.telemetryOff.confirm": "Désactiver",
   "settings.tab.general.title": "Général",
   "settings.tab.general.description": "Choisir le fonctionnement des discussions et ce qu’OpenBot partage.",
   "settings.tab.agents.title": "Agents",
@@ -678,6 +715,7 @@ export const messages = {
   "settings.profile.sessions.kind.hostedServer": "Serveur hébergé",
   "settings.profile.sessions.hostedServerNote":
     "La déconnexion déconnecte le serveur. Redémarrez le serveur pour le reconnecter.",
+  "settings.profile.sessions.hostedServerPoolNote": "Ce serveur reste connecté. Pour le supprimer, ouvrez Facturation.",
   "settings.profile.sessions.details": "{kind} · Connecté le {signedIn} · Dernière activité le {lastActive}",
   "settings.profile.sessions.disconnectLabel": "Déconnecter la session {name} ouverte le {signedIn}",
   "settings.profile.sessions.loadFailed": "Impossible de charger les sessions du compte. Réessayez.",
@@ -728,9 +766,9 @@ export const messages = {
     "OpenBot redémarre sur une mise à jour téléchargée quand les agents sont inactifs. Les membres de vos serveurs sont déconnectés brièvement.",
   "settings.updates.idleRestart.title": "Redémarrer OpenBot",
   "settings.updates.idleRestart.relaunchDescription":
-    "OpenBot redémarre quand aucun agent ne travaille. Les routines continuent de s’exécuter jusque-là.",
+    "OpenBot redémarre dès qu’aucun agent ne travaille. Les routines continuent de s’exécuter jusque-là.",
   "settings.updates.idleRestart.updateDescription":
-    "OpenBot installe {target} quand aucun agent ne travaille. Les routines continuent de s’exécuter jusque-là.",
+    "OpenBot installe {target} dès qu’aucun agent ne travaille. Les routines continuent de s’exécuter jusque-là.",
   "settings.updates.idleRestart.relaunch": "Redémarrer si inactif",
   "settings.updates.idleRestart.update": "Installer si inactif",
   "settings.updates.allowRemote.title": "Autoriser les mises à jour par les membres du serveur",
@@ -853,6 +891,8 @@ export const messages = {
   "settings.voice.pause.description":
     "Dans une conversation vocale, OpenBot envoie vos mots quand vous arrêtez de parler pendant cette durée. Choisissez une pause plus longue si vous parlez lentement ou vous arrêtez pour réfléchir. La voix en direct Codex détecte la fin elle-même.",
   "settings.voice.pause.seconds": "{seconds} s",
+  "settings.voice.pause.custom": "Personnalisée",
+  "settings.voice.pause.range": "Saisissez une durée de {min} à {max} secondes.",
   "settings.voice.loadFailed": "Impossible de lire les modèles vocaux.",
   "settings.voice.saveFailed": "Impossible d’enregistrer le réglage vocal. Réessayez.",
   "settings.voice.downloadFailed": "Impossible de lancer le téléchargement. Réessayez.",
@@ -895,17 +935,27 @@ export const messages = {
   "settings.voice.speech.sample": "Bonjour. Voici comment vos réponses sonneront.",
   "settings.voice.speech.listenFailed": "Impossible de lire l’extrait.",
   "settings.voice.live.section": "Voix en direct",
-  "settings.voice.talk.section": "Conversation vocale",
-  "settings.voice.talkKey.title": "Touche pour parler",
-  "settings.voice.talkKey.description": "Maintenez ces touches enfoncées pour parler dans une conversation vocale.",
-  "settings.voice.talkKey.change": "Changer la touche pour parler",
-  "settings.voice.talkKey.recording": "Appuyez sur les touches",
-  "settings.voice.talkKey.refused": "Ajoutez une autre touche",
-  "settings.voice.talkKey.reset": "Rétablir",
+  "settings.voice.talk.section": "Échange vocal",
+  "settings.voice.talkKey.title": "Touche Push-to-talk",
+  "settings.voice.talkKey.description": "Gardez ces touches enfoncées pour parler pendant une conversation vocale.",
+  "settings.voice.talkKey.change": "Modifier la touche pour parler",
+  "settings.voice.talkKey.recording": "Pressez les touches",
+  "settings.voice.talkKey.refused": "Ajoutez une touche de plus",
+  "settings.voice.talkKey.reset": "Réinitialiser",
   "settings.tab.keyboard.title": "Clavier",
   "settings.tab.keyboard.description": "Modifiez les raccourcis clavier sur cet appareil.",
   "settings.shortcuts.section": "Raccourcis",
   "settings.shortcuts.fixed.section": "Raccourcis fixes",
+  "settings.shortcuts.command.readSelection": "Lire la sélection à voix haute",
+  "settings.shortcuts.readSelection.description":
+    "Sélectionnez du texte dans une application et cliquez sur l’icône du haut-parleur. Le raccourci permet aussi de lancer ou d’arrêter la lecture. OpenBot télécharge Supertonic 3 (145 Mo) si nécessaire.",
+  "settings.shortcuts.readSelection.permission":
+    "Autorisez OpenBot dans Réglages Système > Confidentialité et sécurité > Accessibilité.",
+  "settings.shortcuts.readSelection.empty":
+    "Sélectionnez du texte dans une application qui autorise l’accès à la sélection, puis réessayez.",
+  "settings.shortcuts.readSelection.tooLong": "Sélectionnez au maximum 100 000 caractères à la fois.",
+  "settings.shortcuts.readSelection.unsupported": "Supertonic ne peut pas lire dans cette langue.",
+  "settings.shortcuts.readSelection.failed": "Impossible de lire la sélection à voix haute.",
   "settings.shortcuts.command.newThread": "Nouveau fil",
   "settings.shortcuts.command.previousThread": "Fil précédent",
   "settings.shortcuts.command.nextThread": "Fil suivant",
@@ -919,6 +969,7 @@ export const messages = {
   "settings.shortcuts.command.showShortcuts": "Afficher les raccourcis clavier",
   "settings.shortcuts.command.openSettings": "Ouvrir les réglages",
   "settings.shortcuts.command.stopAllAgents": "Arrêter tous les agents",
+  "settings.shortcuts.command.switchAgent": "Changer d’agent",
   "settings.shortcuts.command.switchServer": "Changer de serveur",
   "settings.shortcuts.command.zoom": "Zoom",
   "settings.shortcuts.refused.invalid": "Ajoutez une touche de modification",
@@ -972,10 +1023,13 @@ export const messages = {
     "Plus lent. 30 langues, aussi le chinois mélangé à l’anglais. Détecte seul la langue parlée.",
   "settings.voice.model.senseVoice.description": "Rapide. Chinois, cantonais, japonais, coréen et anglais.",
   "settings.voice.model.zipformerThai.description": "Rapide. Thaï uniquement. Téléchargement léger.",
+  "settings.voice.model.lomasubOpen.description": "Moins d’erreurs que Zipformer Thai. Thaï uniquement. Plus lent.",
   "settings.voice.language.findsItself":
     "Ce modèle détecte seul la langue parlée. Pour fixer une langue, utilisez Whisper, Cohere ou ElevenLabs.",
   "settings.voice.language.thaiOnly":
     "Zipformer Thai reconnaît uniquement le thaï. Pour fixer une langue, utilisez Whisper, Cohere ou ElevenLabs.",
+  "settings.voice.language.lomasubThaiOnly":
+    "Lomasub-open reconnaît uniquement le thaï. Pour fixer une langue, utilisez Whisper, Cohere ou ElevenLabs.",
   "settings.voice.languages.title": "Langues préférées",
   "settings.voice.languages.description":
     "Les modèles qui connaissent bien ces langues s’affichent en premier, comme suggestions.",
@@ -1151,4 +1205,6 @@ export const messages = {
   "settings.googleApps.apps.title": "Par application",
   "settings.googleApps.apps.description": "Tous les comptes Google et membres de ce serveur.",
   "settings.googleApps.apps.bar": "{app} : {calls} en {month}",
+  "settings.googleApps.tierNotice":
+    "Google modifie sa politique pour ces apps le {date}. À cette date, les appels gratuits et les prix peuvent changer.",
 } as const satisfies PartialTranslation<typeof source>;

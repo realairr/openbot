@@ -3,8 +3,8 @@ import type { messages as source } from "../en/memory";
 
 export const messages = {
   "memory.title": "Wspomnienia",
-  "memory.description": "Zapisane wspomnienia: {name}",
   "memory.shared.owner": "Każdy czat",
+  "memory.description": "Zapisane wspomnienia: {name}",
   "memory.single": "Wspomnienie",
   "memory.backToSettings": "Wróć do ustawień",
   "memory.backToList": "Wróć do wspomnień",

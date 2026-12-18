@@ -146,7 +146,7 @@ function httpRow(name: string, url: string): McpServerConfig {
   };
 }
 
-const googleUsage = new GoogleMcpUsage();
+const googleUsage = new GoogleMcpUsage(() => new Date("2027-04-09T12:00:00Z"));
 
 const oauth: McpOAuthAuthority = {
   googleMcpUsage: googleUsage,
@@ -158,6 +158,7 @@ const oauth: McpOAuthAuthority = {
   cancelSignIn: () => false,
   signInLink: () => null,
   receiveSignInAddress: () => "ended",
+  finishSignInAddress: () => Effect.succeed("ended"),
   signedIn: () => true,
   needsSignIn: () => false,
   hasSignIn: () => true,
@@ -401,16 +402,26 @@ try {
     return `${searchesInLimit} calls answered with HTTP 500 used the limit; the next call got the limit message`;
   });
 
+  await step("before April 2027 the daily meter also stops calls over the limit", async () => {
+    const usage = new GoogleMcpUsage(() => new Date("2026-12-09T12:00:00Z"));
+    const meter = usage.meter(SHARED_ROW, SHARED_ROW, true);
+    assert.ok(meter);
+    assert.equal(Effect.runSync(meter.take(Array(searchesInLimit).fill("search_threads"))), null);
+    assert.equal(Effect.runSync(meter.take(["search_threads"]))?.message, DAILY_LIMIT);
+    assert.equal(usage.report(SHARED_ROW).units, GOOGLE_MCP_FREE_DAILY_UNITS);
+    return `${searchesInLimit} searches on 2026-12-09 passed, the next got the limit message, and the meter counted ${GOOGLE_MCP_FREE_DAILY_UNITS} units`;
+  });
+
   await step("the limit starts again on the next day in Pacific time", async () => {
-    let now = new Date("2026-12-09T07:59:00Z");
+    let now = new Date("2027-04-09T06:59:00Z");
     const usage = new GoogleMcpUsage(() => now);
     const meter = usage.meter(SHARED_ROW, SHARED_ROW, true);
     assert.ok(meter);
     assert.equal(Effect.runSync(meter.take(Array(searchesInLimit).fill("search_threads"))), null);
     assert.equal(Effect.runSync(meter.take(["list_labels"]))?.message, DAILY_LIMIT);
-    now = new Date("2026-12-09T08:00:00Z");
+    now = new Date("2027-04-09T07:00:00Z");
     assert.equal(Effect.runSync(meter.take(["search_threads"])), null);
-    return "07:59 UTC refused, 08:00 UTC (midnight Pacific) accepted";
+    return "06:59 UTC refused, 07:00 UTC (midnight Pacific daylight time) accepted";
   });
 
   const appsCalls: Array<[string, number]> = [];

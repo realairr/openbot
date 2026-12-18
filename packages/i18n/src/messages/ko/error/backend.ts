@@ -290,6 +290,7 @@ export const messages = {
   "error.backend.mcpHeaderNameInvalid":
     "헤더 이름에는 공백이나 : ( ) / 같은 기호를 쓸 수 없어요. Authorization 같은 이름을 쓰고 키나 토큰은 값에 넣어 주세요.",
   "error.backend.mcpServerNoAnswer": "서버가 {seconds}초 안에 응답하지 않았어요.",
+  "error.backend.mcpServerNoAnswerWithOutput": "서버가 {seconds}초 안에 응답하지 않았어요. 출력: {detail}",
   "error.backend.mcpSignInNotAccepted": "서버가 해당 로그인을 수락하지 않았어요.",
   "error.backend.mcpSignInGrantRefused":
     "서버가 로그인을 받아들이지 않았습니다. 다시 로그인하세요. 문제가 계속되면 계정이 이 앱과 같은 사이트 또는 리전에 있는지 확인하세요.",
@@ -415,10 +416,20 @@ export const messages = {
   "error.backend.libraryFolderMoveInvalid": "이 폴더는 그곳으로 옮길 수 없어요.",
   "error.backend.dashboardCardLimit": "대시보드에는 카드를 {limit}개까지만 둘 수 있어요.",
   "error.backend.dashboardCardGone": "카드가 없거나 이미 삭제되었어요.",
+  "error.backend.customWidgetLimit": "이 서버에는 홈 화면 위젯을 {limit}개까지만 저장할 수 있습니다.",
+  "error.backend.customWidgetGone": "위젯이 없거나 이미 삭제되었습니다.",
+  "error.backend.customWidgetPictureGone": "위젯 사진이 없거나 이미 바뀌었습니다.",
   "error.backend.dashboardCardSize": "카드를 이 크기로 할 수 없어요.",
   "error.backend.dashboardChart": "카드의 차트가 올바르지 않아요.",
   "error.backend.dashboardContent": "카드 제목이나 내용이 비어 있거나 너무 길어요.",
   "error.backend.dashboardRefresh": "자동 업데이트에는 명령과 10초에서 1일 사이의 간격이 필요해요.",
+  "error.backend.dashboardPageLimit": "대시보드에는 페이지를 {limit}개까지만 둘 수 있어요.",
+  "error.backend.dashboardPageGone": "페이지가 없거나 이미 삭제되었어요.",
+  "error.backend.dashboardPagePublishUnavailable": "페이지를 게시하려면 OpenBot에 로그인하세요.",
+  "error.backend.dashboardPageContent":
+    "페이지 제목이나 본문이 비어 있거나 너무 길어요. 또는 출처나 루틴이 올바르지 않아요.",
+  "error.backend.dashboardPageMasked":
+    "OpenBot은 페이지를 보여 줄 때 비밀 값을 숨기므로 이 텍스트의 일부(예: key라는 필드의 값)가 숨겨져요. 필드 이름을 바꾸거나 비밀 값을 지운 다음 페이지를 다시 작성하세요.",
   "error.backend.workflowFolderLimit": "서버 하나에는 워크플로 폴더를 최대 {limit}개까지 둘 수 있어요.",
   "error.backend.workflowFolderPlacementLimit": "폴더에 있는 워크플로가 너무 많아요.",
   "error.backend.sectionNameDuplicate": "섹션 이름은 고유해야 해요.",
@@ -574,4 +585,5 @@ export const messages = {
     "OpenBot이 https://{domain}에 연결하지 못했습니다. DNS 레코드와 TLS 인증서를 확인한 후 다시 시도하세요.",
   "error.backend.webhookDomainNotForwarded":
     "{domain}이(가) 웹훅 요청을 변경하지 않고 hooks.openbot.run으로 보내지 않습니다. 프록시를 확인한 후 다시 시도하세요.",
+  "error.backend.dashboardPageChanged": "대시보드 페이지가 변경되었습니다. 확인하고 다시 시도하세요.",
 } as const satisfies PartialTranslation<typeof source>;

@@ -16,6 +16,7 @@ import type {
 } from "@openbot/contracts/ipc";
 import type { AppTextKey, AppTranslate } from "@openbot/i18n";
 import { ArrowUp, Button, Field, Folder, IconButton, Input, Switch, Textarea, X } from "@openbot/ui";
+import { createHotkey } from "@tanstack/solid-hotkeys";
 import { createSignal, For, onSettled, Show } from "solid-js";
 import {
   AVATAR_COLOR_CHOICES,
@@ -250,15 +251,23 @@ export function FirstAgentSetup(props: FirstAgentSetupProps) {
     suggestionMomentumFrame = requestAnimationFrame(move);
   }
 
+  createHotkey(
+    "Escape",
+    (event) => {
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      props.onCancel?.();
+    },
+    () => ({
+      enabled: props.mode === "additional" && !props.submitting && Boolean(props.onCancel),
+      preventDefault: false,
+      stopPropagation: false,
+    }),
+  );
+
   onSettled(() => {
     updateSuggestionFades();
     const observer = new ResizeObserver(updateSuggestionFades);
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (props.mode === "first" || props.submitting || !props.onCancel) return;
-      event.preventDefault();
-      props.onCancel();
-    };
     const list = suggestionList;
     const scrollOnWheel = (event: WheelEvent) => {
       if (event.ctrlKey) return;
@@ -275,11 +284,9 @@ export function FirstAgentSetup(props: FirstAgentSetupProps) {
       observer.observe(list);
       list.addEventListener("wheel", scrollOnWheel, { passive: false });
     }
-    document.addEventListener("keydown", closeOnEscape);
     return () => {
       observer.disconnect();
       list?.removeEventListener("wheel", scrollOnWheel);
-      document.removeEventListener("keydown", closeOnEscape);
       stopSuggestionMomentum();
     };
   });

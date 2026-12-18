@@ -64,7 +64,8 @@ const Agents = createSimpleContext({
     const [agentSetupOpen, setAgentSetupOpen] = createSignal(false);
     /** Fork: a chat is an agent made from a model pick and a first message, without the agent form. */
     const [agentSetupKind, setAgentSetupKind] = createSignal<"agent" | "chat">("agent");
-    const [agentSetupDraft, setAgentSetupDraft] = createSignal<FirstAgentDraft>(createFirstAgentDraft());
+    const [setupDraft, setAgentSetupDraft] = createSignal<FirstAgentDraft>();
+    const agentSetupDraft = createMemo(() => setupDraft() ?? createFirstAgentDraft());
     const [agentSetupModelTouched, setAgentSetupModelTouched] = createSignal(false);
     const [agentSetupError, setAgentSetupError] = createSignal<string | null>(null);
     const [creatingAgent, setCreatingAgent] = createSignal(false);

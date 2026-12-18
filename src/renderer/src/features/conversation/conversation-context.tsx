@@ -7,6 +7,7 @@ import {
   type ConversationReadState,
   type ConversationSnapshot,
   isAgentReasoningCommentary,
+  keepsEarlierMessages,
   openExchangesOutside,
 } from "@openbot/contracts/ipc";
 import { THREAD_MESSAGE_SEARCH_PAGE_LIMIT } from "@openbot/contracts/team-protocol/thread-message-search-v1";
@@ -38,6 +39,7 @@ import { attentionKey } from "../agents/agent-runtime-snapshot";
 import { useAgents } from "../agents/agents-context";
 import { useChannels } from "../channels/channels-context";
 import { useServers } from "../servers/servers-context";
+import { noteLicenseReminderSend } from "../settings/license-reminder";
 import { notifyTeamTyping } from "../team/team-typing";
 import { useWindowPage } from "../window/window-page-context";
 import { takeAttachmentKinds } from "./attachment-analytics";
@@ -48,7 +50,7 @@ import {
   messagePromptRequestKey,
   promptRequestKey,
 } from "./conversation-keys";
-import { mergeConversationPage, missingReplyOriginals, windowedSnapshotMessages } from "./conversation-merge";
+import { mergeConversationPage, mergeReplyOriginals, windowedSnapshotMessages } from "./conversation-merge";
 import { conversationPort } from "./conversation-port";
 import {
   decideAgentAutoRead,
@@ -129,7 +131,7 @@ const Conversation = createSimpleContext({
   name: "Conversation",
   init: () => {
     const windowPage = useWindowPage();
-    const { appFocused, chatWindow } = usePlatform();
+    const { appFocused, chatWindow, landingPreview } = usePlatform();
     const { activeServerId, activeServer } = useServers();
     const { agentChatsToMarkRead, agentChatsToRetryRead, autoReadAgentMessages } = useAgentReadTracking();
     const scopeIsCurrent = createScopeGuard();
@@ -169,11 +171,14 @@ const Conversation = createSimpleContext({
       const auth = centralAuth();
       return auth.status === "signed_in" ? auth.user.id : null;
     });
-    createEffect(signedInAccount, (account, previous) => {
-      if (previous === undefined || account === previous) return;
-      prefetchedConversationPages.clear();
-      if (account) clearUiErrors(currentText().t("chat.errorStatus.readState"));
-    });
+    createEffect(
+      () => ({ account: signedInAccount(), readError: currentText().t("chat.errorStatus.readState") }),
+      ({ account, readError }, previous) => {
+        if (!previous || account === previous.account) return;
+        prefetchedConversationPages.clear();
+        if (account) clearUiErrors(readError);
+      },
+    );
 
     const [conversations, writeConversations] = createStore<Record<string, ConversationState>>({});
     const rawAgentMessageBodies = new Map<string, string>();
@@ -294,6 +299,11 @@ const Conversation = createSimpleContext({
             {
               agentId,
               anchor: { type: "latest" },
+              ...(explicitlyOpenedAgentChatId() === agentId &&
+              document.visibilityState === "visible" &&
+              next.openRevision !== previous?.openRevision
+                ? { openingChat: true }
+                : {}),
               limit: untrack(() => latestPageSize(agentId, server?.kind === "remote")),
             },
             serverId,
@@ -961,8 +971,9 @@ const Conversation = createSimpleContext({
         .map((message) => createStoredMessage({ ...message, animate: false }));
       updateConversation(page.agentId, (current) => {
         current.messages = mergeConversationPage(current.messages, older, "older");
-        current.references = { ...current.references, ...pageReferences(page) };
-        current.missingReferences = { ...current.missingReferences, ...missingReplyOriginals(page) };
+        const replies = mergeReplyOriginals(page, pageReferences(page), current);
+        current.references = replies.references;
+        current.missingReferences = replies.missingReferences;
         current.page = page.pageInfo;
       });
     }
@@ -998,23 +1009,19 @@ const Conversation = createSimpleContext({
         const trimmed = lacksOlderCursor(conversation.page);
         const tail = merge === "latest" && page.pageInfo.hasOlder && !trimmed;
         const keepsWindow = tail && conversation.windowMode === "around";
-        const apart = tail && !keepsWindow && !currentMessages.some((message) => mappedIds.has(message.id));
+        const keepsOlder =
+          tail &&
+          (keepsWindow || keepsEarlierMessages(currentMessages, conversation.page, pageMessages[0], page.pageInfo));
+        const replace = merge === "replace" || (merge === "latest" && !keepsOlder);
         const kept = currentMessages.filter((message) => mappedIds.has(message.id) || !pageItemIds.has(message.id));
         conversation.messages = keepsWindow
           ? windowedSnapshotMessages(currentMessages, pageMessages, { mode: "around", capped: true }).filter(
               (message) => mappedIds.has(message.id) || !pageItemIds.has(message.id),
             )
-          : mergeConversationPage(kept, pageMessages, apart ? "replace" : merge);
-        const first = conversation.messages[0];
-        const keepsOlder = keepsWindow || (tail && first !== undefined && !mappedIds.has(first.id));
-        conversation.references = {
-          ...(merge === "replace" ? {} : conversation.references),
-          ...pageReferences(page),
-        };
-        conversation.missingReferences = {
-          ...(merge === "replace" ? {} : conversation.missingReferences),
-          ...missingReplyOriginals(page),
-        };
+          : mergeConversationPage(kept, pageMessages, replace ? "replace" : merge);
+        const replies = mergeReplyOriginals(page, pageReferences(page), replace ? undefined : conversation);
+        conversation.references = replies.references;
+        conversation.missingReferences = replies.missingReferences;
         if (!keepsOlder) conversation.page = page.pageInfo;
         if (windowMode && !keepsWindow) conversation.windowMode = windowMode;
         conversation.revision = page.revision;
@@ -1156,7 +1163,11 @@ const Conversation = createSimpleContext({
       return conversation.messages.length > OPEN_CHAT_RETAINED_MESSAGES;
     }
 
-    async function releaseOlderAgentMessages(stillAtLatest: () => boolean, agentId = activeAgent()?.id): Promise<void> {
+    async function releaseOlderAgentMessages(
+      stillAtLatest: () => boolean,
+      oldestMessageInView: string | undefined,
+      agentId = activeAgent()?.id,
+    ): Promise<void> {
       if (!agentId || !releasesOlderMessages(agentId)) return;
       const request = conversationPageRequests.get(agentId);
       const page = await conversationPort()
@@ -1168,6 +1179,7 @@ const Conversation = createSimpleContext({
         .catch(() => null);
       if (!page || !scopeIsCurrent() || conversationPageRequests.get(agentId) !== request) return;
       if (!stillAtLatest() || activeAgent()?.id !== agentId || !releasesOlderMessages(agentId)) return;
+      if (oldestMessageInView && !page.messages.some((message) => message.id === oldestMessageInView)) return;
       applyConversationPage(page, "replace", "latest");
     }
 
@@ -1221,10 +1233,11 @@ const Conversation = createSimpleContext({
       target?: { agentId: string; serverId: string },
       clientMessageId?: string,
       voiceRecordingDraftId?: string,
+      spoken?: boolean,
     ): Promise<AgentSendMessageResult> {
       const agentId = target?.agentId ?? activeAgent()?.id;
       const serverId = target?.serverId ?? activeServerId();
-      if (!agentId || (!body.trim() && attachmentDraftIds.length === 0))
+      if (!agentId || (!body.trim() && attachmentDraftIds.length === 0 && !voiceRecordingDraftId))
         return { error: currentText().t("chat.errorStatus.send") };
       return sendMessageToAgent(
         agentId,
@@ -1234,6 +1247,7 @@ const Conversation = createSimpleContext({
         serverId,
         clientMessageId,
         voiceRecordingDraftId,
+        spoken,
       );
     }
 
@@ -1245,6 +1259,7 @@ const Conversation = createSimpleContext({
       serverId = activeServerId(),
       clientMessageId?: string,
       voiceRecordingDraftId?: string,
+      spoken?: boolean,
     ): Promise<AgentSendMessageResult> {
       const analytics = desktopAnalytics.scope();
       const properties = analyticsAgentProperties(agentId);
@@ -1257,9 +1272,12 @@ const Conversation = createSimpleContext({
           ...(replyToMessageId ? { replyToMessageId } : {}),
           ...(clientMessageId ? { clientMessageId } : {}),
           ...(voiceRecordingDraftId ? { voiceRecordingDraftId } : {}),
+          ...(spoken ? { spoken } : {}),
         };
         noteAgentRequest(serverId, agentId);
+        const sender = signedInAccount();
         const receipt = await conversationPort().agent.sendMessage(input, serverId);
+        if (!landingPreview) noteLicenseReminderSend(sender, serverId);
         const errorKey = agentConversationKey(serverId, agentId);
         setUiErrors((current) => ({ ...current, [errorKey]: [] }));
         analytics.track("message_send", {
@@ -1438,21 +1456,22 @@ const Conversation = createSimpleContext({
       }
     }
 
-    const messagePins: ConversationMessagePins = {
-      list: (agentId) => conversationPort().agent.listPinnedMessages(agentId, activeServerId()),
-      set: (input) => conversationPort().agent.setMessagePinned(input, activeServerId()),
-      subscribe: (agentId, changed) => {
-        const serverId = activeServerId();
-        return conversationPort().agent.onScopedEvent((scoped) => {
-          if (
-            scoped.serverId === serverId &&
-            scoped.event.type === "message-pins-changed" &&
-            scoped.event.agentId === agentId
-          )
-            changed();
-        });
-      },
-    };
+    const messagePins = createMemo<ConversationMessagePins>(() => {
+      const serverId = activeServerId();
+      return {
+        list: (agentId) => conversationPort().agent.listPinnedMessages(agentId, serverId),
+        set: (input) => conversationPort().agent.setMessagePinned(input, serverId),
+        subscribe: (agentId, changed) =>
+          conversationPort().agent.onScopedEvent((scoped) => {
+            if (
+              scoped.serverId === serverId &&
+              scoped.event.type === "message-pins-changed" &&
+              scoped.event.agentId === agentId
+            )
+              changed();
+          }),
+      };
+    });
 
     async function deleteAgentMessage(
       agentId: string,

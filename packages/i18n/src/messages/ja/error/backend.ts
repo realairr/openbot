@@ -316,6 +316,7 @@ export const messages = {
   "error.backend.mcpHeaderNameInvalid":
     "ヘッダー名にはスペースや : ( ) / などの記号を使えません。Authorization のような名前を使い、キーまたはトークンは「値」に入力してください。",
   "error.backend.mcpServerNoAnswer": "サーバーは {seconds} 秒以内に応答しませんでした。",
+  "error.backend.mcpServerNoAnswerWithOutput": "サーバーは {seconds} 秒以内に応答しませんでした。出力: {detail}",
   "error.backend.mcpSignInNotAccepted": "サーバーはそのサインインを受け付けませんでした。",
   "error.backend.mcpSignInGrantRefused":
     "サーバーがサインインを受け付けませんでした。もう一度サインインしてください。問題が続く場合は、アカウントがこのアプリと同じサイトまたはリージョンにあることを確認してください。",
@@ -369,7 +370,7 @@ export const messages = {
   "error.backend.mcpSignInRefused": "サインインページでアクセスが拒否されました。もう一度サインインしてください。",
   "error.backend.mcpSignInResponseTimedOut": "サインインの応答が時間内に届きませんでした。",
   "error.backend.mcpSignInMetadataUnreadable":
-    "OpenBot はこのサーバーのサインイン情報を読み取れませんでした。サーバーアドレスを確認して再試行してください。",
+    "OpenBot はこのサーバーのサインイン情報を読み取れませんでした。サーバーのアドレスを確認して、もう一度お試しください。",
   "error.backend.mcpSignInAnswerUnreadable":
     "サインインサーバーから OpenBot が読み取れない応答が返されました。サービスから API キーまたはトークンが提供されている場合は、このサーバーの設定に追加してから、もう一度接続をテストしてください。",
   "error.backend.mcpServerExited":
@@ -448,10 +449,20 @@ export const messages = {
   "error.backend.libraryFolderMoveInvalid": "このフォルダーはそこへ移動できません。",
   "error.backend.dashboardCardLimit": "ダッシュボードに置けるカードは {limit} 枚までです。",
   "error.backend.dashboardCardGone": "カードが存在しないか、すでに削除されています。",
+  "error.backend.customWidgetLimit": "このサーバーに保存できるホーム画面ウィジェットは {limit} 個までです。",
+  "error.backend.customWidgetGone": "ウィジェットが存在しないか、すでに削除されています。",
+  "error.backend.customWidgetPictureGone": "ウィジェットの画像が存在しないか、すでに置き換えられています。",
   "error.backend.dashboardCardSize": "カードをこのサイズにすることはできません。",
   "error.backend.dashboardChart": "カードのグラフが無効です。",
   "error.backend.dashboardContent": "カードのタイトルまたは内容が空か、長すぎます。",
   "error.backend.dashboardRefresh": "自動更新には、コマンドと 10 秒から 1 日までの間隔が必要です。",
+  "error.backend.dashboardPageLimit": "ダッシュボードに置けるページは {limit} 件までです。",
+  "error.backend.dashboardPageGone": "ページが存在しないか、すでに削除されています。",
+  "error.backend.dashboardPagePublishUnavailable": "ページを公開するには OpenBot にサインインしてください。",
+  "error.backend.dashboardPageContent":
+    "ページのタイトルまたは本文が空か長すぎます。または、ソースかルーティンが無効です。",
+  "error.backend.dashboardPageMasked":
+    "OpenBot はページを表示するときにシークレットを隠すため、このテキストの一部（たとえば key という名前のフィールドの値）が隠されます。フィールド名を変えるかシークレットを削除してから、ページをもう一度書き込んでください。",
   "error.backend.workflowFolderLimit": "1 つのサーバーに置けるワークフローのフォルダーは {limit} 個までです。",
   "error.backend.workflowFolderPlacementLimit": "フォルダー内のワークフローが多すぎます。",
   "error.backend.sectionNameDuplicate": "セクション名は重複しないようにしてください。",
@@ -613,4 +624,6 @@ export const messages = {
     "OpenBot は https://{domain} に接続できませんでした。DNS レコードと TLS 証明書を確認して、もう一度お試しください。",
   "error.backend.webhookDomainNotForwarded":
     "{domain} は Webhook リクエストを変更せずに hooks.openbot.run へ送っていません。プロキシを確認して、もう一度お試しください。",
+  "error.backend.dashboardPageChanged":
+    "ダッシュボードのページが変更されました。内容を確認してもう一度お試しください。",
 } as const satisfies PartialTranslation<typeof source>;

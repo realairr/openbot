@@ -1,9 +1,9 @@
-import type { ConversationMemoryChange, ConversationTraceToolKind } from "@openbot/contracts/ipc";
-import { countConversationMemoryChanges } from "@openbot/contracts/ipc";
+import { type ConversationTraceToolKind, countConversationMemoryChanges } from "@openbot/contracts/ipc";
 import { Dynamic, type JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
 import { Badge } from "../../badge";
 import { Button } from "../../button";
+import type { AgentProgressStep, AgentStep, AgentStepsFacts, TraceSpan } from "../../data";
 import {
   Bot,
   Brain,
@@ -21,44 +21,11 @@ import {
 import { type TextValue, useText } from "../../text";
 import { prefersReducedMotion } from "../../utils";
 import { ActivityShine } from "./ActivityShine";
-import { useDuration } from "./Subagents";
-import { type TraceKeyboard, type TraceSpan, TraceWaterfallDialog } from "./TraceWaterfall";
+import { useDuration } from "./RunGroup";
+import { type TraceKeyboard, TraceWaterfallDialog } from "./TraceWaterfall";
 
-export type AgentStep =
-  | { id: string; kind: "thinking"; text: string }
-  | AgentProgressStep
-  | { id: string; kind: "tools"; steps: AgentProgressStep[] }
-  | { id: string; kind: "memory"; change: ConversationMemoryChange }
-  | { id: string; kind: "memory-summary"; text: string };
-
-/**
- * A progress line of the host. Fork: a tool step of a stored trace also says what ran: its kind, and
- * the command, file, query or tool it worked on.
- */
-export interface AgentProgressStep {
-  id: string;
-  kind: "progress";
-  text: string;
-  /** The output of a failed tool step, which the line can open. */
-  error?: string | undefined;
-  tool?: { kind: ConversationTraceToolKind | null; detail: string | null; failed: boolean } | undefined;
-}
-
-/**
- * Fork: the tool steps of a stored trace as one row each run, as Claude Code shows its tool calls:
- * "Ran 2 commands, read 1 file", which opens to each command, file and query. A progress line
- * with no tool (a live line, or a turn from before) stays a line.
- */
-export function groupToolSteps(steps: readonly AgentStep[]): AgentStep[] {
-  const grouped: AgentStep[] = [];
-  for (const step of steps) {
-    const last = grouped.at(-1);
-    if (step.kind !== "progress" || !step.tool) grouped.push(step);
-    else if (last?.kind === "tools") last.steps.push(step);
-    else grouped.push({ id: step.id, kind: "tools", steps: [step] });
-  }
-  return grouped;
-}
+export type { AgentProgressStep, AgentStep, AgentStepsFacts } from "../../data";
+export { groupToolSteps } from "./group-tool-steps";
 
 const TOOL_COUNT_LABEL = {
   command: "chat.tools.command",
@@ -330,11 +297,6 @@ export interface AgentStepsTrace {
   keyboard: TraceKeyboard;
   canSelectSpan?: (id: string) => boolean;
   onSelectSpan?: (id: string) => void;
-}
-
-export interface AgentStepsFacts {
-  durationMs: number;
-  failed: number;
 }
 
 /**

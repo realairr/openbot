@@ -7,6 +7,7 @@ import {
   type AgentProviderId,
   COMPUTER_USE_MCP_SERVER_ID,
   COMPUTER_USE_MCP_SERVER_NAME,
+  GITHUB_CONNECTOR_MCP_SERVER_ID,
   isReservedMcpServerName,
   type McpServerConfig,
   type McpTransport,
@@ -56,6 +57,7 @@ export type McpEndpointSource = (
 export type McpReconnectSource = (mcpServerId: string) => number;
 
 export const MCP_RECONNECT_HEADER = "X-OpenBot-Reconnect";
+export const GITHUB_TEXT_PAGES_HEADER = "x-openbot-github-text-pages";
 
 type McpDropReason =
   | "command_not_found"
@@ -596,9 +598,12 @@ export function codexMcpServers(
         ...(server.workingDirectory ? { cwd: server.workingDirectory } : {}),
       };
     } else {
+      const headers = mcpHandoffHeaders(server);
+      if (server.config.id === GITHUB_CONNECTOR_MCP_SERVER_ID && server.url.startsWith("http://127.0.0.1:"))
+        headers[GITHUB_TEXT_PAGES_HEADER] = "1";
       record[name] = {
         url: server.url,
-        http_headers: mcpHandoffHeaders(server),
+        http_headers: headers,
       };
     }
   }

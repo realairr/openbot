@@ -6,11 +6,8 @@ import { serializeSelectionInstruction } from "@openbot/contracts/selection-inst
 import { useQueryClient } from "@tanstack/react-query";
 import { isLiquidGlassAvailable } from "expo-glass-effect";
 import { router, useIsFocused } from "expo-router";
-import type { NativeStackNavigationProp } from "expo-router/native-stack";
-import { type ParamListBase, useNavigation } from "expo-router/react-navigation";
 import { Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import ArrowDown from "lucide-react-native/icons/arrow-down";
 import { type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, useColorScheme, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -23,7 +20,7 @@ import { showFailureAlertWithContext } from "@/features/analytics/failure-report
 import { mobileAnalytics } from "@/features/analytics/mobile-analytics";
 import { useBrowserFeature } from "@/features/browser/components/use-browser-feature";
 import { channelRecipient } from "@/features/channels/model/channel-draft";
-import type { ApprovalDecision } from "@/features/chat/components/chat-approval-card";
+import type { ApprovalDecision, ApprovalScope } from "@/features/chat/components/chat-approval-card";
 import type { MentionReference, MentionSkill } from "@/features/chat/components/chat-composer";
 import { ChatEndPullRing, useChatEndPull } from "@/features/chat/components/chat-end-pull";
 import { ChatGlassIconButton } from "@/features/chat/components/chat-glass-icon-button";
@@ -83,6 +80,7 @@ import { END_X } from "@/shared/lib/text-direction";
 import { useAppActive } from "@/shared/lib/use-app-active";
 import { useAppForeground } from "@/shared/lib/use-app-foreground";
 import { useReducedTransparency } from "@/shared/lib/use-reduced-transparency";
+import { ArrowDown } from "@/shared/ui/icons";
 import { mentionDraft } from "../model/chat-mentions";
 import type { ChatTarget } from "../model/chat-target";
 import { getComposerDraft, useComposerDraftSetter } from "../model/composer-drafts";
@@ -153,6 +151,7 @@ export interface ChatViewProps {
   conversation?: { messages: readonly ConversationMessage[]; activeTurnId: string | null } | null;
   liveChannel?: LiveChannel | null;
   stopTurn?: (turnId: string) => Promise<void>;
+  stopWork?: { stop: () => void; stopping: boolean } | null;
   branchPoints?: ReadonlySet<string>;
   onBranch?: (messageId: string) => Promise<void>;
   deleteMessage?: (messageId: string) => Promise<void>;
@@ -168,12 +167,15 @@ export interface ChatViewProps {
   };
   questionForm?: QuestionPromptController;
   onSelectQuestion?: (messageId: string) => void;
+  selectableQuestionIds?: ReadonlySet<string>;
   needsAction?: boolean;
   channelLeadAgentId?: string | null;
   channelTurnSummaries?: ReadonlyMap<string, TurnStepsSummary>;
   activityAccessory?: ReactNode;
   threadMenu?: ChatThreadMenu;
   contextMeter?: ComposerContextMeter;
+  promptSuggestion?: string | null;
+  onPromptSuggestionUsed?: () => void;
   threadId?: string | null;
   channelThreadIds?: ReadonlySet<string> | null;
   approvals?: readonly PendingApproval[];
@@ -231,8 +233,6 @@ function outboxRow(outbox: OutboxStore, message: OutboxMessage): ChatBubbleMessa
   return row;
 }
 
-const OPEN_TRANSITION_DEADLINE_MS = 700;
-
 const NO_TURN_IDS: readonly string[] = [];
 
 function turnIdsOf(messages: readonly ConversationMessage[]): string[] {
@@ -244,23 +244,6 @@ function turnIdsOf(messages: readonly ConversationMessage[]): string[] {
 function keptTurnIds(next: readonly string[], previous: readonly string[]): readonly string[] {
   if (next.length === 0) return NO_TURN_IDS;
   return next.length === previous.length && next.every((id, index) => id === previous[index]) ? previous : next;
-}
-
-export function useRowsAfterOpenTransition(): boolean {
-  const navigation = useNavigation<NativeStackNavigationProp<ParamListBase>>();
-  const [shown, setShown] = useState(!isAndroid);
-  useEffect(() => {
-    if (shown) return;
-    const unsubscribe = navigation.addListener("transitionEnd", (event) => {
-      if (!event.data.closing) setShown(true);
-    });
-    const deadline = setTimeout(() => setShown(true), OPEN_TRANSITION_DEADLINE_MS);
-    return () => {
-      unsubscribe();
-      clearTimeout(deadline);
-    };
-  }, [navigation, shown]);
-  return shown;
 }
 
 export function ChatView({
@@ -284,6 +267,7 @@ export function ChatView({
   conversation = null,
   liveChannel = null,
   stopTurn,
+  stopWork = null,
   branchPoints,
   onBranch,
   deleteMessage,
@@ -296,12 +280,15 @@ export function ChatView({
   sendToChannel,
   questionForm,
   onSelectQuestion,
+  selectableQuestionIds,
   needsAction = false,
   channelLeadAgentId = null,
   channelTurnSummaries,
   activityAccessory,
   threadMenu,
   contextMeter,
+  promptSuggestion = null,
+  onPromptSuggestionUsed,
   threadId = null,
   channelThreadIds = null,
   approvals,
@@ -699,12 +686,11 @@ export function ChatView({
         setAwaitingTurn(true);
       }
   }, [outboxMessages, target.kind]);
-  const rowsShown = useRowsAfterOpenTransition();
   const motion = useChatMotion(
     insets.top + 84,
     keyboardOffset,
-    ready && rowsShown,
-    rowsShown && messages.some(rowShown),
+    ready,
+    messages.some(rowShown),
     lastUserId,
     questionForm?.question ? (questionForm.messageId ?? null) : null,
     holdOpening,
@@ -736,7 +722,7 @@ export function ChatView({
   const composerAction = useComposerRequest((state) => state.action);
   const { openCamera, choosePhotos } = attachments;
   useEffect(() => {
-    if (!isFocused || !writable || !rowsShown || !composerAction) return;
+    if (!isFocused || !writable || !composerAction) return;
     if (composerAction.action === "dictate" && !(serverOnline && composerDictation.available)) return;
     const action = takeComposerAction({ kind: target.kind, serverId: target.serverId, id: target.id });
     if (action === "camera") openCamera();
@@ -745,7 +731,6 @@ export function ChatView({
   }, [
     isFocused,
     writable,
-    rowsShown,
     serverOnline,
     composerAction,
     composerDictation,
@@ -1026,11 +1011,11 @@ export function ChatView({
     };
   }, [stopTurn, activeTurnId, target.id, errorMessage, t, failureContext, stillShown]);
 
-  function sendMessage(value: string): void {
-    if (!canSend) return;
+  function sendMessage(value: string): boolean | Promise<boolean> {
+    if (!canSend) return false;
     const body = value.trim();
     const files = attachments.items;
-    if (!body && files.length === 0) return;
+    if (!body && files.length === 0) return false;
     if (files.length > INPUT_LIMITS.attachments) {
       const message = t("mobile.chat.attachment.limit", { limit: INPUT_LIMITS.attachments });
       showFailureAlertWithContext(
@@ -1040,16 +1025,16 @@ export function ChatView({
         t("mobile.chat.attachment.addFailed"),
         message,
       );
-      return;
+      return false;
     }
     if (answersQuestion && questionForm && files.length === 0) {
-      if (!body || questionForm.disabled) return;
+      if (!body || questionForm.disabled) return false;
       Keyboard.dismiss();
       void haptics.impact();
       setDraft("");
-      questionForm.answerText(mentionDraft(body).text);
+      const submitted = questionForm.answerText(mentionDraft(body).text);
       for (const id of takeEditedMessages()) void outbox.cancel(id);
-      return;
+      return submitted;
     }
 
     setDraft("");
@@ -1067,6 +1052,7 @@ export function ChatView({
       deliver(body, submittedReply ? hostMessageId(submittedReply.id) : null, files, replaces);
     }
     attachments.clear();
+    return true;
   }
 
   function takeEditedMessages(): string[] {
@@ -1087,7 +1073,7 @@ export function ChatView({
   ): OutboxMessage {
     setSelection(null);
     if (detached) showLatest(false);
-    if (!sendsToQueue && ready) motion.beginSend();
+    if (!sendsToQueue && ready) motion.beginSendClosingKeyboard();
     Keyboard.dismiss();
     void haptics.impact();
     setShowStarter(false);
@@ -1202,8 +1188,12 @@ export function ChatView({
   const keepWorking = useCallback(() => latestKeepWorking.current(), []);
   const cancelReply = useCallback(() => setReplyTarget(null), []);
   const respondToApproval = useCallback(
-    (approval: PendingApproval, decision: ApprovalDecision) =>
-      workspace().respondToApproval(target.serverId, { requestId: approval.requestId, decision }),
+    (approval: PendingApproval, decision: ApprovalDecision, scope?: ApprovalScope) =>
+      workspace().respondToApproval(target.serverId, {
+        requestId: approval.requestId,
+        decision,
+        ...(scope ? { scope } : {}),
+      }),
     [workspace, target.serverId],
   );
   const loadWholeApproval = useCallback(
@@ -1307,7 +1297,6 @@ export function ChatView({
                 pullGesture={endPull.gesture}
                 pullShift={endPull.shift}
                 agents={serverAgents}
-                rowsShown={rowsShown}
                 target={target}
                 motion={motion}
                 sending={Boolean(sendingMessage)}
@@ -1338,12 +1327,14 @@ export function ChatView({
                 onKeepWorking={target.kind === "agent" && writable ? keepWorking : undefined}
                 questionForm={questionForm?.messageId ? questionForm : undefined}
                 onSelectQuestion={readOnly ? undefined : onSelectQuestion}
+                selectableQuestionIds={selectableQuestionIds}
                 activityAccessory={activityAccessory}
                 approvals={readOnly ? undefined : approvals}
                 browserRequests={chatBrowserRequests}
                 serverName={server?.name ?? ""}
                 onRespondApproval={respondToApproval}
                 readsWholeApprovals={workspace().readsWholeApprovals(target.serverId)}
+                allowsApprovalForRequest={workspace().allowsApprovalForRequest(target.serverId)}
                 onLoadWholeApproval={loadWholeApproval}
                 foreground={foreground}
                 messages={messages}
@@ -1574,17 +1565,19 @@ export function ChatView({
                     raised={raised}
                     onChangeDraft={setDraft}
                     onSend={send}
-                    onStop={requestStop}
+                    onStop={stopWork ? stopWork.stop : requestStop}
                     keyboardProgress={motion.keyboardProgress}
                     menuOpen={attachments.menuOpen}
                     menuProgress={menuProgress}
-                    stopping={stopping}
+                    stopping={stopWork ? stopWork.stopping : stopping}
                     voice={composerVoice}
                     dictation={composerDictation}
                     voiceAccent={target.kind === "agent" ? accent : undefined}
                     voicePalette={palette}
                     voiceAvatar={voiceAvatar}
                     contextMeter={contextMeter}
+                    promptSuggestion={answersQuestion || selection ? null : promptSuggestion}
+                    onPromptSuggestionUsed={onPromptSuggestionUsed}
                   />
                 )}
               </Animated.View>

@@ -38,6 +38,14 @@ function withPublicIds(models: AgentModelOption[]): AgentModelOption[] {
   return models;
 }
 
+function copyModel(model: AgentModelOption): AgentModelOption {
+  return {
+    ...model,
+    supportedReasoningEfforts: [...model.supportedReasoningEfforts],
+    ...(model.inputs ? { inputs: [...model.inputs] } : {}),
+  };
+}
+
 export interface ModelCatalogOptions {
   client(provider: AgentProvider): AgentClient | undefined;
   isSignedOut(provider: AgentProvider): boolean;
@@ -57,7 +65,7 @@ export class ModelCatalog {
   }
 
   list(): AgentModelOption[] {
-    return structuredClone(this.#models);
+    return this.#models.map(copyModel);
   }
 
   lists(provider: AgentProvider, id: string): boolean {
@@ -118,7 +126,12 @@ export class ModelCatalog {
           logger.warn("A provider reported a model id that is not valid.", { provider: client.provider, id });
           continue;
         }
-        serverModels.set(id, { ...item, model: id, ...(response.steersTurns ? { steersTurns: true } : {}) });
+        serverModels.set(id, {
+          ...item,
+          model: id,
+          ...(response.steersTurns ? { steersTurns: true } : {}),
+          ...(response.hearsAudio ? { hearsAudio: true } : {}),
+        });
       }
       cursor = catalog.paged ? response.nextCursor : undefined;
       if (cursor && cursors.has(cursor))
@@ -148,6 +161,7 @@ export class ModelCatalog {
         supportedReasoningEfforts: efforts.length ? efforts : (fallback?.supportedReasoningEfforts ?? ["medium"]),
         ...(server.reasoningEffortConfigurable === false ? { reasoningEffortConfigurable: false } : {}),
         ...(isOlderListing(server, serverModels) ? { listing: "older" as const } : {}),
+        ...(server.hearsAudio ? { hearsAudio: true } : {}),
         ...catalog.modelFields?.(server),
       });
     }

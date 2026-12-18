@@ -17,7 +17,11 @@ import { AgentHistoryQueries, type AgentHistorySelection } from "./database/agen
 import { type AgentModelChange, AgentRoster } from "./database/agent-roster";
 import { AgentUsage } from "./database/agent-usage";
 import type { MessageSearchPlan } from "./database/conversation-message-search";
-import { type ConversationMarkerExclusions, ConversationQueries } from "./database/conversation-queries";
+import {
+  type ConversationMarkerExclusions,
+  type ConversationPageOptions,
+  ConversationQueries,
+} from "./database/conversation-queries";
 import { ConversationWriter } from "./database/conversation-writer";
 import { DatabaseCore, type DatabaseCoreOptions, type OrchestrationEventInput } from "./database/database-core";
 import {
@@ -65,6 +69,13 @@ import {
 } from "./database/retention-pruner";
 import { withTransaction } from "./database/sqlite-transaction";
 import { ThreadEventCompaction, type ThreadEventCompactionBatch } from "./database/thread-event-compaction";
+import {
+  agentThreadFileHistory,
+  deleteAgentFileHistory,
+  deleteThreadFileHistory,
+  type StoredThreadFileHistory,
+  saveThreadFileHistory,
+} from "./database/thread-file-history";
 import { ThreadReplay } from "./database/thread-replay";
 import { type StoredThreadSummary, ThreadSummaries } from "./database/thread-summaries";
 
@@ -244,6 +255,10 @@ export class OpenBotDatabase {
     return this.#conversations.readActiveTurnId(agentId, threadId);
   }
 
+  readLatestMessageTimes(notAfter: string): Map<string, number> {
+    return this.#conversations.readLatestMessageTimes(notAfter);
+  }
+
   readRunningTurnIds(): Map<string, string[]> {
     return this.#conversations.readRunningTurnIds();
   }
@@ -285,12 +300,24 @@ export class OpenBotDatabase {
     return this.#agentHistory.turnTrace(threadId, turnId);
   }
 
+  findLastConversationMessage(
+    agentId: string,
+    threadId: string | null,
+    matches: (message: ConversationMessage) => boolean,
+  ): ConversationMessage | undefined {
+    return this.#conversations.findLastConversationMessage(agentId, threadId, matches);
+  }
+
   readConversationMessages(
     agentId: string,
     threadId: string | null,
     messageIds: readonly string[],
   ): ConversationMessage[] {
     return this.#conversations.readConversationMessages(agentId, threadId, messageIds);
+  }
+
+  meetingMessages(agentId: string, mainThreadId: string, threadId: string, marker: string): ConversationMessage[] {
+    return this.#conversations.meetingMessages(agentId, mainThreadId, threadId, marker);
   }
 
   readConversationMessagesOfItemType(agentId: string, threadId: string, itemType: string): ConversationMessage[] {
@@ -309,12 +336,20 @@ export class OpenBotDatabase {
     return this.#conversations.conversationCursorAt(threadId, messageId);
   }
 
-  conversationCountBefore(threadId: string, messageId: string, options: ConversationMarkerExclusions = {}): number {
-    return this.#conversations.conversationCountBefore(threadId, messageId, options);
+  conversationHasBefore(threadId: string, messageId: string, options: ConversationMarkerExclusions = {}): boolean {
+    return this.#conversations.conversationHasBefore(threadId, messageId, options);
   }
 
   conversationHasAfter(threadId: string, messageId: string, options: ConversationMarkerExclusions = {}): boolean {
     return this.#conversations.conversationHasAfter(threadId, messageId, options);
+  }
+
+  readLatestConversation(agentId: string, threadId: string | null, limit?: number): ConversationSnapshot {
+    return this.#conversations.readLatestConversation(agentId, threadId, limit);
+  }
+
+  readConversationMetadata(agentId: string, threadId: string | null, options: ConversationMarkerExclusions) {
+    return this.#conversations.readConversationMetadata(agentId, threadId, options);
   }
 
   readConversationPage(
@@ -322,7 +357,7 @@ export class OpenBotDatabase {
     threadId: string | null,
     anchor: ConversationPageAnchor = { type: "latest" },
     requestedLimit = 50,
-    options: ConversationMarkerExclusions = {},
+    options: ConversationPageOptions = {},
   ): ConversationPage {
     return this.#conversations.readConversationPage(agentId, threadId, anchor, requestedLimit, options);
   }
@@ -467,6 +502,22 @@ export class OpenBotDatabase {
     return latestThreadMessageDeletion(this.connection, threadId);
   }
 
+  saveThreadFileHistory(history: StoredThreadFileHistory): void {
+    saveThreadFileHistory(this.connection, history, new Date().toISOString());
+  }
+
+  agentThreadFileHistory(agentId: string): StoredThreadFileHistory[] {
+    return agentThreadFileHistory(this.connection, agentId);
+  }
+
+  deleteThreadFileHistory(threadId: string): void {
+    deleteThreadFileHistory(this.connection, threadId);
+  }
+
+  deleteAgentFileHistory(agentId: string): void {
+    deleteAgentFileHistory(this.connection, agentId);
+  }
+
   pinnedThreadMessages(threadIds: readonly string[], limit: number): PinnedThreadMessage[] {
     return pinnedThreadMessages(this.connection, threadIds, limit);
   }
@@ -487,8 +538,12 @@ export class OpenBotDatabase {
     unpinThreadMessage(this.connection, threadId, messageId);
   }
 
-  threadMessagesContaining(threadId: string, quote: string, limit: number): ConversationMessage[] {
-    return threadMessagesContaining(this.connection, threadId, quote, limit);
+  threadMessagesContaining(
+    threadId: string,
+    quote: string,
+    options: { limit: number; pinnedOnly: boolean },
+  ): ConversationMessage[] {
+    return threadMessagesContaining(this.connection, threadId, quote, options);
   }
 
   upsertProviderHistoryMessage(input: {
@@ -777,6 +832,10 @@ export class OpenBotDatabase {
 
   isMessageSearchReady(): boolean {
     return this.#conversations.isMessageSearchReady();
+  }
+
+  messageSearchIndexed(): Promise<void> {
+    return this.#core.messageSearchIndexed();
   }
 }
 

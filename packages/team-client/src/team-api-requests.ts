@@ -1,5 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import type { FeedbackPhone } from "@openbot/contracts/feedback";
+import { feedbackChatPath } from "@openbot/contracts/feedback";
 import {
   type AgentApproval,
   type AgentImportPreview,
@@ -75,6 +76,7 @@ import {
   type SetMessagePinnedInput,
   type StartAgentTaskInput,
   type SteerQueuedMessageInput,
+  type StopRoutineRunInput,
   type UpdateQueuedMessageInput,
   type UpdateRoutineInput,
 } from "@openbot/contracts/ipc";
@@ -126,8 +128,10 @@ import {
 import {
   INSTANCE_TRANSFER_CHUNK_BYTES,
   INSTANCE_TRANSFER_CHUNKS_ROUTES,
+  INSTANCE_TRANSFER_CHUNKS_V1_LIMITS,
 } from "@openbot/contracts/team-protocol/instance-transfer-chunks-v1";
 import { INSTANCE_TRANSFER_FULL_COPY_ROUTES } from "@openbot/contracts/team-protocol/instance-transfer-full-copy-v1";
+import { INSTANCE_TRANSFER_LARGE_ROUTES } from "@openbot/contracts/team-protocol/instance-transfer-large-v1";
 import {
   INSTANCE_TRANSFER_REMOTE_BYTES,
   INSTANCE_TRANSFER_ROUTES,
@@ -144,6 +148,7 @@ import {
   PENDING_APPROVAL_ROUTES,
 } from "@openbot/contracts/team-protocol/pending-approval-v1";
 import { PHONE_FEEDBACK_ROUTES } from "@openbot/contracts/team-protocol/phone-feedback-v1";
+import { ROUTINE_CARDS_ROUTES } from "@openbot/contracts/team-protocol/routine-cards-v1";
 import {
   decodeRemovedRoutineCheckScript,
   decodeRoutineCheckScripts,
@@ -162,10 +167,12 @@ import {
   type RoutineRunPlaceEntry,
 } from "@openbot/contracts/team-protocol/routine-run-place-v1";
 import { decodeTeamProtocolV2Json, type TeamProtocolV2Json } from "@openbot/contracts/team-protocol/v2";
+import { VOICE_AGENT_PREPARE_ROUTE } from "@openbot/contracts/team-protocol/voice-agent-prepare-v1";
+import { WORKFLOW_BUILDER_ROUTES } from "@openbot/contracts/team-protocol/workflow-builder-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect, Schema } from "effect";
 import { base64ToBytes, bytesToBase64 } from "./base64";
-import type { RemoteFileUpload } from "./file-upload";
+import type { RemoteFileUpload, RemoteFileUploadSource } from "./file-upload";
 import { copyTransfer } from "./instance-transfer-copy";
 import {
   createOnceAgentRoutine,
@@ -178,6 +185,7 @@ import {
   updateAgentRoutineOnce,
   updateChannelRoutineOnce,
 } from "./routines-once";
+import { decodeRemoteWorkflowBuilderSession } from "./workflow-decoding";
 
 export class TeamRequestError extends Schema.TaggedError<TeamRequestError>()("TeamRequestError", {
   cause: Schema.Defect(),
@@ -188,7 +196,7 @@ export type TeamApiRequest = <T>(
   path: string,
   decode: (value: unknown) => T,
   body?: TeamProtocolV2Json,
-  upload?: RemoteFileUpload,
+  upload?: RemoteFileUploadSource,
 ) => Promise<T>;
 
 const teamCall = <A>(operation: () => Promise<A>) =>
@@ -206,7 +214,7 @@ function decodeAttachment(value: unknown): AttachmentSummary {
 
 export const uploadAttachmentDraft = Effect.fn("TeamClient.uploadAttachmentDraft")(function* (
   request: TeamApiRequest,
-  upload: RemoteFileUpload,
+  upload: RemoteFileUploadSource,
 ): Effect.fn.Return<AttachmentSummary, TeamRequestError> {
   const query = new URLSearchParams({ name: upload.name, mime: upload.mimeType });
   return yield* teamCall(() =>
@@ -286,6 +294,13 @@ export const clearAgentContext = Effect.fn("TeamClient.clearAgentContext")(funct
   agentId: string,
 ): Effect.fn.Return<void, TeamRequestError> {
   return yield* teamCall(() => request("POST", CONTEXT_RESET_ROUTES.clear, ignoreResponse, { agentId }));
+});
+
+export const prepareVoiceAgent = Effect.fn("TeamClient.prepareVoiceAgent")(function* (
+  request: TeamApiRequest,
+  agentId: string,
+): Effect.fn.Return<void, TeamRequestError> {
+  return yield* teamCall(() => request("POST", VOICE_AGENT_PREPARE_ROUTE, ignoreResponse, { agentId }));
 });
 
 export const startLiveVoice = Effect.fn("TeamClient.startLiveVoice")(function* (
@@ -381,8 +396,14 @@ export const listArchivedAgentTasks = Effect.fn("TeamClient.listArchivedAgentTas
 export const readAgentTask = Effect.fn("TeamClient.readAgentTask")(function* (
   request: TeamApiRequest,
   { agentId, taskId }: AgentTaskInput,
+  openingChat = false,
 ): Effect.fn.Return<ConversationSnapshot, TeamRequestError> {
-  return yield* teamCall(() => request("POST", AGENT_TASKS_ROUTES.read, decodeTaskConversation, { agentId, taskId }));
+  return yield* teamCall(() =>
+    request("POST", feedbackChatPath(AGENT_TASKS_ROUTES.read, openingChat), decodeTaskConversation, {
+      agentId,
+      taskId,
+    }),
+  );
 });
 
 export const readAgentThreadPage = Effect.fn("TeamClient.readAgentThreadPage")(function* (
@@ -444,6 +465,23 @@ export const startAgentTask = Effect.fn("TeamClient.startAgentTask")(function* (
   );
 });
 
+export function workflowBuilderRequests(
+  request: TeamApiRequest,
+  supported: () => boolean,
+): Pick<OpenBotDesktopApi["workflows"], "builderOpen" | "builderSend" | "builderRuntime"> {
+  const post = <T>(path: string, decode: (value: unknown) => T, body: TeamProtocolV2Json): Promise<T> => {
+    if (!supported()) return Promise.reject(new Error(sourceText("error.workflow.serverTooOld")));
+    return request("POST", path, decode, body);
+  };
+  return {
+    builderOpen: ({ workflowId }) =>
+      post(WORKFLOW_BUILDER_ROUTES.open, decodeRemoteWorkflowBuilderSession, { workflowId }),
+    builderSend: (input) => post(WORKFLOW_BUILDER_ROUTES.send, decodeAgentTask, decodeTeamProtocolV2Json(input)),
+    builderRuntime: (input) =>
+      post(WORKFLOW_BUILDER_ROUTES.runtime, decodeRemoteWorkflowBuilderSession, decodeTeamProtocolV2Json(input)),
+  };
+}
+
 export const runQueuedMessageAsAgentTask = Effect.fn("TeamClient.runQueuedMessageAsAgentTask")(function* (
   request: TeamApiRequest,
   { agentId, deliveryId }: { agentId: string; deliveryId: string },
@@ -491,6 +529,15 @@ export const sendAgentTaskMessage = Effect.fn("TeamClient.sendAgentTaskMessage")
             text,
             ...(clientMessageId === undefined ? {} : { clientMessageId }),
           }),
+  );
+});
+
+export const stopRoutineRun = Effect.fn("TeamClient.stopRoutineRun")(function* (
+  request: TeamApiRequest,
+  { agentId, routineId, runId }: StopRoutineRunInput,
+): Effect.fn.Return<void, TeamRequestError> {
+  return yield* teamCall(() =>
+    request("POST", ROUTINE_CARDS_ROUTES.stop, ignoreResponse, { agentId, routineId, runId }),
   );
 });
 
@@ -707,6 +754,15 @@ const SHA256 = /^[0-9a-f]{64}$/u;
 const isPartBytes = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= INSTANCE_TRANSFER_REMOTE_BYTES;
 
+export function instanceTransferSizeRefusal(
+  size: number,
+  large: boolean,
+): "error.import.transferOverLimit" | "error.import.transferHostUpdate" | null {
+  if (size > INSTANCE_TRANSFER_LIMITS.archiveBytes) return "error.import.transferOverLimit";
+  if (!large && size > INSTANCE_TRANSFER_CHUNKS_V1_LIMITS.archiveBytes) return "error.import.transferHostUpdate";
+  return null;
+}
+
 export function fullCopyExportBody(input: ExportInstanceInput) {
   const includeHistory = input.includeHistory === true;
   return {
@@ -750,9 +806,11 @@ export function decodeInstanceTransferExportState(value: unknown): InstanceTrans
 export const beginInstanceTransferFullCopy = Effect.fn("TeamClient.beginInstanceTransferFullCopy")(function* (
   request: TeamApiRequest,
   input: ExportInstanceInput,
+  large = false,
 ): Effect.fn.Return<InstanceTransferExportState, TeamRequestError> {
+  const route = large ? INSTANCE_TRANSFER_LARGE_ROUTES.exportBegin : INSTANCE_TRANSFER_FULL_COPY_ROUTES.exportBegin;
   return yield* teamCall(() =>
-    request("POST", INSTANCE_TRANSFER_FULL_COPY_ROUTES.exportBegin, decodeInstanceTransferExportState, {
+    request("POST", route, decodeInstanceTransferExportState, {
       ...fullCopyExportBody(input),
     }),
   );
@@ -800,6 +858,7 @@ export const stageInstanceTransferInParts = Effect.fn("TeamClient.stageInstanceT
   request: TeamApiRequest,
   file: TransferFileParts,
   onProgress?: (sent: number, total: number) => void,
+  large = false,
 ): Effect.fn.Return<InstanceTransferPreview, TeamRequestError> {
   const whole = sha256.create();
   for (let offset = 0; offset < file.size; offset += INSTANCE_TRANSFER_CHUNK_BYTES)
@@ -807,10 +866,15 @@ export const stageInstanceTransferInParts = Effect.fn("TeamClient.stageInstanceT
       yield* teamCall(() => file.readBytes(offset, Math.min(INSTANCE_TRANSFER_CHUNK_BYTES, file.size - offset))),
     );
   const upload = yield* teamCall(() =>
-    request("POST", INSTANCE_TRANSFER_CHUNKS_ROUTES.uploadBegin, decodeUploadState, {
-      size: file.size,
-      sha256: hex(whole.digest()),
-    }),
+    request(
+      "POST",
+      large ? INSTANCE_TRANSFER_LARGE_ROUTES.uploadBegin : INSTANCE_TRANSFER_CHUNKS_ROUTES.uploadBegin,
+      decodeUploadState,
+      {
+        size: file.size,
+        sha256: hex(whole.digest()),
+      },
+    ),
   );
   const received = new Set(upload.received);
   const partLength = (index: number) => Math.min(upload.chunkBytes, file.size - index * upload.chunkBytes);

@@ -150,6 +150,7 @@ export const messages = {
   "mobile.server.drawer.credits.server": "Na tym serwerze: {amount}",
   "mobile.server.drawer.credits.label": "Kredyty: twoje {personal}, serwer {name}: {server}",
   "mobile.server.drawer.credits.labelPersonal": "Kredyty: twoje {personal}",
+  "mobile.server.drawer.credits.labelServer": "Kredyty: serwer {name}: {server}",
   "mobile.server.drawer.credits.hint": "Otwiera twoje kredyty i kredyty twoich serwerów",
   "mobile.server.drawer.close": "Zamknij panel serwerów",
   "mobile.server.invite.noExpiry": "{role} · Bez wygasania",
@@ -337,15 +338,8 @@ export const messages = {
   "mobile.server.routines.status.failed": "Niepowodzenie",
   "mobile.server.routines.status.completed": "Ukończona",
   "mobile.server.threads.unsupported": "Ten host nie obsługuje wątków. Zaktualizuj OpenBot na hoście.",
-  "mobile.server.threads.ask": "Co ma zostać zrobione?",
-  "mobile.server.threads.chooseAgent": "Rozpocznij wątek z",
   "mobile.server.threads.agentLabel": "Rozpocznij wątek z {name}",
-  "mobile.server.threads.start": "Rozpocznij wątek",
   "mobile.server.threads.section.needsYou": "Czeka na ciebie",
-  "mobile.server.threads.section.working": "Pracuje",
-  "mobile.server.threads.section.waiting": "Czeka",
-  "mobile.server.threads.section.unread": "Nieprzeczytane",
-  "mobile.server.threads.section.read": "Przeczytane",
   "mobile.server.threads.section.closed": "Zarchiwizowane",
   "mobile.server.threads.showAll": { one: "Pokaż wszystkie ({count})", other: "Pokaż wszystkie ({count})" },
   "mobile.server.drawer.threadsUnread": {
@@ -361,6 +355,26 @@ export const messages = {
     other: "{count} w toku",
   },
   "mobile.server.threads.new": "Nowy wątek",
+  "mobile.server.threads.newReplies": {
+    one: "{count} nowa odpowiedź",
+    few: "{count} nowe odpowiedzi",
+    many: "{count} nowych odpowiedzi",
+    other: "{count} nowej odpowiedzi",
+  },
+  "mobile.server.threads.more": {
+    one: "Jeszcze {count}",
+    few: "Jeszcze {count}",
+    many: "Jeszcze {count}",
+    other: "Jeszcze {count}",
+  },
+  "mobile.server.threads.agentSection": {
+    one: "{name}, {count} wątek",
+    few: "{name}, {count} wątki",
+    many: "{name}, {count} wątków",
+    other: "{name}, {count} wątku",
+  },
+  "mobile.server.threads.searchAgents": "Szukaj agentów",
+  "mobile.server.threads.noAgentMatches": "Żaden agent nie pasuje do wyszukiwania.",
   "mobile.server.threads.agentTitle": "Wątki: {name}",
   "mobile.server.threads.rowMetaTime": "{agent} · {status} · {when}",
   "mobile.server.threads.rowMetaTimeOnly": "{status} · {when}",
@@ -369,6 +383,7 @@ export const messages = {
   "mobile.server.threads.state.running": "Pracuje",
   "mobile.server.threads.state.queued": "Czeka",
   "mobile.server.threads.state.new": "Nie rozpoczęto",
+  "mobile.server.threads.state.done": "Gotowe",
   "mobile.server.threads.state.completed": "Odpowiedziano",
   "mobile.server.threads.state.failed": "Nie powiodło się",
   "mobile.server.threads.state.interrupted": "Zatrzymano",
@@ -607,7 +622,6 @@ export const messages = {
     "Ta osoba straci dostęp do serwera {server}. Aby dołączyć ponownie, potrzebuje nowego zaproszenia.",
   "mobile.server.members.expires": "Wygasa",
   "mobile.server.members.revokeInvitation": "Unieważnij zaproszenie",
-  "mobile.server.settings.yourRole": "Twoja rola",
   "mobile.server.settings.memberCount": {
     one: "{count} z {limit}",
     few: "{count} z {limit}",
@@ -618,6 +632,7 @@ export const messages = {
   "mobile.server.settings.dataSection": "Dane",
   "mobile.server.settings.peopleSection": "Osoby",
   "mobile.server.settings.moveSection": "Import i przeniesienie",
+  "mobile.server.settings.manageSection": "Zarządzanie",
   "mobile.server.settings.serverSection": "Serwer",
   "mobile.server.settings.timezone": "Strefa czasowa",
   "mobile.server.settings.timezoneAutomatic": "Automatyczna",
@@ -670,17 +685,13 @@ export const messages = {
   "mobile.server.settings.voiceModelDownload": "Pobierz",
   "mobile.server.settings.voiceModelCancel": "Zatrzymaj",
   "mobile.server.settings.voiceModelRemove": "Usuń",
-  "mobile.server.settings.keySection": "Klucz serwera",
-  "mobile.server.settings.keyChanged": "Ostatnia zmiana",
+  "mobile.server.settings.keyChanged": "Ostatnia zmiana klucza",
   "mobile.server.settings.keyChange": "Zmień klucz",
   "mobile.server.settings.keyChanging": "Zmienianie klucza…",
   "mobile.server.settings.keyConfirmTitle": "Zmienić klucz serwera {name}?",
   "mobile.server.settings.keyConfirmBody":
     "Serwer tworzy nowy klucz. Obecny i nowy klucz podpisują zmianę, więc sparowane aplikacje pozostają sparowane i przechodzą na nowy klucz przy następnym połączeniu. Linki Mobile Connect sprzed zmiany przestają działać. Zrób to, jeśli plik klucza serwera został skopiowany lub ujawniony.",
   "mobile.server.settings.keyConfirm": "Zmień",
-  "mobile.server.settings.keyDescription":
-    "Zmień klucz, jeśli plik klucza serwera został skopiowany lub ujawniony. Członkowie pozostają sparowani.",
-  "mobile.server.settings.keySigned": "Poprzedni i nowy klucz podpisały tę zmianę.",
   "mobile.server.settings.keyChangedNow":
     "Klucz serwera zmieniony. Aplikacje członków przechodzą na nowy klucz przy następnym połączeniu.",
   "mobile.server.settings.keyFollowing":
@@ -694,6 +705,7 @@ export const messages = {
     "Ile wątków agentów może działać jednocześnie na tym serwerze. Więcej wątków zużywa więcej pamięci.",
   "mobile.server.settings.turnLimitAutomatic": "Automatycznie ({count})",
   "mobile.server.settings.turnLimitAutomaticUnlimited": "Automatycznie (bez limitu)",
+  "mobile.server.settings.turnLimitAutomaticShort": "Automatycznie",
   "mobile.server.settings.turnLimitUnlimited": "Bez limitu",
   "mobile.server.settings.turnLimitsLoadFailed": "Nie udało się wczytać limitów wątków tego serwera.",
   "mobile.server.settings.turnLimitsSaveFailed": "Nie udało się zapisać limitu wątków. Spróbuj ponownie.",
@@ -985,6 +997,19 @@ export const messages = {
   "mobile.server.connectors.github.disconnectTitle": "Odłączyć GitHub?",
   "mobile.server.connectors.github.disconnectBody":
     "To usunie logowanie @{login} z serwera {host}, a każdy agent straci narzędzia GitHub, gh i git. Potem otworzy się GitHub, gdzie możesz cofnąć dostęp dla OpenBot.",
+  "mobile.server.connectors.github.accountsTitle": "Konta",
+  "mobile.server.connectors.github.accountsFooter":
+    "Agenci używają konta, które ma dostęp do danego repozytorium. Pierwsze konto jest domyślne.",
+  "mobile.server.connectors.github.addAccount": "Dodaj konto",
+  "mobile.server.connectors.github.addAccountFooter":
+    "Zaloguj się w GitHub na konto, które chcesz dodać, a potem wpisz kod.",
+  "mobile.server.connectors.github.removeAccount": "Usuń",
+  "mobile.server.connectors.github.removeAccountTitle": "Usunąć @{login}?",
+  "mobile.server.connectors.github.expiredAccountTitle": "Logowanie @{login} wygasło",
+  "mobile.server.connectors.github.removeAccountBody":
+    "Agenci na {host} tracą repozytoria, do których dostęp ma tylko @{login}. Pozostałe konta GitHub zostają połączone. Potem otworzy się GitHub, gdzie możesz cofnąć dostęp OpenBot.",
+  "mobile.server.connectors.github.disconnectAllBody":
+    "To usuwa wszystkie konta GitHub z {host}, a każdy agent traci narzędzia GitHub, gh i git. Potem otworzy się GitHub, gdzie możesz cofnąć dostęp OpenBot.",
   "mobile.server.connectors.onePassword.title": "1Password",
   "mobile.server.connectors.onePassword.description":
     "Udostępnij OpenBot na serwerze {host} osobny sejf 1Password przez konto usługi, aby agenci na serwerze {host} mogli logować się na strony w jego przeglądarce.",
@@ -1323,11 +1348,13 @@ export const messages = {
   "mobile.server.connectors.whatsapp.groupAdded": "Dodano",
   "mobile.server.connectors.whatsapp.requestsTitle": "Prośby do numeru {number}",
   "mobile.server.connectors.whatsapp.requestsDescription":
-    "Te osoby napisały na ten numer i dostały kod. Zatwierdź osobę tylko wtedy, gdy podała ci ten sam kod.",
+    "Te osoby napisały na ten numer i dostały kod. Zatwierdź osobę tylko wtedy, gdy podała ci ten sam kod. Gdy odrzucisz prośbę, ta osoba może napisać ponownie i dostać nowy kod.",
   "mobile.server.connectors.whatsapp.requestsEmpty": "Brak próśb.",
   "mobile.server.connectors.whatsapp.requestDetail": "Kod {code} · {number}",
   "mobile.server.connectors.whatsapp.approve": "Zatwierdź",
   "mobile.server.connectors.whatsapp.deny": "Odrzuć",
+  "mobile.server.connectors.whatsapp.denied": "Odrzucono prośbę od {name}",
+  "mobile.server.connectors.whatsapp.deniedDetail": "Jeśli ta osoba napisze ponownie, pojawi się tu nowa prośba.",
   "mobile.server.settings.providers": "Dostawcy",
   "mobile.server.settings.providersConnected": {
     one: "{count} połączony",
@@ -1496,6 +1523,15 @@ export const messages = {
     "Gdy czat z kontekstem 100K lub więcej tokenów jest nieaktywny z pamięcią podręczną na 1 godzinę, agent kompaktuje kontekst przed jej wygaśnięciem. Wtedy następna wiadomość nie czyta całego kontekstu ponownie bez pamięci podręcznej.",
   "mobile.server.providers.cacheExpiryCompactionLoadFailed":
     "Nie udało się wczytać ustawienia kompaktowania tego serwera.",
+  "mobile.server.providers.backgroundCompaction": "Kompaktowanie w tle",
+  "mobile.server.providers.backgroundCompactionHint":
+    "Agenci Claude i Pi przygotowują kompaktowanie podczas pracy, więc długi czat na nie nie czeka. Każde przygotowane kompaktowanie to jedno dodatkowe wywołanie modelu.",
+  "mobile.server.providers.backgroundCompactionLoadFailed":
+    "Nie udało się wczytać ustawienia kompaktowania w tle tego serwera.",
+  "mobile.server.providers.promptSuggestions": "Sugeruj następną wiadomość",
+  "mobile.server.providers.promptSuggestionsHint":
+    "Po odpowiedzi agenta pole wiadomości może pokazać sugerowaną następną wiadomość. Każda sugestia zużywa jedno dodatkowe krótkie zapytanie do modelu.",
+  "mobile.server.providers.promptSuggestionsLoadFailed": "Nie udało się wczytać ustawienia sugestii tego serwera.",
   "mobile.server.providers.compactWindow": "Kompaktuj czaty przy",
   "mobile.server.providers.compactWindowHint":
     "Claude Code streszcza starsze tury czatu, gdy czat osiągnie ten rozmiar. Mniej to szybsze i tańsze tury. Więcej zachowuje więcej szczegółów. Model z mniejszym oknem kompaktuje przy własnym limicie.",
@@ -1696,6 +1732,7 @@ export const messages = {
   "mobile.server.planLimits.resetsAt": "Reset {time}",
   "mobile.server.planLimits.empty": "Żaden dostawca nie podał jeszcze swoich limitów.",
   "mobile.server.planLimits.notReported": "Brak odczytu użycia",
+  "mobile.server.planLimits.readFailed": "Nie można odczytać użycia",
   "mobile.server.planLimits.more": "+{number}",
   "mobile.server.planLimits.window.limit": "Limit",
   "mobile.server.planLimits.window.weekly": "Tydzień",
@@ -1744,7 +1781,7 @@ export const messages = {
   "mobile.server.update.path.container":
     "Na hoście Docker pobierz nowy obraz OpenBot i utwórz kontener ponownie z tymi samymi woluminami danych. Najpierw poczekaj na zakończenie aktywnej pracy. Zachowaj istniejące woluminy, aby nie stracić danych.",
   "mobile.server.update.path.manual":
-    "Ta instalacja nie może sama się zastąpić. Poproś administratora hosta o zainstalowanie zgodnego wydania z github.com/nightly-labs/openbot/releases. Zachowaj istniejące dane OpenBot.",
+    "Ta instalacja nie może sama się zastąpić. Poproś administratora hosta o zainstalowanie zgodnego wydania z github.com/openbot-hub/openbot/releases. Zachowaj istniejące dane OpenBot.",
   "mobile.server.update.path.unavailable":
     "To jest kompilacja deweloperska. Użyj zainstalowanego wydania OpenBot, aby sprawdzać aktualizacje.",
   "mobile.server.update.check": "Sprawdź aktualizacje",
@@ -1841,13 +1878,10 @@ export const messages = {
   "mobile.server.roles.gone": "Ta rola już nie istnieje.",
   "mobile.server.roles.everyone": "Wszyscy",
   "mobile.server.roles.everyoneHint": "Każdy członek ma ten dostęp do każdego agenta.",
-  "mobile.server.roles.roleHint":
-    "Członkowie z tą rolą też mają ten dostęp. Członek ma najwyższy dostęp z roli Wszyscy i swoich ról.",
   "mobile.server.roles.title": "Role",
   "mobile.server.roles.empty": "Brak ról. Stuknij +, aby utworzyć rolę.",
   "mobile.server.roles.assignHint": "Aby nadać rolę członkowi, otwórz go w sekcji Członkowie.",
   "mobile.server.roles.create": "Utwórz rolę",
-  "mobile.server.roles.newRole": "Nowa rola",
   "mobile.server.roles.name": "Nazwa roli",
   "mobile.server.roles.agents": "Agenci",
   "mobile.server.roles.noAgents": "Ten serwer nie ma agentów.",
@@ -1864,10 +1898,6 @@ export const messages = {
     other: "{count} członka",
   },
   "mobile.server.roles.agentLevel": "Dostęp roli {role} do agenta {agent}",
-  "mobile.server.roles.changeInEveryone": "Zmień w roli Wszyscy",
-  "mobile.server.roles.setAll": "Ustaw wszystkie",
-  "mobile.server.roles.setAllLabel": "Ustaw wszystkie: dostęp roli {role} do wszystkich agentów",
-  "mobile.server.roles.mixed": "Różne",
   "mobile.server.roles.delete": "Usuń rolę",
   "mobile.server.roles.deleteTitle": "Usunąć rolę {name}?",
   "mobile.server.roles.deleteBody": "Członkowie z tą rolą stracą agentów, których im daje.",
@@ -1880,6 +1910,41 @@ export const messages = {
   "mobile.server.roles.level.view": "Może oglądać",
   "mobile.server.roles.level.chat": "Może pisać",
   "mobile.server.roles.level.manage": "Może zarządzać",
+  "mobile.server.roles.allMembers": "Wszyscy członkowie",
+  "mobile.server.roles.summary": "{members} · {agents}",
+  "mobile.server.roles.listHint":
+    "Przytrzymaj rolę, aby ją przenieść. Aby nadać rolę członkowi, otwórz go w sekcji Członkowie.",
+  "mobile.server.roles.moveUp": "Przenieś w górę",
+  "mobile.server.roles.moveDown": "Przenieś w dół",
+  "mobile.server.roles.otherAgents": { other: "Inni agenci – {count}" },
+  "mobile.server.roles.everyoneLevel": "Wszyscy: {level}",
+  "mobile.server.roles.folder": { other: "{name} ({count})" },
+  "mobile.server.roles.folderLabel": {
+    one: "{name}, {count} agent",
+    few: "{name}, {count} agentów",
+    many: "{name}, {count} agentów",
+    other: "{name}, {count} agenta",
+  },
+  "mobile.server.roles.noRoleAgents": "Ta rola nie daje dostępu do żadnego agenta.",
+  "mobile.server.roles.noEveryoneAgents": "Wszyscy agenci mają domyślny dostęp.",
+  "mobile.server.roles.removeAgent": "Usuń z roli {role}",
+  "mobile.server.roles.actions": "Akcje roli {role}",
+  "mobile.server.roles.rename": "Zmień nazwę",
+  "mobile.server.roles.saveName": "Zapisz nazwę",
+  "mobile.server.roles.addAgents": "Dodaj agentów",
+  "mobile.server.roles.addCount": {
+    one: "Dodaj {count} agenta",
+    few: "Dodaj {count} agentów",
+    many: "Dodaj {count} agentów",
+    other: "Dodaj {count} agenta",
+  },
+  "mobile.server.roles.levelToGive": "Dostęp",
+  "mobile.server.roles.addRoleHint": "Członkowie z rolą {role} dostają ten dostęp do wybranych agentów.",
+  "mobile.server.roles.addEveryoneHint": "Wszyscy członkowie dostają ten dostęp do wybranych agentów.",
+  "mobile.server.roles.searchAgents": "Szukaj agentów",
+  "mobile.server.roles.noMatch": "Żaden agent nie pasuje do „{query}”.",
+  "mobile.server.roles.noCandidates": "Brak agentów do dodania.",
+  "mobile.server.roles.rowLabel": "{name}, {members}, {agents}",
   "mobile.server.route.audit": "Dziennik zmian",
   "mobile.server.audit.description":
     "Zmiany członków, ról i dostępu do agentów na tym serwerze, od najnowszych. Host przechowuje 500 najnowszych zmian.",
@@ -2166,6 +2231,10 @@ export const messages = {
   "mobile.server.dashboard.moveUp": "Przenieś w górę",
   "mobile.server.dashboard.moveDown": "Przenieś w dół",
   "mobile.server.dashboard.chartUnavailable": "Nie można pokazać wykresu.",
+  "mobile.server.dashboard.up": "Wzrost",
+  "mobile.server.dashboard.down": "Spadek",
+  "mobile.server.dashboard.flat": "Bez zmian",
+  "mobile.server.dashboard.trend": "Trend",
   "mobile.server.dashboard.autoUpdate": "Aktualizuje się automatycznie",
   "mobile.server.dashboard.autoUpdateFailed": "Ostatnia automatyczna aktualizacja się nie powiodła",
   "mobile.server.dashboard.source": "{agent} · „{request}”",
@@ -2200,6 +2269,8 @@ export const messages = {
     "Wywołania aplikacji Google zostały zatrzymane. Serwerowi skończyły się kredyty.",
   "mobile.server.googleApps.pricing":
     "Wszystkie aplikacje Google na tym serwerze dzielą {free} darmowych wywołań miesięcznie. Potem 1 kredyt = {perCredit} wywołań. Wyszukiwanie liczy się jako {search} wywołań.",
+  "mobile.server.googleApps.tierNotice":
+    "Google zmienia zasady dla tych aplikacji {date}. Od tego dnia darmowe wywołania i ceny mogą się zmienić.",
   "mobile.server.googleApps.usageSection": "Ten miesiąc",
   "mobile.server.googleApps.freeCalls": "Darmowe wywołania",
   "mobile.server.googleApps.ofFree": "{used} z {free}",
@@ -2215,7 +2286,7 @@ export const messages = {
   "mobile.server.googleApps.limitOn":
     "Gdy serwer zużyje {limit} w miesiącu, wywołania aplikacji Google zatrzymają się do {date}.",
   "mobile.server.googleApps.limitOff":
-    "Bez limitu. Wywołania aplikacji Google zużywają kredyty serwera, dopóki się nie skończą.",
+    "Bez limitu. Wywołania aplikacji Google zużywają kredyty, dopóki się nie skończą.",
   "mobile.server.googleApps.limitInvalid": "Wpisz liczbę całkowitą od 0 do {max}.",
   "mobile.server.googleApps.appsSection": "Według aplikacji",
   "mobile.server.googleApps.app.gmail": "Gmail",

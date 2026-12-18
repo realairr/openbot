@@ -19,7 +19,7 @@ const OUT = join(ROOT, ".openbot-build", "account-access-token");
 const SERVER = join(ROOT, "apps", "auth-api", "scripts", "account-access-token-server.ts");
 const MOBILE_ACCOUNT_FETCH = join(ROOT, "apps", "mobile", "src", "features", "auth", "api", "account-fetch.ts");
 const ACCESS_LIFETIME_MS = 10 * 60_000;
-const LONG_ACCESS_LIFETIME_MS = 30 * 60_000;
+const LONG_ACCESS_LIFETIME_MS = 60 * 60_000;
 const START_LIMIT_MS = 30_000;
 const USER = { id: "user-1", email: "user@example.test", name: "User", avatarUrl: null };
 
@@ -198,10 +198,10 @@ const d1: {
     sessionLookupsAfter: number;
     d1QueriesOfIssueCalls: number;
   };
-  oneHourAtOneRequestPer30sWith30MinTokens?: {
+  oneHourAtOneRequestPer30sWith60MinTokens?: {
     requests: number;
     accessTokenRequests10Min: number;
-    accessTokenRequests30Min: number;
+    accessTokenRequests60Min: number;
   };
 } = {};
 let passed = false;
@@ -269,6 +269,27 @@ try {
     "the session list and the license send the session token",
     sessionOnly.length === 2 && sessionOnly.every((entry) => entry.bearer === "session"),
     shapeOf(sessionOnly),
+  );
+
+  from = await sentCount(after);
+  const activityPath = "/v2/hosting/servers/host-1/activity";
+  await runCauseEffect(
+    afterManager.requestAuthorized(
+      activityPath,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ inUse: true, nextRunAt: null }),
+      },
+      identity,
+    ),
+  );
+  await runCauseEffect(afterManager.requestAuthorized("/v1/me", { method: "GET" }, identity));
+  const activity = await sentSince(after, from);
+  check(
+    "a hosted server reports activity once and keeps its access token for the next account request",
+    sameShape(activity, [`POST ${activityPath} session 204`, "GET /v1/me access 200"]),
+    shapeOf(activity),
   );
 
   from = await sentCount(after);
@@ -498,7 +519,7 @@ try {
   const longAfterRefresh = await longBearer();
   const longIssued = (await longService.log()).issued;
   check(
-    "a 30 min access token stays in use until 24 min, then the client gets a new one",
+    "a 60 min access token stays in use until 48 min, then the client gets a new one",
     longFirst.startsWith("oba1.") &&
       longBeforeRefresh === longFirst &&
       longAfterRefresh !== longFirst &&
@@ -513,15 +534,15 @@ try {
     await advance(30_000);
   }
   const longHourLog = await longHourService.log();
-  d1.oneHourAtOneRequestPer30sWith30MinTokens = {
+  d1.oneHourAtOneRequestPer30sWith60MinTokens = {
     requests: 120,
     accessTokenRequests10Min: hourLog.issued.length,
-    accessTokenRequests30Min: longHourLog.issued.length,
+    accessTokenRequests60Min: longHourLog.issued.length,
   };
   check(
-    "one hour at one request each 30 s needs 3 access tokens with a 30 min lifetime",
-    longHourLog.issued.length === 3,
-    d1.oneHourAtOneRequestPer30sWith30MinTokens,
+    "one hour at one request each 30 s needs 2 access tokens with a 60 min lifetime",
+    longHourLog.issued.length === 2,
+    d1.oneHourAtOneRequestPer30sWith60MinTokens,
   );
 
   const missingTokens = new AccountAccessTokens({ now: () => clock });
@@ -551,17 +572,20 @@ try {
     ["GET", "/v1/mobile-auth/devices?includeDesktop=true"],
     ["POST", "/v1/mobile-auth/session/revoke"],
     ["POST", "/v2/remote/sessions/"],
+    ["POST", "/v2/hosting/servers/host-2/activity/"],
   ];
   const accessPaths = [
     ["GET", "/v1/me"],
     ["PUT", "/v1/me/analytics"],
     ["GET", "/v2/remote/hosts/"],
     ["POST", "/v2/hosting/servers/x/wake"],
+    ["GET", "/v2/hosting/servers/x/activity"],
+    ["POST", "/v2/remote/hosts/x/live-activity"],
     ["POST", "/v2/remote/sessions/session-1/ticket"],
     ["POST", "/v2/remote/sessions/session-1/end"],
   ];
   check(
-    "sign-out, account delete, email change, billing, license, the session list and the remote session start are session-token paths",
+    "hosted activity and session operations use the session token and leave other routes unchanged",
     sessionOnlyPaths.every(([method, path]) => requiresAccountSessionToken(path ?? "", method)) &&
       accessPaths.every(([method, path]) => !requiresAccountSessionToken(path ?? "", method)),
   );

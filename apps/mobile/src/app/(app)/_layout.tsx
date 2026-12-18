@@ -28,9 +28,13 @@ import { useNotificationTaps } from "@/features/push-notifications/use-notificat
 import type { QuickActionTarget } from "@/features/quick-actions/model/quick-action-items";
 import { shareOpenBot } from "@/features/quick-actions/model/share-app";
 import { setQuickActionNavigator } from "@/features/quick-actions/quick-actions-native";
+import { chatPerfProbe } from "@/features/screen-metrics/chat-perf-probe";
+import { routinesPerfProbe } from "@/features/screen-metrics/routines-perf-probe";
 import { screenOpenProbe } from "@/features/screen-metrics/screen-open-probe";
 import { requestHomeSearch } from "@/features/search/model/home-search-request";
 import { AppDrawerShell, useAppDrawer } from "@/features/servers/components/app-drawer-shell";
+import { FollowUpSync } from "@/features/servers/model/use-follow-ups";
+import { useMcpSignInReturns } from "@/features/servers/model/use-mcp-sign-in-returns";
 import { watchAndroidShares } from "@/features/share/model/android-share-watch";
 import { setShareSheetOpener } from "@/features/share/model/share-sheet-opener";
 import type { ShortcutOpenTarget } from "@/features/shortcuts/model/shortcut-target";
@@ -190,6 +194,9 @@ function AuthenticatedStack() {
   }, []);
   const workspace = useMobileWorkspaceReader();
   useEffect(() => screenOpenProbe?.readWorkspace(workspace), [workspace]);
+  useEffect(() => chatPerfProbe?.readWorkspace(workspace), [workspace]);
+  const probeQueryScope = useQueryScope();
+  useEffect(() => routinesPerfProbe?.readWorkspace(workspace, probeQueryScope), [workspace, probeQueryScope]);
   const showsAgent = useCallback(
     (agentId: string, serverId: string | null) => {
       const current = shown.current;
@@ -280,33 +287,9 @@ function AuthenticatedStack() {
     [closeDrawer, openFromOutside],
   );
   useEffect(() => setShortcutNavigator(openShortcutTarget), [openShortcutTarget]);
-  const openWidgetTarget = useCallback(
-    (target: WidgetTarget) => {
-      if (target.type === "routines") {
-        openQuickAction(target);
-        return;
-      }
-      if (target.type === "shortcutSettings") {
-        openShortcutTarget({ screen: "settings" });
-        return;
-      }
-      const { agentId, serverId } = target;
-      if (target.type === "compose") {
-        const { action } = target;
-        if (action === "voice") {
-          whenUnlocked(() => startShortcutVoiceCall(agentId, serverId));
-          return;
-        }
-        if (action === "ask") requestComposerFocus({ serverId, agentId });
-        else requestComposerAction({ serverId, agentId }, action);
-      }
-      openFromOutside(agentId, serverId);
-    },
-    [openFromOutside, openQuickAction, openShortcutTarget],
-  );
-  useEffect(() => setWidgetNavigator(openWidgetTarget), [openWidgetTarget]);
   useEffect(() => setShareSheetOpener(() => whenUnlocked(() => router.push("/share"))), []);
   useEffect(() => (isAndroid ? watchAndroidShares() : undefined), []);
+  useMcpSignInReturns();
   const queryClient = useQueryClient();
   const scope = useQueryScope();
   const queryScope = useRef(scope);
@@ -380,6 +363,48 @@ function AuthenticatedStack() {
     [targetSources, openFromOutside, showChat, showThread, showsChat, closeDrawer],
   );
   useEffect(() => setLiveActivityNavigator(openTarget), [openTarget]);
+  const openWidgetTarget = useCallback(
+    (target: WidgetTarget) => {
+      if (target.type === "routines") {
+        openQuickAction(target);
+        return;
+      }
+      if (target.type === "shortcutSettings") {
+        openShortcutTarget({ screen: "settings" });
+        return;
+      }
+      if (target.type === "customWidgets" || target.type === "refreshWidget") {
+        whenUnlocked(() => {
+          closeDrawer();
+          if (router.canDismiss()) router.dismissAll();
+          router.push("/settings/widgets");
+          if (target.type === "refreshWidget")
+            router.push({
+              pathname: "/settings/widget",
+              params: { serverId: target.serverId, widgetId: target.widgetId, refresh: "1" },
+            });
+        });
+        return;
+      }
+      const { agentId, serverId } = target;
+      if (target.type === "chat" && target.threadId) {
+        openTarget({ agentId, serverId, threadId: target.threadId });
+        return;
+      }
+      if (target.type === "compose") {
+        const { action } = target;
+        if (action === "voice") {
+          whenUnlocked(() => startShortcutVoiceCall(agentId, serverId));
+          return;
+        }
+        if (action === "ask") requestComposerFocus({ serverId, agentId });
+        else requestComposerAction({ serverId, agentId }, action);
+      }
+      openFromOutside(agentId, serverId);
+    },
+    [closeDrawer, openFromOutside, openQuickAction, openShortcutTarget, openTarget],
+  );
+  useEffect(() => setWidgetNavigator(openWidgetTarget), [openWidgetTarget]);
   const onScreen = useCallback(
     (target: NotificationTarget) => {
       const current = shown.current;
@@ -397,7 +422,16 @@ function AuthenticatedStack() {
       }),
     [closeDrawer],
   );
-  useNotificationTaps(openTarget, onScreen, openWorkflow);
+  const openFollowUps = useCallback(
+    (serverId: string) =>
+      whenUnlocked(() => {
+        closeDrawer();
+        if (router.canDismiss()) router.dismissAll();
+        router.push({ pathname: "/settings/proactivity", params: { serverId } });
+      }),
+    [closeDrawer],
+  );
+  useNotificationTaps(openTarget, onScreen, openWorkflow, openFollowUps);
 
   return (
     <>
@@ -497,7 +531,13 @@ function AuthenticatedStack() {
         <Stack.Screen name="section-form" listeners={refocusNameField} options={formSheet([0.85])} />
         <Stack.Screen name="library-folders" listeners={refocusNameField} options={formSheet([0.85])} />
         <Stack.Screen name="thread-rename" listeners={refocusNameField} options={formSheet([0.85])} />
-        <Stack.Screen name="new-task" options={formSheet([0.85])} />
+        <Stack.Screen
+          name="new-task"
+          options={{
+            ...formSheet(isAndroid ? [0.85] : [1]),
+            sheetInitialDetentIndex: "last",
+          }}
+        />
         <Stack.Screen name="add-server" options={formSheet([0.85])} />
         <Stack.Screen name="hosted-server" options={formSheet([0.85])} />
         <Stack.Screen name="hidden-chats" options={formSheet([0.85])} />
@@ -570,6 +610,7 @@ export default function AuthenticatedLayout() {
 
   return (
     <MobileWorkspaceProvider key={workspaceKey}>
+      <FollowUpSync />
       <HomeOnboardingProvider>
         <OutboxProvider>
           <AppDrawerShell>

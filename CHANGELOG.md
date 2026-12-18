@@ -6,9 +6,92 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.92.1] - 2026-12-18
+
+### Added
+
+- Usage shows the Gemini plan limits again: the 5-hour and weekly room of the Gemini models and of the Claude and GPT models on the plan. OpenBot reads them with the Antigravity CLI's own `/usage` command, which Google's Antigravity terms now permit. On a joined server, the server must also be on this version.
+- Turn on Read selected text aloud in Settings → Keyboard. Select up to 100,000 characters in a desktop app and click the speaker. OpenBot reads the first part while it prepares the rest. You can scroll, switch apps or select other text while you listen. Drag the waveform to move the player. Click the square to stop or the gear to change the shortcut, speed or voice. You can also press Option+Shift+R on Mac or Alt+Shift+R on Windows and Linux to start or stop. OpenBot downloads Supertonic 3 on first use if necessary. The text stays on your computer.
+- On macOS, the development app can join Google Meet with the invited agent’s name and an animated avatar that stays in place while people speak. A card in the agent chat shows the call status and updates with each join step, and an error names the step that failed. Open the card to read the live transcript with speaker names in the side panel. The agent answers spoken questions and direct `@OpenBot` or `@agent name` requests in Meet chat. It sends no audio. See [the test instructions](https://github.com/openbot-hub/openbot/blob/main/docs/browser-call-prototype.md).
+- Select a speech-to-text model for new Google Meet calls in **Settings > Voice**. Parakeet runs on the host by default. You can change the model for one call in its transcript. Cloud models send meeting audio to the selected provider. On a joined server, update the development host and open **Server settings > Agent defaults > Google Meet**.
+- After a failed Google Meet request, send `try again` in the same chat within 30 minutes of the invitation.
+- The agent uses earlier speech and shared Meet messages to answer spoken questions. You can follow progress on the call card and in Meet chat. The agent leaves and saves the transcript when it is alone for 10 seconds.
+- In Google Meet, you can change or cancel your unfinished request in English. Say “Actually, Berlin instead” or “Never mind” within 30 seconds. You can also type the change in Meet chat. Other requests keep their place. Update the development host to use this feature.
+- Select the transcript to cancel a join request, leave a call or reconnect. Each connection has its own transcript. On a joined server, the development host must also have this update and Meet enabled.
+- Ask the agent in Google Meet to search public sources, write a document or make an Excel workbook. Open the meeting thread from the transcript to read the file. The file stays in OpenBot. The development host must also have this update.
+- Select **Meeting thread** in the transcript to open a full chat tab with speaker names, search and file previews. OpenBot archives the thread when the call ends. Reading it keeps it archived. Send a message to restore it. A live reconnect keeps the thread open and preserves queued requests. Select **Retry** to continue an interrupted request.
+- Open the meeting thread after a call to read a private summary of decisions, tasks, owners and deadlines. Ask follow-up questions about the saved transcript. The agent does not send the summary or follow-up messages to Meet.
+- You can close the tab during a call. Archive and Delete stay unavailable until the call ends. Update the development host to use these controls.
+
+### Changed
+
+- An account pool no longer moves agents between Gemini accounts. Google can suspend accounts that a tool switches automatically. Each Gemini agent stays on the account that you pick for it. A Gemini pool that you turned on before no longer has an effect.
+- You can keep chatting while an agent runs routines in the background. On desktop and web,
+  a single run takes one row. When you scroll away, select the bar at the top to return to
+  that run or see all active routines in this chat. Requests for your input appear first.
+  Select a row to open its thread or use its menu to stop only that run.
+  When the last run ends, OpenBot archives the thread if nobody has opened it.
+  You can still open it from the card. New routine threads appear in your list when you
+  open them. Threads you could see before the update stay visible.
+  You can run routines even with 50 ordinary threads open.
+  Each routine keeps its own session across runs. It remembers previous results and
+  your replies in its thread. It also gets new messages from the original chat.
+  You can take control of a routine's browser tab while other chats use their own tabs.
+  Reports and files return to the conversation that started the routine. Select “Keep reports
+  in the routine thread” to leave reports there. Quiet runs stay in History.
+  **If you use a joined server, update the server too.**
+- Find slow app windows. When an app window has two or more tasks over 200 ms in a minute, the app
+  records a short CPU profile of that window and, with analytics on, sends the names and places of
+  the five busiest functions of OpenBot's window code (`system_renderer_profile`), at most once in
+  six hours. It sends no URL, path, value or text of the user.
+- Synced the fork with OpenBot 0.92 and the latest upstream changes. Your fork features stay: the Chats and Subagents sections, lean mode, used instead of left in the usage limits, OpenRouter routes and the free key, the FreeLLMAPI budget, session import, Discord presence, and message deletion that also resets the context of the agent.
+
 ### Fixed
 
 - Nagłówek czatu nie zostaje zwinięty po przełączeniu z czatu o długiej nazwie: nazwa czatu i modelu wraca, gdy jest na nią miejsce.
+- When an agent asks for an API key in the chat, the cursor now goes into the key field of the card, and a
+  click on the card puts it there too. Before, the cursor stayed in the message box: a pasted key went into
+  the chat as plain text, Save stayed grey, and a sent key closed the card without a save. A message that you
+  already started to type keeps the cursor.
+- The Gemini usage ring works again behind a proxy that you set in the Gemini provider variables. Before,
+  chat used the proxy but the usage check did not, so the ring showed that usage could not be read.
+- On Windows, the Gemini usage read no longer fails because the Antigravity CLI cannot open its log file.
+  With Antigravity CLI 1.5.22 and later, OpenBot reads the plan usage with the CLI's own usage command.
+- Agents: when an agent lists its teammates, the time of the last activity of each teammate now includes its other chats, not only its main chat, also after OpenBot or the server restarts. Before, a teammate that worked only in another chat could look idle for many hours.
+- A request or message to a Claude agent now waits and tries again when the agent's Claude session closes while the message starts. Before, the message failed with "Claude input queue is closed.", and an agent that sent a request to a teammate got a "blocked" note and no reply.
+- Discord: when an agent decides that a message is not for it, OpenBot now deletes its "Working on it…" post. Before,
+  the post changed to "OpenBot finished without a written answer." The same now applies to an answer that has only
+  files.
+- Plush avatars could look blurred on light backgrounds. The fur now has clearer edges and stronger contrast.
+- Small plush avatars could have thin eyes that were hard to see. The eyes are wider, and the neutral face looks more directly ahead.
+- Unread counts were too large for their sidebar badges. The digits now have more space around them.
+- Wide gaps hid parts of the faces in group avatars. The sidebar now uses thinner borders between them.
+- A chat with a MiniMax model that has more images than the model accepts now starts a new session with the chat history and tries the message again. Before, every new message failed with "the num of image is larger than the limit: 20 (2013)", and the chat stayed unusable.
+- Files that agents download in the OpenBot browser keep the letters of all languages in their
+  names. Before, Korean, Thai, accented and other non-English letters became underscores.
+- When an agent sent a WhatsApp post to a place that is not a chat, it could tell you to add a contact or group that you already allowed. The agent now gets the list of chats or answers in its normal reply, and asks you to add a contact only for a chat that you did not allow.
+- Agents and the Email page now get older mail when they ask for the next page, also on mail servers that ignore the message range of a search. Before, each next page showed the newest 50 messages again.
+- Reduce short app freezes on computers and servers with long histories. Before, the app could stop
+  for a moment when it cleaned up old activity of a busy chat, checked old imported history at
+  start, listed pinned messages, checked the open runs of agents with many routine runs, or found
+  the earlier work of agents in a channel with many messages.
+- Stop a short app freeze on Windows and macOS when the app closes a team connection helper that
+  does not respond.
+- Save chat replies faster. The app now updates the chat search index in the background, so a
+  long reply does not stop the app while it saves. Search still finds a new message at once.
+- Start fewer helper processes. Pi agents now use the model list again for one minute and update
+  their model catalog at most once in ten minutes. Linux servers read process data directly
+  instead of starting `ps` each minute, and the app keeps the version of an agent tool until the
+  tool file changes on all platforms, not only on Windows.
+- Reduce memory work on busy servers. A chat with many helper agents now sends their progress at
+  most four times a second, not on each update. The server start check and the chat sync of
+  queued messages no longer read data that they do not use.
+- Reduce work when a queued message changes. The chat update check no longer builds two full copies
+  of a long chat, and the model list is copied without a deep clone.
+- Show the Gemini usage ring again after a Gemini sign-in with Antigravity CLI 1.5.30 or later. Before,
+  OpenBot did not find the new sign-in file, so the ring was missing from the left rail.
+- Agents can now tell you where the Email page is and how to add a mailbox. Before, when a server had
+  no mailbox, an agent said to add one on the Email page but could not find that page.
 
 ## [0.92.0] - 2026-12-17
 

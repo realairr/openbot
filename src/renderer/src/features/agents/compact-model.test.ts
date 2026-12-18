@@ -25,6 +25,17 @@ describe("compact-model", () => {
     expect(cheapestCompactModel(models)?.model).toBe(backup);
   });
 
+  it("puts Mistral and Copilot before OpenCode, in order", () => {
+    const opencode = fakeModel({ id: "opencode/deepseek-v4.1-flash-free", provider: "opencode" });
+    const flash = fakeModel({ id: "zai-glm-5-3-flash-vibe-free", provider: "mistral" });
+    const copilot = fakeModel({ id: "auto", name: "Auto", provider: "copilot" });
+    const medium = fakeModel({ id: "mistral-medium-latest", provider: "mistral" });
+    expect(cheapestCompactModel([opencode, medium, copilot, flash])?.model).toBe(flash);
+    expect(cheapestCompactModel([opencode, medium, copilot])?.model).toBe(copilot);
+    expect(cheapestCompactModel([opencode, medium])?.model).toBe(medium);
+    expect(cheapestCompactModel([opencode])?.model).toBe(opencode);
+  });
+
   it("takes the free OpenCode models in order and skips the ones that can train", () => {
     const training = fakeModel({ id: "opencode/big-pickle", provider: "opencode" });
     const second = fakeModel({ id: "opencode/hy4-flash-free", provider: "opencode" });

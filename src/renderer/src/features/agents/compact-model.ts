@@ -8,8 +8,22 @@ export interface CompactModelPick {
   reasoningEffort?: AgentReasoningEffort | undefined;
 }
 
-// Gemini stays out on purpose: its limit is kept for the user's own chats.
+// Providers that the user does not use for chats and where training is switched off come first.
+// A model that is not in the list is skipped. Gemini stays out on purpose: its limit is kept for the
+// user's own chats.
+const PRIORITY_COMPACT_MODELS: readonly { provider: AgentProviderId; id: string }[] = [
+  { provider: "mistral", id: "zai-glm-5-3-flash-vibe-free" },
+  { provider: "copilot", id: "auto" },
+  { provider: "mistral", id: "mistral-medium-latest" },
+];
+
 export function cheapestCompactModel(models: readonly ClientAgentModelOption[]): CompactModelPick | null {
+  for (const { provider, id } of PRIORITY_COMPACT_MODELS) {
+    const model = models.find(
+      (candidate): candidate is CompactAgentModel => candidate.provider === provider && candidate.id === id,
+    );
+    if (model) return { model };
+  }
   for (const id of OPENCODE_NO_TRAINING_FREE_MODELS) {
     const model = models.find(
       (candidate): candidate is CompactAgentModel => candidate.provider === "opencode" && candidate.id === id,

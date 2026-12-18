@@ -6,6 +6,8 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.92.3] - 2026-12-18
+
 ### Changed
 
 - `/compact` now tries Mistral (GLM 5.3 Flash, then Mistral Medium 3.5) and GitHub Copilot (Auto) first, and then the free OpenCode models that do not train. Turn off training in Copilot and Mistral first. If the picked model is spent or fails, `/compact` stops with an error and does not try another one.

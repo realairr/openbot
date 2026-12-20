@@ -56,7 +56,7 @@ export const readMistralUsage = Effect.fn("Mistral.readUsage")(function* () {
       });
     },
     catch: (cause) => new MistralUsageFailed({ cause }),
-  });
+  }).pipe(Effect.tapError(() => Effect.promise(openLoginWindow)));
   if (response.status === 401 || response.status === 403) {
     yield* Effect.promise(openLoginWindow);
     return { limits: [] } satisfies AccountUsage;

@@ -15,7 +15,6 @@ import { useLayout } from "../../layout";
 import { WorkflowsPage } from "../../lazy-views";
 import { useNavigation } from "../../navigation";
 import { usePlatform } from "../../platform";
-import { useProviders } from "../../providers";
 import { useAuth } from "../account/account-context";
 import { useAgents } from "../agents/agents-context";
 import { useCreditModels } from "../credits/credits-context";
@@ -64,11 +63,6 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
   const whatsNew = useWhatsNew();
   const { openWorkspace } = useNavigation();
   const { activeServer } = useServers();
-  const { activeCustomProviders } = useProviders();
-  const nvidiaConfigured = () =>
-    activeCustomProviders()?.some(
-      ({ baseUrl }) => baseUrl.replace(/\/+$/u, "") === "https://integrate.api.nvidia.com/v1",
-    );
   // Fork: FreeLLMAPI budget, every 5 minutes. A failed read keeps the last one.
   const [freeLlm, setFreeLlm] = createSignal<FreeLlmBudget | null>(null);
   const [freeLlmOpen, setFreeLlmOpen] = createSignal(false);
@@ -226,9 +220,6 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
         usageRows={usageRows()}
         onRefreshUsage={refreshUsage}
         usagePace={{ shown: layout.usagePaceShown(), onChange: layout.setUsagePaceShown }}
-        onNvidiaLimits={
-          nvidiaConfigured() ? () => void appPort().openUrl("https://build.nvidia.com/settings/api-keys") : undefined
-        }
         freeLlm={(() => {
           const budget = freeLlm();
           return budget

@@ -60,7 +60,7 @@ export function AccountUsageProviderPace(props: {
 }
 
 /** Fork, OpenRouter only: what is left of the credits, with the NBP rate the backend read. */
-function OpenRouterBalanceRows(props: { balance: OpenRouterBalance }) {
+export function OpenRouterBalanceRows(props: { balance: OpenRouterBalance }) {
   const { t } = useText();
   const usd = (value: number) => `$${value.toFixed(2)}`;
   const time = () =>

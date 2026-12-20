@@ -6,6 +6,20 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.92.5] - 2026-12-20
+
+### Added
+
+- The OpenRouter credit balance (what is left in USD, and the spent total) now shows in the rail card of OpenRouter, also when the free-model allowance has no reading.
+
+### Fixed
+
+- The Mistral usage card no longer stays on "Could not read usage" when the read times out. OpenBot now opens the Mistral sign-in window once, so you can sign in (use the account with the paid plan) and the session stays in OpenBot.
+
+### Removed
+
+- The NVIDIA NIM button in the rail. NVIDIA does not report usage, so it only opened a settings page.
+
 ## [0.92.4] - 2026-12-20
 
 ### Added

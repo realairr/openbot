@@ -4,7 +4,12 @@ import { planLimitWindowKind, usagePaceRemainingPercent } from "@openbot/team-cl
 import { Button, ChartArea, Layers, RefreshCw, toast } from "@openbot/ui";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { useText } from "../../text";
-import { AccountUsageBar, AccountUsagePaceToggle, AccountUsageWindowList } from "../account/AccountUsageDetails";
+import {
+  AccountUsageBar,
+  AccountUsagePaceToggle,
+  AccountUsageWindowList,
+  OpenRouterBalanceRows,
+} from "../account/AccountUsageDetails";
 import {
   type AccountUsagePaceChoice,
   type AccountUsageProviderRow,
@@ -34,10 +39,12 @@ function order(a: Row, b: Row) {
 
 export function usageRingLayout(rows: readonly Row[], slots: number) {
   const providers = new Set(
-    rows.filter((row) => row.reportsUsage && (row.windows.length || row.readFailed)).map((row) => row.provider),
+    rows
+      .filter((row) => row.reportsUsage && (row.windows.length || row.readFailed || row.balance))
+      .map((row) => row.provider),
   );
   const reported = rows.filter(
-    (row) => providers.has(row.provider) && (row.windows.length || row.readFailed || row.accountName),
+    (row) => providers.has(row.provider) && (row.windows.length || row.readFailed || row.balance || row.accountName),
   );
   const groups = new Map<Row["provider"], Row[]>();
   for (const row of reported) {
@@ -393,18 +400,28 @@ function ProviderSection(props: UsageActions & { rows: Row[]; first: Row; now: n
       <Show
         when={multiple()}
         fallback={
-          <Show when={props.first.windows.length} fallback={<UsageUnavailable row={props.first} />}>
+          <>
             <Show
-              when={props.first.windows.some((w) => w.group)}
-              fallback={<UsageMeters row={props.first} now={props.now} pace={props.pace} />}
+              when={props.first.windows.length}
+              fallback={
+                <Show when={!props.first.balance}>
+                  <UsageUnavailable row={props.first} />
+                </Show>
+              }
             >
-              <AccountUsageWindowList
-                windows={props.first.windows}
-                now={props.now}
-                paceShown={props.pace?.shown.includes(accountUsageRowKey(props.first))}
-              />
+              <Show
+                when={props.first.windows.some((w) => w.group)}
+                fallback={<UsageMeters row={props.first} now={props.now} pace={props.pace} />}
+              >
+                <AccountUsageWindowList
+                  windows={props.first.windows}
+                  now={props.now}
+                  paceShown={props.pace?.shown.includes(accountUsageRowKey(props.first))}
+                />
+              </Show>
             </Show>
-          </Show>
+            <Show when={props.first.balance}>{(balance) => <OpenRouterBalanceRows balance={balance()} />}</Show>
+          </>
         }
       >
         <AccountList rows={props.rows} now={props.now} pace={props.pace} expanded={expanded()} onExpand={select} />

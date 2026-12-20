@@ -10,7 +10,6 @@ import {
   DropdownMenu,
   Eye,
   EyeOff,
-  Gauge,
   MessageSquare,
   MotionTooltip,
   Pin,
@@ -299,7 +298,6 @@ export interface PageRailProps {
   onSubagents?: (() => void) | undefined;
   discordPresence?: { enabled: boolean; onToggle: () => void } | undefined;
   freeLlm?: { budget: FreeLlmBudget; onOpen: () => void } | undefined;
-  onNvidiaLimits?: ((button: HTMLElement) => void) | undefined;
   hidden: boolean;
   current: PageRailPage | null;
   pinned: readonly PageRailPinnablePage[];
@@ -737,17 +735,6 @@ export function PageRail(props: PageRailProps) {
             <For each={props.customAgentUsage ?? []} keyed={(row) => row.id}>
               {(row) => <CustomAgentUsageButton row={row()} onOpen={props.onUsage} />}
             </For>
-            <Show when={props.onNvidiaLimits}>
-              {(open) => (
-                <RailButton
-                  label={t("account.usage.row.notReported", { name: "NVIDIA NIM" })}
-                  class="window-rail-usage"
-                  onClick={open()}
-                >
-                  <Gauge class="window-rail-usage-logo" aria-hidden="true" />
-                </RailButton>
-              )}
-            </Show>
             <Show when={props.freeLlm}>
               {(freeLlm) => {
                 const used = () => freeLlmUsedPercent(freeLlm().budget);

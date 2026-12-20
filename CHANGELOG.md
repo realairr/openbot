@@ -6,6 +6,12 @@ All notable changes to OpenBot will be documented here. The project follows
 
 ## [Unreleased]
 
+## [0.92.4] - 2026-12-20
+
+### Added
+
+- The rail shows the monthly Mistral Le Chat usage in percent, with the reset date, next to the other provider limits. Mistral hid the price, so OpenBot reads the percent that chat.mistral.ai shows. On the first read OpenBot opens a Mistral sign-in window once; sign in there with e-mail and password, and the session stays in OpenBot.
+
 ## [0.92.3] - 2026-12-18
 
 ### Changed

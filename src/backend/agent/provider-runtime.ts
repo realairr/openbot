@@ -77,6 +77,7 @@ import { isPythonKimiCli, type SignInRegion } from "../kimi-region";
 import { readKimiUsage } from "../kimi-usage";
 import { McpHandoffLog } from "./../mcp-handoff-log";
 import { grokMcpServerName, providerMcpServerName } from "./../mcp-provider-shapes";
+import { readMistralUsage } from "./../mistral-usage";
 import { customProvidersOn, openCodeSignInMessage } from "./../opencode-config";
 import { readOpenCodeGoUsage } from "./../opencode-usage";
 import { readOpenRouterUsage } from "./../openrouter-usage";
@@ -1234,6 +1235,8 @@ export class ProviderRuntime implements ProviderPort {
               toProviderOperationFailed,
               deadline,
             );
+          } else if (provider === "mistral") {
+            usage = yield* readMistralUsage().pipe(toProviderOperationFailed, deadline);
           } else if (provider === "kimi") {
             const cli = this.#cli.get(provider);
             if (!cli) return null;

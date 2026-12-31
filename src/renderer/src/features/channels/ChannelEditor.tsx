@@ -1,5 +1,15 @@
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
-import type { Channel, ChannelBrowser, ChannelDraft, ChannelIcon, ChannelRetryRule } from "@openbot/contracts/ipc";
+import {
+  CHANNEL_ASSIGNMENT_LIMIT,
+  CHANNEL_ASSIGNMENT_LIMIT_CHOICES,
+  CHANNEL_PARALLEL_LIMIT,
+  CHANNEL_PARALLEL_LIMIT_MAX,
+  type Channel,
+  type ChannelBrowser,
+  type ChannelDraft,
+  type ChannelIcon,
+  type ChannelRetryRule,
+} from "@openbot/contracts/ipc";
 import {
   Button,
   buttonVariants,
@@ -44,12 +54,13 @@ interface ChannelEditorProps {
 }
 
 const retryRules: ChannelRetryRule[] = ["wait", "backup", "lead"];
+const parallelLimits = Array.from({ length: CHANNEL_PARALLEL_LIMIT_MAX }, (_, index) => index + 1);
 
 export function ChannelEditor(props: ChannelEditorProps) {
   const channels = useChannels();
-  const { t } = useText();
+  const { t, format } = useText();
   const agentList = channels.agents;
-  const channel = () => channels.state.page?.channel;
+  const channel = () => channels.settingsPage()?.channel;
   function deleteHistoryAction(channelId: string): (() => Promise<void>) | undefined {
     if (!channels.historyDeletionSupported()) return undefined;
     return () => channels.deleteHistory(channelId);
@@ -291,6 +302,16 @@ export function ChannelEditor(props: ChannelEditorProps) {
     const current = channel();
     return current && channels.retrySettings(current);
   };
+  const parallelLimitSettings = () => {
+    const current = channel();
+    return current && channels.parallelLimitSettings(current);
+  };
+  const assignmentLimitSettings = () => {
+    const current = channel();
+    return current && channels.assignmentLimitSettings(current);
+  };
+  const limitLabel = (limit: number, standard: number) =>
+    limit === standard ? t("channel.parallel.default", { count: format.number(limit) }) : format.number(limit);
   const pictureChannel = () => (channels.pictureSupported() ? channel() : undefined);
 
   async function selectIcon(icon: ChannelIcon): Promise<void> {
@@ -342,6 +363,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
               state.name = true;
             });
           }}
+          data-own-save={dirty.name ? "pending" : "done"}
           onBlur={saveName}
         />
       </SettingsField>
@@ -359,6 +381,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
               state.title = true;
             });
           }}
+          data-own-save={dirty.title ? "pending" : "done"}
           onBlur={saveText("title")}
         />
       </SettingsField>
@@ -379,6 +402,7 @@ export function ChannelEditor(props: ChannelEditorProps) {
               state.instructions = true;
             });
           }}
+          data-own-save={dirty.instructions ? "pending" : "done"}
           onBlur={saveText("instructions")}
         />
         <InstructionsLimit text={fields.instructions} />
@@ -404,6 +428,50 @@ export function ChannelEditor(props: ChannelEditorProps) {
             <Show when={settings().rule !== "wait"}>
               <span class="ui-field-limit">{t("channel.retry.cost")}</span>
             </Show>
+          </SettingsField>
+        )}
+      </Show>
+      <Show when={parallelLimitSettings()}>
+        {(settings) => (
+          <SettingsField label={t("channel.parallel.label")}>
+            <Select<number>
+              options={parallelLimits}
+              value={settings().limit}
+              disabled={channels.state.pending}
+              onChange={(limit) => {
+                if (limit && limit !== settings().limit) void settings().onLimit(limit);
+              }}
+              itemComponent={(item) => (
+                <SelectItem item={item.item}>{limitLabel(item.item.rawValue, CHANNEL_PARALLEL_LIMIT)}</SelectItem>
+              )}
+            >
+              <SelectTrigger aria-label={t("channel.parallel.label")}>
+                <SelectValue<number>>{() => limitLabel(settings().limit, CHANNEL_PARALLEL_LIMIT)}</SelectValue>
+              </SelectTrigger>
+              <SelectContent />
+            </Select>
+          </SettingsField>
+        )}
+      </Show>
+      <Show when={assignmentLimitSettings()}>
+        {(settings) => (
+          <SettingsField label={t("channel.handoffs.label")}>
+            <Select<number>
+              options={CHANNEL_ASSIGNMENT_LIMIT_CHOICES}
+              value={settings().limit}
+              disabled={channels.state.pending}
+              onChange={(limit) => {
+                if (limit && limit !== settings().limit) void settings().onLimit(limit);
+              }}
+              itemComponent={(item) => (
+                <SelectItem item={item.item}>{limitLabel(item.item.rawValue, CHANNEL_ASSIGNMENT_LIMIT)}</SelectItem>
+              )}
+            >
+              <SelectTrigger aria-label={t("channel.handoffs.label")}>
+                <SelectValue<number>>{() => limitLabel(settings().limit, CHANNEL_ASSIGNMENT_LIMIT)}</SelectValue>
+              </SelectTrigger>
+              <SelectContent />
+            </Select>
           </SettingsField>
         )}
       </Show>
@@ -459,12 +527,17 @@ export function ChannelEditor(props: ChannelEditorProps) {
       </SettingsLinkGroup>
       <Show when={channels.contextActionsSupported() && !channel()?.archived && channel()}>
         {(current) => (
-          <ChannelContextActions
-            channelName={current().name}
-            startNewConversation={() => channels.clearContext(current().id)}
-            compact={compactBlocked() === current().id ? undefined : () => channels.compactContext(current().id)}
-            deleteHistory={deleteHistoryAction(current().id)}
-          />
+          <Show when={current().id} keyed>
+            {(channelId) => (
+              <ChannelContextActions
+                channelName={current().name}
+                startNewConversation={() => channels.clearContext(channelId)}
+                compact={compactBlocked() === channelId ? undefined : () => channels.compactContext(channelId)}
+                compactStartConfirmed={channels.compactStartConfirmed()}
+                deleteHistory={deleteHistoryAction(channelId)}
+              />
+            )}
+          </Show>
         )}
       </Show>
       <section class="channel-members" aria-label={t("channel.members.title")}>

@@ -1,26 +1,29 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { AgentBrowserProfile } from "@openbot/contracts/ipc";
-import { redactText } from "@openbot/logging";
 import { app, BrowserWindow, session, type WebContents, webContents } from "electron";
 import { z } from "zod";
 import { BrowserHost } from "../src/backend/browser-host";
 import { agentBrowserSessionKey } from "../src/backend/browser-state";
 import { runCauseEffect } from "../src/backend/effect-boundary";
+import {
+  argument,
+  fixturePaths,
+  fixtureProgress,
+  hiddenFixtureWindow,
+  launchFixture,
+  listenOnLoopback,
+  loadedContents,
+  writeFixtureReport,
+} from "./browser-electron-fixture";
 
-const argument = (name: string) => {
-  const value = process.argv.find((item) => item.startsWith(`--${name}=`))?.slice(name.length + 3);
-  if (!value) throw new Error(`Missing ${name}.`);
-  return value;
-};
-const fixtureRoot = argument("fixture-root");
-const reportPath = argument("report-path");
+const { fixtureRoot, reportPath } = fixturePaths();
 const runId = argument("run-id");
 
-const cases: string[] = [];
+const { phase, recordCases, passedReport, reportFailure } = fixtureProgress(runId);
 const statePath = join(fixtureRoot, "tabs.json");
 const storedStateSchema = z.object({
   version: z.literal(2),
@@ -65,31 +68,19 @@ const hostOptions = {
 };
 
 let browser: BrowserHost | undefined;
-let currentPhase = "entry";
 
-void main().catch((error) => {
-  process.stderr.write(`${redactText(String(error))}\n`);
-  app.exit(1);
-});
+void launchFixture(fixtureRoot, main);
 
 async function main(): Promise<void> {
-  app.setPath("userData", join(fixtureRoot, "profile"));
-  app.setPath("sessionData", join(fixtureRoot, "session"));
-  if (process.platform === "darwin") app.setActivationPolicy("accessory");
   phase("entry-start");
   try {
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", resolve);
-    });
-    const address = server.address();
-    assert(address && typeof address === "object", "Fixture server address missing.");
-    const origin = `http://127.0.0.1:${address.port}`;
+    const fixturePort = await listenOnLoopback(server);
+    const origin = `http://127.0.0.1:${fixturePort}`;
     const page = (name: string) => `${origin}/${name}`;
     await app.whenReady();
     phase("electron-ready");
 
-    browser = new BrowserHost(newWindow(), join(fixtureRoot, "downloads"), statePath, hostOptions);
+    browser = new BrowserHost(hiddenFixtureWindow(), join(fixtureRoot, "downloads"), statePath, hostOptions);
     const first = browser;
     const a = await runCauseEffect(first.open(page("a"), "thread-a", "agent-a"));
     const b = await runCauseEffect(first.open(page("b"), "thread-b", "agent-b"));
@@ -160,7 +151,7 @@ async function main(): Promise<void> {
     );
     await writeFile(statePath, `${JSON.stringify(saved, null, 2)}\n`);
 
-    browser = new BrowserHost(newWindow(), join(fixtureRoot, "downloads"), statePath, hostOptions);
+    browser = new BrowserHost(hiddenFixtureWindow(), join(fixtureRoot, "downloads"), statePath, hostOptions);
     const second = browser;
     await runCauseEffect(second.restore());
     const restoredIds = second.listTabs().map((tab) => tab.id);
@@ -213,26 +204,15 @@ async function main(): Promise<void> {
     assert.deepEqual(await readValues(contentsFor(page("shared-restored"))), values("c"));
     recordCases("clear-profile-clears-only-that-profile");
 
-    const report = {
-      status: "passed",
-      runId,
-      sourceSha: argument("source-sha"),
-      harnessRuntime: argument("harness-runtime"),
-      bunVersion: argument("bun-version"),
-      electron: process.versions.electron,
-      cases,
-      scope:
-        "Owned hidden native process, temporary profile, and a loopback page. BrowserHost with agent sessions, named browser profiles, popups, a restart from the saved tab file, and session clearing. No provider calls, no agent service, no profile database, no Team API transport.",
-    };
-    await mkdir(dirname(reportPath), { recursive: true });
-    await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
-  } catch (error) {
-    await mkdir(dirname(reportPath), { recursive: true });
-    await writeFile(
+    await writeFixtureReport(
       reportPath,
-      `${JSON.stringify({ status: "failed", runId, sourceSha: argument("source-sha"), phase: currentPhase, cases, reason: redactText(String(error)) }, null, 2)}\n`,
+      passedReport({
+        scope:
+          "Owned hidden native process, temporary profile, and a loopback page. BrowserHost with agent sessions, named browser profiles, popups, a restart from the saved tab file, and session clearing. No provider calls, no agent service, no profile database, no Team API transport.",
+      }),
     );
-    process.exitCode = 1;
+  } catch (error) {
+    await reportFailure(reportPath, error);
   } finally {
     phase("native-cleanup");
     if (browser) await runCauseEffect(browser.destroy());
@@ -243,16 +223,6 @@ async function main(): Promise<void> {
   }
 }
 
-function newWindow(): BrowserWindow {
-  return new BrowserWindow({
-    show: false,
-    width: 1024,
-    height: 768,
-    focusable: false,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
-  });
-}
-
 function values(who: string): StoredValues {
   return { cookie: `who=${who}`, local: who, indexed: who };
 }
@@ -261,20 +231,6 @@ function contentsFor(url: string): WebContents {
   const contents = webContents.getAllWebContents().find((item) => item.getURL() === url);
   assert(contents, `Missing contents for ${url}.`);
   return contents;
-}
-
-function loadedContents(host: BrowserHost, url: string): Promise<WebContents> {
-  return new Promise((resolve) => {
-    const check = () => {
-      const contents = webContents.getAllWebContents().find((item) => item.getURL() === url && !item.isLoading());
-      if (!contents) return false;
-      unsubscribe();
-      resolve(contents);
-      return true;
-    };
-    const unsubscribe = host.onChanged(() => void check());
-    check();
-  });
 }
 
 const INDEXED_DB = `new Promise((resolve, reject) => {
@@ -312,16 +268,4 @@ async function readValues(contents: WebContents): Promise<StoredValues> {
     return { cookie: document.cookie, local: localStorage.getItem("who"), indexed };
   })()`),
   );
-}
-
-function phase(name: string): void {
-  currentPhase = name;
-  process.stdout.write(`${JSON.stringify({ runId, phase: name, status: "running" })}\n`);
-}
-
-function recordCases(...names: string[]): void {
-  for (const name of names) {
-    cases.push(name);
-    process.stdout.write(`${JSON.stringify({ runId, case: name, status: "passed" })}\n`);
-  }
 }

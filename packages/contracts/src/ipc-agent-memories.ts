@@ -50,6 +50,19 @@ export function isAgentMemory(value: unknown): value is AgentMemory {
   );
 }
 
+export interface ArchivedAgentMemory extends AgentMemory {
+  archivedAt: string;
+}
+
+export function isArchivedAgentMemory(value: unknown): value is ArchivedAgentMemory {
+  return isAgentMemory(value) && isDynamicRecord(value) && isString(value.archivedAt) && value.archivedAt.length > 0;
+}
+
+export interface AgentMemoryArchiveInput {
+  agentId: string;
+  memoryId: string;
+}
+
 export interface CreateAgentMemoryInput {
   agentId: string;
   text: string;
@@ -180,15 +193,7 @@ export interface BrowsingMemoryPreference {
 
 export const DEFAULT_BROWSING_MEMORY_PREFERENCE: BrowsingMemoryPreference = { enabled: false };
 
-export interface HostBrowsingMemory {
-  enabled: boolean;
-}
-
-export function hostBrowsingMemory({ enabled }: BrowsingMemoryPreference): HostBrowsingMemory {
-  return { enabled };
-}
-
-export function decodeHostBrowsingMemory(value: unknown): HostBrowsingMemory {
+export function decodeHostBrowsingMemory(value: unknown): BrowsingMemoryPreference {
   if (!isDynamicRecord(value) || typeof value.enabled !== "boolean")
     throw new Error("Invalid browsing memory setting.");
   return { enabled: value.enabled };

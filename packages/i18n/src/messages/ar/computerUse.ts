@@ -12,6 +12,8 @@ export const messages = {
   "computerUse.permission.accessibility.stillMissing":
     "إذا كان المفتاح قيد التشغيل بالفعل، فأزل OpenBot من «إمكانية الوصول» باستخدام − ثم أضفه مرة أخرى.",
   "computerUse.permission.accessibility.pane": "إمكانية الوصول",
+  "computerUse.permission.accessibility.newName":
+    "في macOS 27، تحمل صفحة «إمكانية الوصول» اسم «تجاوز حماية النظام والتطبيقات».",
   "computerUse.error.check": "تعذّر على OpenBot التحقق من التحكم في الحاسوب.",
   "computerUse.error.openSettings": "تعذّر على OpenBot فتح إعدادات النظام.",
   "computerUse.error.startDriver": "تعذّر على OpenBot بدء برنامج تشغيل التحكم في الحاسوب.",
@@ -20,6 +22,9 @@ export const messages = {
   "computerUse.unavailable.title": "التحكم في الحاسوب غير متاح بعد",
   "computerUse.permissions.title": "أذونات النظام",
   "computerUse.permissions.description": "يدير macOS الأذونات.",
+  "computerUse.browserProfileAccess.title": "استخدام ملفات المتصفح المسجّل دخولها",
+  "computerUse.browserProfileAccess.description":
+    "يمكن لجميع الوكلاء الذين لديهم إذن استخدام هذا الكمبيوتر الوصول إلى حساباتك في Chrome والمتصفحات المدعومة الأخرى عبر تصحيح الأخطاء عن بُعد. يؤدي تغيير هذا الإعداد إلى إعادة تشغيل ميزة استخدام الكمبيوتر.",
   "computerUse.ready.title": "التحكم في الحاسوب جاهز",
   "computerUse.ready.description":
     "يمكن لـ OpenBot رؤية التطبيقات على هذا الحاسوب والتفاعل معها. لا يطلب هذا النظام أي إذن إضافي.",
@@ -38,8 +43,14 @@ export const messages = {
   "computerUse.manageLabel": "إدارة {permission}",
   "computerUse.grantLabel": "منح {permission}",
   "computerUse.help.title": "تشغيل {permission}",
+  "computerUse.help.macos27Title": "السماح لـ {name}",
   "computerUse.help.enabled": "تم تشغيل {permission}",
   "computerUse.help.enableApp": "شغّل المفتاح بجوار {name}.",
+  "computerUse.help.macos27Drag": "اسحب {name} إلى «تجاوز حماية النظام والتطبيقات».",
+  "computerUse.help.alreadyListed": "هل هو في القائمة بالفعل؟",
+  "computerUse.help.resetEntry": "إعادة تعيين الإدخال",
+  "computerUse.help.resetDone": "تم مسح الإدخال. اسحب {name} الآن إلى القائمة.",
+  "computerUse.help.resetFailed": "تعذر على OpenBot إعادة تعيين إدخال الإذن.",
   "computerUse.help.ifMissing": "إذا لم يظهر التطبيق، اسحبه إلى القائمة.",
   "computerUse.help.select": "اضغط على {shortcut} لتحديد منطقة.",
   "computerUse.help.reopen": "إذا طلب macOS ذلك، أغلق {name} وافتحه من جديد.",

@@ -1,21 +1,22 @@
 # Test a live Google Meet transcript
 
-## Invite an agent from OpenBot Dev
+## Invite an agent from OpenBot
 
-On macOS, use the development app for this worktree. To start it again, run these commands from the worktree root.
+Use the installed app or an updated OpenBot host. No development flag is necessary.
+To test from a macOS worktree, run these commands from the worktree root.
 Skip the first command if the local speech runtime and model are already in `.openbot-build/voice`.
 
 ```sh
 bun run voice:prepare
-OPENBOT_DEV_MEET=1 bun run dev
+bun run dev
 ```
 
 1. Open the main chat of an agent. Send `/meet` to check that the app shows the instructions.
 2. Tell participants that OpenBot transcribes speech, reads Meet chat and sends meeting context to the model for replies and a private summary. If you use a cloud speech model, tell participants which provider receives the audio. Use a meeting that permits guests.
-3. Send the Google Meet link by itself or put `join here`, `join`, or `/meet` before the link.
+3. Send the Google Meet link by itself or put `/meet` before it. You can also put a short request such as `join here`, `please join the call`, or `Dołącz do rozmowy` before or after the link in the same message.
 4. The meeting card shows the agent’s name and each step of the join. Wait for Meet to show a request. Check the guest name before you admit the agent. Other guests can use the same name. Allow up to 3 minutes for admission.
 5. When the card shows “Live”, speak and pause. Select the card to open the transcript in the right panel. You can resize or maximize the panel and copy the transcript. Scroll up to read older lines. Select “Scroll to latest message” to follow the call again.
-6. Ask a question aloud. For example, say “OpenBot, what date did we agree on?” or “Chief, what is the next step?” Use your agent’s actual name. Or start a Meet chat message with `@Chief` or `@OpenBot`. Any participant can do this. The answer appears in Meet chat and in the transcript panel.
+6. Ask a question aloud. For example, say “OpenBot, what date did we agree on?” or “Chief, what is the next step?” Use your agent’s actual name. Or start a Meet chat message with the name, with or without `@`: `OpenBot, what date did we agree on?` or `@Chief what is the next step?`. Any participant can do this. The answer appears in Meet chat and in the transcript panel.
 7. Open the card. Select **Cancel** while the agent waits for admission. Select **Leave** during a call. Closing the panel keeps the agent in the meeting. When the call ends, the card shows “Saved” if the transcript has lines.
 8. To join the same meeting again, open its card and select **Reconnect**. The host may need to admit the agent again. Each connection has its own transcript. The refresh button on a live call disconnects the guest and keeps the discussion in memory for the new connection. Reconnecting to an ended or interrupted call starts a new reply history.
 9. You can also send `/meet leave` or `/meet quit` to leave the current call. Send `/meet reconnect` to use the last invitation in this agent chat.
@@ -27,7 +28,16 @@ The avatar stays in place while the eyes move and blink. The ring brightens grad
 The thinking dots and turning arc show while the agent prepares a reply. An uploaded picture shows the arc.
 OpenBot uses no physical camera or microphone.
 
-During a call, the agent answers direct spoken requests and messages that start with an @ mention. If you say just the name, start the question within six seconds.
+During a call, the agent answers direct spoken requests and Meet chat messages that start with its name or “OpenBot”, with or without `@`. If you say just the name, start the question within six seconds.
+A common greeting before the name also works in each language of the app, such as “Hej OpenBot” or “Cześć Chief”.
+The same greetings work in a typed message, such as “Hey OpenBot” or “Hey @Chief”.
+Other words before the name do not work, and a name in the middle or at the end gets no answer. Western, full-width, Chinese, Japanese and Arabic punctuation after the name counts.
+In Thai, Chinese and Japanese, the next word can follow the name with no space, such as “小明帮我总结”. A longer word that starts with the name does not count.
+A typed link, email address or hyphenated word that starts with the name, such as `openbot.run` or “Nora-Marie”, is not a request.
+The agent answers 5 typed messages without `@` in a row from one name. Then it asks for `@` and ignores more of them for 3 minutes after its last reply. This stops two agents that answer each other. A message with `@` always gets an answer and starts a new count.
+The transcript can still mix languages. Each call finds the language itself, and Parakeet accepts no language setting.
+In speech, a different spelling with the same sound also counts, such as “John” for an agent named “Jon”.
+Without a greeting such as “Hey”, that spelling must have a punctuation mark after it. It does not count when a person with that name was visible in the call, also after that person left.
 The agent continues to listen while it answers. It handles new questions in order.
 The transcript card and panel show progress. These updates do not add transcript lines.
 For a slower question, the agent can post short progress messages in Meet chat before the answer.
@@ -56,14 +66,16 @@ If the participant count is missing, OpenBot checks for the agent’s own tile a
 A return to the call cancels the countdown. Silence alone does not start it.
 
 The link command starts no model turn. The chat keeps the sent link, and the call card shows after it. When the host lets anyone join, the guest uses "Join now" and does not wait to be admitted.
-The development host accepts one meeting at a time.
+The host accepts one meeting at a time.
 The local user, server owner and administrators can control the call.
-For a joined server, enable Meet on the development host and use a client that supports the new controls.
+For a joined server, update the host and use a client that supports the controls.
 The desktop app and web client show the controls in the transcript panel. The phone shows them on the call in the chat.
 They stay hidden if the host does not advertise `agent-meet-v1`. Only the host opens the Meet tab.
-When Meet is off, the host sends Meet links and `/meet` text to the model as normal chat messages.
-Check that the host has Meet enabled before you send a link. A host with Meet enabled rejects commands from clients without the capability.
-This prototype does not process calendar invitations.
+Older hosts without Meet support can send the link to the model as a normal chat message.
+An updated host rejects commands from clients without the capability.
+If there is no call card, check the host version. Send `/meet` followed by the link in a new message without attachments.
+Do not transfer your call to the signed-in browser. The guest uses a separate session.
+OpenBot does not process calendar invitations.
 
 ## Choose the speech-to-text model
 
@@ -83,20 +95,29 @@ It does not change dictation, the agent’s reply model or how the agent answers
   A live reconnect keeps this choice. After you leave, the next call uses the host default.
 - If the selected model is unavailable or fails, OpenBot tries local Parakeet for this call and shows a notice.
   The saved choice stays the same. If you change the voice server address or model, select it again for Meet.
+- If a sound gives no text, OpenBot checks it for speech with the local speech detector. It shows "Some speech could not be transcribed." only when the sound has speech, or when the check cannot run. It also shows the notice when the queue is full, or when the call ends before the last transcription.
 
 ### If the agent cannot join
 
-Open the meeting card to read the last status. OpenBot allows 45 seconds for the guest form and the request.
+Open the meeting card to read the last status. OpenBot waits up to 2 minutes for the page to load.
+It then allows 45 seconds for the guest form and 45 seconds for the request.
 If Meet does not show the form or confirm the request, check the link and the guest access settings.
+On Windows, OpenBot keeps the call page drawing while the computer is locked or its display is off. Chromium starts a page that loads then with no drawing, so OpenBot turns background throttling off again each time the call tab opens a page. Check this again after an Electron update.
 The host can admit the agent only after Meet shows the request. A timeout does not tell you why Meet stopped.
-If Meet refuses guest access, ask the host to check the meeting settings before you try again.
-After a failed request, send `try again` or `try again now` in the same agent chat.
+OpenBot says that nobody admitted the agent only if Meet still shows the waiting screen after 3 minutes.
+If not, it says that Meet did not confirm the request. The host can have admitted the agent in that case.
+Meet can show a guest a notice that the call is transcribed or recorded. OpenBot does not accept it for you, and the agent does not join. Ask the host to stop the transcription or recording, then select **Reconnect**.
+The card shows “Live” when Meet shows a button that only the call has, such as captions. Without that button, the call page must stay without a waiting text for 3 seconds.
+If Meet refuses the guest before the host gets a request, it does not say why. Meet can do this also when the meeting is open.
+Select **Reconnect** to try again. If the host denies the request, ask the host to admit the agent before you try again.
+If the server or computer does not have enough free memory to open the meeting, the card says so. Close a browser tab, or wait for other agents to finish, then try again.
+After a failed request, send `try again`, `try again now`, or `Spróbuj ponownie` in the same agent chat.
 OpenBot uses the last link you sent if it is less than 30 minutes old and you have not changed the subject.
 After you leave a call, use **Reconnect** on its transcript. If the original invitation is unavailable, send the link again.
 
 ## Check the meeting thread
 
-Run `bun run storybook --no-open` and use the local URL that it reports.
+Run `bun run storybook:static` and use the local URL that it reports.
 Run `bun scripts/meet-thread-e2e.ts --storybook=<url>` in a second terminal.
 The test uses sample meetings in the desktop renderer. It does not join a call or share files.
 It checks live thread protection, Retry, the archive, file previews, search and replies. It checks that the transcript has no file controls.
@@ -144,7 +165,7 @@ When one tile shows speech at least twice and no other tile shows speech, OpenBo
 The panel and copied text show that name. They show “Unknown speaker” for earlier lines, missing names and conflicting indicators.
 This is an estimate. A hidden tile, a shared microphone or a delay in Meet can give the wrong name. The panel and copied text use the agent’s guest name for its replies.
 The local test uses the WebRTC audio track.
-For Meet, the guest reads the Web Audio output before playback.
+For Meet, the guest reads the Web Audio output before playback. If Meet plays the call through `<audio>` elements, the guest reads the streams of those elements. It skips elements that are muted or at volume 0, and speech that Web Audio plays at the same time.
 A pause of about 0.85 seconds ends a segment. Continuous speech is split after about 9.6 seconds.
 The guest keeps up to eight segments while the model works. It still reads chat and checks who is present.
 If the queue fills, the transcript shows a gap after the last segment in the queue. Speech capture continues.
@@ -159,8 +180,10 @@ The test checks the chat update before the organizer speaks again. It then reads
 The default automated test disables all model providers. The test checks that the guest sent no audio and that the agent has no active or queued turn.
 It limits the test browser to one tab to make the first requests fail before they reach Google.
 It restores the tab limit and sends `try again now` to join the private meeting.
+On join and reconnect, it checks that the organizer stays in the call and the guest uses a separate temporary session.
 The test also checks an earlier browser failure, a different sender, an expired link, a change of subject and a call that ended.
 
+The local test checks requests in English and Polish. It checks that the guest cannot read the test account cookie on join or reconnect.
 The local test checks a workbook and rejects the previous Meet file commands.
 The local test checks the Team API on a temporary host. It checks the capability, administrator access, refused requests and the selected transcript. It queues a second spoken request while the first answer is pending and checks the history after 850 more messages.
 The Meet test checks the name on the organizer’s tile. It reconnects the guest, checks for new speech, lets the organizer leave and return, then checks that the agent leaves the empty call.
@@ -185,7 +208,8 @@ Sending a message in OpenBot does not reconnect to Meet or post the message in M
 On a phone, select **Open work thread** in the transcript to read the messages and open files.
 A reconnect from a saved transcript starts a new call. The first request in that call starts a new work thread.
 The meeting session cannot read your other chats, work folders or accounts. It cannot run commands.
-The agent uses its selected model. Public searches use Codex and require a connected Codex provider.
+The agent uses its selected model. If you change the agent’s model, provider or account during a call, the next request and the private summary use the new choice. A reply that the agent already writes finishes on the previous model. Public searches use Codex and require a connected ChatGPT provider in **Server settings > Providers**, also for an agent on a different provider.
+If a search fails, the reply says why: ChatGPT is not connected, its usage limit is reached, too many searches are running, or the search did not finish.
 Say the public topic words in the request. The search tool accepts only words from that request.
 Each request can run two searches and make one file. The limit is 12 files per call.
 A workbook can have up to 150 rows and 20 columns. A document can have up to 24,000 characters.
@@ -232,6 +256,7 @@ Sign in to the Codex CLI. This test uses the model for several replies, a public
 bun scripts/browser-call-e2e.ts --live --meet-chat
 ```
 
+The organizer invites the guest with the link followed by `Dołącz do rozmowy`.
 The organizer states a launch date, posts the retreat city in Meet chat and continues the discussion. After eight more lines, the organizer asks for the date aloud and for the city with a typed mention.
 The test checks both answers in the organizer’s Meet chat. It checks a public search, progress updates and the saved spreadsheet.
 It reconnects while Chief works on a typed request. It checks the **Retry** action and verifies that the same thread still contains the spreadsheet.
@@ -241,7 +266,7 @@ It then stops a task and checks that transcription continues. It also checks tha
 
 ## Check the running desktop app in a private Meet
 
-Use the local development host for this worktree. Enable Meet and open the empty **Message Chief** composer.
+Use the local development host for this worktree. Open the empty **Message Chief** composer.
 The test uses the Google test account and synthetic speech. It adds a test invitation and transcripts to Chief’s development chat.
 It does not delete test messages, change accounts or use the physical microphone. It needs a working agent model and public search.
 

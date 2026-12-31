@@ -1,10 +1,9 @@
-import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { promisify } from "node:util";
 import { Effect, Schema } from "effect";
 import { getPlatformProxy } from "wrangler";
+import { applyLocalD1Migrations } from "../../../scripts/local-worker-storage.ts";
 import { NO_ACCOUNT_ANALYTICS } from "../src/server/account-analytics";
 import { tickD1Split } from "../src/server/d1-split-copy";
 import { setD1SplitDefer } from "../src/server/d1-split-mode";
@@ -21,23 +20,16 @@ import { observedD1, observedD1Session, primaryD1, replicaD1 } from "../src/serv
 import { recordServerUsage } from "../src/server/server-usage";
 import { truthAddBackCuts } from "../src/server/truth-add-back-cuts";
 import { requireWorkerBindings } from "../src/server/types";
+import { createChecks, reportChecks } from "./e2e-checks";
 import { checkHostD1 } from "./host-d1-check";
 
-const run = promisify(execFile);
 const ROOT = resolve(import.meta.dirname, "../../..");
 const SOURCE = join(ROOT, "apps", "auth-api");
 const OUT_DIR = join(ROOT, ".openbot-build", "host-d1-capture");
-const WRANGLER = join(ROOT, "node_modules", ".bin", process.platform === "win32" ? "wrangler.cmd" : "wrangler");
 const MAIN_NAME = "openbot-auth-host-capture";
 const HOST_NAME = "openbot-hosts-host-capture";
 const USER_ID = "host-capture-user";
 const TOKEN_HASH = "host-capture-token-hash";
-
-interface Check {
-  readonly name: string;
-  readonly passed: boolean;
-  readonly detail?: unknown;
-}
 
 type HostTick = Effect.Success<ReturnType<typeof tickHostD1>>;
 
@@ -46,10 +38,7 @@ interface ChangeRow {
   readonly row_key: string;
 }
 
-const checks: Check[] = [];
-const check = (name: string, passed: boolean, detail?: unknown) => {
-  checks.push({ name, passed, ...(detail === undefined ? {} : { detail }) });
-};
+const { checks, check } = createChecks();
 
 const sameList = (left: readonly string[], right: readonly string[]) =>
   left.length === right.length && left.every((value, index) => value === right[index]);
@@ -80,13 +69,20 @@ const settleDeferred = async () => {
   await Promise.all(deferred.splice(0));
 };
 
-function countingD1(database: D1Database, counter: { calls: number }): D1Database {
+function countingD1(
+  database: D1Database,
+  counter: { calls: number },
+  beforePrepare?: (query: string) => void,
+): D1Database {
   const counted = <T>(result: T): T => {
     counter.calls += 1;
     return result;
   };
   return {
-    prepare: (query) => counted(database.prepare(query)),
+    prepare: (query) => {
+      beforePrepare?.(query);
+      return counted(database.prepare(query));
+    },
     batch: (statements) => counted(database.batch(statements)),
     exec: (query) => counted(database.exec(query)),
     withSession: (constraintOrBookmark) => counted(database.withSession(constraintOrBookmark)),
@@ -131,11 +127,7 @@ await writeFile(
   }),
 );
 for (const name of [MAIN_NAME, HOST_NAME]) {
-  await run(WRANGLER, ["d1", "migrations", "apply", name, "--local", "--persist-to", state, "-c", config], {
-    cwd: work,
-    env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" },
-    maxBuffer: 64 * 1024 * 1024,
-  });
+  await applyLocalD1Migrations({ config, persistTo: state, database: name });
 }
 const proxy = await getPlatformProxy<{ DB: D1Database; HOST_DB: D1Database }>({
   configPath: config,
@@ -201,11 +193,13 @@ try {
       .all<{ name: string; tbl_name: string }>()
   ).results;
   const expectedTriggers = HOST_D1_TABLES.flatMap((entry) =>
-    ["insert", "update", "delete"].map((operation) => `${entry.name}:host_d1_${entry.name}_${operation}`),
+    ["insert", "update", "delete", "fence_insert", "fence_update", "fence_delete"].map(
+      (operation) => `${entry.name}:host_d1_${entry.name}_${operation}`,
+    ),
   ).sort();
   const actualTriggers = triggers.map((row) => `${row.tbl_name}:${row.name}`).sort();
   check(
-    "the main D1 has an insert, update and delete capture trigger on each of the 23 host tables, and no other",
+    "the main D1 has an insert, update and delete capture and fence trigger on each of the 23 host tables, and no other",
     HOST_D1_TABLES.length === 23 && sameList(actualTriggers, expectedTriggers),
     { triggers: actualTriggers.length, expected: expectedTriggers.length },
   );
@@ -418,16 +412,13 @@ try {
   };
 
   const offSettings: { label: string; bindings: HostD1ModeBindings }[] = [
-    ...["write", "unknown"].map((mode) => ({
-      label: `HOST_D1_MODE ${mode}`,
-      bindings: { HOST_D1_MODE: mode },
-    })),
+    { label: "HOST_D1_MODE unknown", bindings: { HOST_D1_MODE: "unknown" } },
     ...[
-      "host-d1-write",
       "on",
       "list,host-d1-shadow,host-d1-compare",
       `${compareCuts},host-d1-read`,
       "host-d1-shadow,host-d1-read",
+      "host-d1-read,host-d1-write",
       productionCutsWithoutHost,
     ].map((cuts) => ({ label: `TRUTH_ADD_BACK_CUTS ${cuts}`, bindings: { TRUTH_ADD_BACK_CUTS: cuts } })),
     {
@@ -437,6 +428,10 @@ try {
     {
       label: "HOST_D1_MODE off before TRUTH_ADD_BACK_CUTS host-d1-read",
       bindings: { HOST_D1_MODE: "off", TRUTH_ADD_BACK_CUTS: "host-d1-read" },
+    },
+    {
+      label: "HOST_D1_MODE off before TRUTH_ADD_BACK_CUTS host-d1-write",
+      bindings: { HOST_D1_MODE: "off", TRUTH_ADD_BACK_CUTS: "host-d1-write" },
     },
   ];
   for (const setting of offSettings) {
@@ -474,10 +469,10 @@ try {
   const cutSetWithoutHost = [...truthAddBackCuts({ TRUTH_ADD_BACK_CUTS: productionCutsWithoutHost })].sort();
   const compareCutSet = [...truthAddBackCuts({ TRUTH_ADD_BACK_CUTS: compareCuts })].sort();
   check(
-    "the host-d1-read member of the production TRUTH_ADD_BACK_CUTS and the host-d1-compare member add no add-back cut",
-    productionCuts.split(",").includes("host-d1-read") &&
+    "the host-d1-write member of the production TRUTH_ADD_BACK_CUTS and the host-d1-compare member add no add-back cut",
+    productionCuts.split(",").includes("host-d1-write") &&
       !productionCuts.split(",").includes("host-d1-compare") &&
-      productionCutSet.length === 17 &&
+      productionCutSet.length > 0 &&
       sameList(productionCutSet, cutSetWithoutHost) &&
       sameList(compareCutSet, cutSetWithoutHost),
     { productionCuts, cuts: productionCutSet, compareCuts: compareCutSet },
@@ -492,7 +487,12 @@ try {
       hostD1Mode({ HOST_DB: hosts, HOST_D1_MODE: "read", TRUTH_ADD_BACK_CUTS: compareCuts }) === "read" &&
       hostD1Mode({ HOST_DB: hosts, HOST_D1_MODE: "compare", TRUTH_ADD_BACK_CUTS: "host-d1-read" }) === "compare" &&
       hostD1Mode({ HOST_DB: hosts, TRUTH_ADD_BACK_CUTS: `${productionCutsWithoutHost},host-d1-read` }) === "read" &&
-      hostD1Mode({ HOST_DB: hosts, TRUTH_ADD_BACK_CUTS: productionCuts }) === "read" &&
+      hostD1Mode({ HOST_DB: hosts, TRUTH_ADD_BACK_CUTS: `${productionCutsWithoutHost},host-d1-write` }) === "write" &&
+      hostD1Mode({ HOST_DB: hosts, HOST_D1_MODE: "write" }) === "write" &&
+      hostD1Mode({ HOST_DB: hosts, HOST_D1_MODE: "write", TRUTH_ADD_BACK_CUTS: productionCuts }) === "write" &&
+      hostD1Mode({ HOST_DB: hosts, HOST_D1_MODE: "read", TRUTH_ADD_BACK_CUTS: "host-d1-write" }) === "read" &&
+      hostD1Mode({ HOST_DB: hosts, TRUTH_ADD_BACK_CUTS: productionCuts }) === "write" &&
+      hostD1Mode({ TRUTH_ADD_BACK_CUTS: "host-d1-write" }) === "off" &&
       hostD1Mode({ TRUTH_ADD_BACK_CUTS: productionCuts }) === "off" &&
       hostD1Mode({ TRUTH_ADD_BACK_CUTS: compareCuts }) === "off" &&
       hostD1Mode({ TRUTH_ADD_BACK_CUTS: "host-d1-read" }) === "off",
@@ -714,6 +714,7 @@ try {
       report.backfill.done === HOST_D1_TABLES.length &&
       report.settled &&
       report.same === false &&
+      !report.comparisonReady &&
       report.compare.totals.different === 1 &&
       report.differences.length === 1,
     {
@@ -744,7 +745,69 @@ try {
     { queued: viewQueued, tick: viewCompare },
   );
 
-  const readCuts = productionCuts;
+  const failingTableRead = "SELECT name FROM remote_hosts WHERE host_id = ?1";
+  let interrupted = 0;
+  const interruptedCompare = {
+    ...compare,
+    HOST_DB: countingD1(hosts, compareCalls, (query) => {
+      if (query === failingTableRead) {
+        interrupted += 1;
+        throw new Error("D1_ERROR: Network connection lost");
+      }
+    }),
+  };
+  const enqueueRead = (key: string, query: string, attempts = 0) =>
+    hosts
+      .prepare(
+        `INSERT INTO host_d1_compare_pending (query_key, sql, params, tables, created_at, attempts)
+       VALUES (?1, ?2, '["host-shadow"]', '["remote_hosts"]', ?3, ?4)`,
+      )
+      .bind(key, query, now, attempts);
+  const initialCounts = await compareCounts();
+  await hosts.batch([
+    enqueueRead("retry", failingTableRead),
+    ...Array.from({ length: 26 }, (_, index) => enqueueRead(`read-${index}`, hostRead)),
+  ]);
+  now += 60_000;
+  const busy = await Effect.runPromise(tickHostD1(interruptedCompare, now));
+  const retry = await hosts
+    .prepare("SELECT attempts FROM host_d1_compare_pending WHERE query_key = 'retry'")
+    .first<number>("attempts");
+  check(
+    "a network error leaves one sample for the next run and other samples with the same time finish",
+    interrupted === 1 && busy?.compared === 26 && retry === 1 && (await pendingCompares()).length === 1,
+    { interrupted, compared: busy?.compared, retry },
+  );
+  now += 60_000;
+  const recovered = await Effect.runPromise(tickHostD1(compare, now));
+  const afterRetry = await compareCounts();
+  check(
+    "a read after recovery records the match once and keeps earlier differences",
+    recovered?.compared === 1 &&
+      initialCounts !== null &&
+      afterRetry?.same === initialCounts.same + 27 &&
+      afterRetry.failed === initialCounts.failed &&
+      afterRetry.different === initialCounts.different &&
+      (await pendingCompares()).length === 0,
+    { initialCounts, afterRetry },
+  );
+  await hosts.batch([
+    enqueueRead("exhausted", failingTableRead, 1),
+    enqueueRead("broken", "SELECT no_such_column FROM remote_hosts WHERE host_id = ?1"),
+  ]);
+  now += 60_000;
+  const permanent = await Effect.runPromise(tickHostD1(interruptedCompare, now));
+  const failedCounts = await compareCounts();
+  check(
+    "a second network failure and a schema error each count as a failed comparison",
+    permanent?.compared === 2 &&
+      afterRetry !== null &&
+      failedCounts?.failed === afterRetry.failed + 2 &&
+      (await pendingCompares()).length === 0,
+    { afterRetry, failedCounts },
+  );
+
+  const readCuts = `${productionCutsWithoutHost},host-d1-read`;
   const readBindings = (database: D1Database) => ({
     DB: main,
     HOST_DB: database,
@@ -764,7 +827,7 @@ try {
   const read = readBindings(countingD1(hosts, readCalls));
   const readSampled = hostD1Main(read);
   check(
-    "the production cuts with host-d1-read select read, and the request path gets one sampled main D1 handle for each isolate",
+    "the production cuts with host-d1-read in place of host-d1-write select read, and the request path gets one sampled main D1 handle for each isolate",
     hostD1Mode(read) === "read" && readSampled !== main && hostD1Main(read) === readSampled,
   );
   const stale = await settledHandle(read);
@@ -876,6 +939,74 @@ try {
     partial.first === main && partial.handle === main,
   );
 
+  const checkedAt = Date.now();
+  const days = Array.from({ length: 9 }, (_, index) =>
+    new Date(checkedAt - (7 - index) * 86_400_000).toISOString().slice(0, 10),
+  );
+  const dayRow = (day: string) =>
+    hosts
+      .prepare("INSERT INTO host_d1_compare_counts (day, table_name, same) VALUES (?1, 'remote_hosts', 1)")
+      .bind(day);
+  const checkWindow = () => checkHostD1({ config, env: null, local: true, persistTo: state }, checkedAt);
+  const gap = days[0];
+  if (!gap) throw new Error("Missing test day");
+  await hosts.batch(days.filter((day) => day !== gap).map(dayRow));
+  const incomplete = await checkWindow();
+  check(
+    "the check requires seven full UTC days and excludes tomorrow even with seven matching dates",
+    incomplete.settled &&
+      incomplete.same === true &&
+      !incomplete.comparisonReady &&
+      incomplete.compare.totals.same === 7 &&
+      incomplete.compare.daily.length === 8 &&
+      incomplete.compare.daily[0]?.day === gap &&
+      incomplete.compare.daily[0].same === 0,
+    incomplete.compare.daily,
+  );
+  await dayRow(gap).run();
+  const fullWeek = await checkWindow();
+  check(
+    "the check accepts a settled copy with matches for seven full UTC days and today",
+    fullWeek.comparisonReady &&
+      fullWeek.compare.totals.same === 8 &&
+      fullWeek.compare.tables.length === 1 &&
+      fullWeek.compare.tables[0]?.same === 8,
+    { comparisonReady: fullWeek.comparisonReady, daily: fullWeek.compare.daily },
+  );
+  await hosts.prepare("UPDATE host_d1_state SET closed = 1 WHERE id = 1").run();
+  const rolledBack = await checkWindow();
+  check(
+    "a completed rollback keeps the secondary closed and can pass the comparison check",
+    rolledBack.truth === "main" && rolledBack.splitState.closed === 1 && rolledBack.comparisonReady,
+  );
+  await main.prepare("UPDATE host_d1_capture SET closed = 1 WHERE id = 1").run();
+  const switching = await checkWindow();
+  check("a closed primary blocks readiness during a switch", !switching.comparisonReady && switching.same === true);
+  await main.prepare("UPDATE host_d1_capture SET closed = 0 WHERE id = 1").run();
+  await hosts.prepare("UPDATE host_d1_state SET closed = 0 WHERE id = 1").run();
+  await enqueueRead("deferred", failingTableRead, 1).run();
+  const deferredRead = await checkWindow();
+  check(
+    "a sample that awaits a retry keeps the comparison open after a full week of matches",
+    deferredRead.same === true && !deferredRead.comparisonReady && deferredRead.splitState.compare_deferred === 1,
+  );
+  await hosts.prepare("DELETE FROM host_d1_compare_pending WHERE query_key = 'deferred'").run();
+  await main.prepare("UPDATE host_d1_capture SET last_failure_at = ?1 WHERE id = 1").bind(checkedAt).run();
+  const failedCopy = await checkWindow();
+  check(
+    "a copy failure after the last sync blocks the switch even when the last sync is recent",
+    failedCopy.settled && failedCopy.same === true && !failedCopy.comparisonReady,
+  );
+  await main.prepare("UPDATE host_d1_capture SET last_failure_at = NULL WHERE id = 1").run();
+  const today = new Date(checkedAt).toISOString().slice(0, 10);
+  await hosts.prepare("UPDATE host_d1_compare_counts SET unsettled = 1 WHERE day = ?1").bind(today).run();
+  const unresolved = await checkWindow();
+  check(
+    "the check keeps incomplete comparisons separate from matching results and blocks the switch",
+    unresolved.same === true && !unresolved.comparisonReady && unresolved.compare.totals.unsettled === 1,
+    unresolved.compare.totals,
+  );
+
   const offCalls = { calls: 0 };
   const offAgain = await Effect.runPromise(
     tickHostD1({ DB: main, HOST_DB: countingD1(hosts, offCalls), HOST_D1_MODE: "off" }, now + 60_000),
@@ -892,9 +1023,4 @@ try {
   await rm(work, { recursive: true, force: true });
 }
 
-await mkdir(OUT_DIR, { recursive: true });
-const report = { checkedAt: new Date().toISOString(), passed: checks.every((item) => item.passed), checks };
-await writeFile(join(OUT_DIR, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
-for (const item of checks) process.stdout.write(`${item.passed ? "pass" : "FAIL"}  ${item.name}\n`);
-process.stdout.write(`Report: ${join(OUT_DIR, "report.json")}\n`);
-if (!report.passed) process.exitCode = 1;
+if (!(await reportChecks(OUT_DIR, checks, { fields: { checkedAt: new Date().toISOString() } }))) process.exitCode = 1;

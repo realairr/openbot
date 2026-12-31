@@ -6,6 +6,7 @@ import { AccountLive } from "../src/server/account-live-object";
 import { accountLiveResponse } from "../src/server/account-live-route";
 import { hostListResponse } from "../src/server/host-list-route";
 import { hostTruthStore } from "../src/server/host-truth";
+import { rememberD1Overload } from "../src/server/observed-d1";
 import {
   authEventStatement,
   deliverPendingRemoteAuthEvents,
@@ -18,7 +19,7 @@ import type { SessionTruthTicketInput, SessionTruthTicketRead } from "../src/ser
 import type { WorkerBindings } from "../src/server/types";
 import { createWorkerHandler } from "../src/server/worker-handler";
 import { DownHostState, SourceHostState } from "./host-truth-source-worker";
-import { MeasuredAccountLive } from "./measured-account-live";
+import { MeasuredAccountLive, measuredQueries } from "./measured-account-live";
 
 export { DownHostState, MeasuredAccountLive, SourceHostState };
 
@@ -65,8 +66,28 @@ export class DownTruthAccountLive extends TruthAccountLive {
 }
 
 export class SignInStateAccountLive extends MeasuredAccountLive {
+  #socketsAtFailure: number | null = null;
+
   constructor(ctx: DurableObjectState, env: WorkerBindings) {
     super(ctx, { ...env, EXTENSION_SIGN_IN_LIST_MODE: "object" });
+  }
+
+  failNoticeRead(): number {
+    const sql = this.ctx.storage.sql;
+    const exec = sql.exec.bind(sql);
+    sql.exec = <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => {
+      if (query.includes("sign_in_notice")) {
+        sql.exec = exec;
+        this.#socketsAtFailure = this.ctx.getWebSockets().length;
+        throw new Error("The notice read failed.");
+      }
+      return exec<T>(query, ...bindings);
+    };
+    return measuredQueries(this.ctx);
+  }
+
+  socketsAtFailure(): number | null {
+    return this.#socketsAtFailure;
   }
 }
 
@@ -88,7 +109,8 @@ export class HostsOffAccountLive extends AccountLive {
 }
 
 export class ThrowingAccountLive extends AccountLive {
-  override async fetch(): Promise<Response> {
+  override async fetch(request: Request): Promise<Response> {
+    if (request.headers.get("x-probe-live") === "overload") return new Response(null, { status: 500 });
     throw new Error("DO transport reset");
   }
 }
@@ -105,7 +127,7 @@ interface ProbeBindings extends WorkerBindings {
   readonly HOST_STATE_DOWN: DurableObjectNamespace<DownHostState>;
 }
 
-const hostList = createWorkerHandler(hostListResponse);
+const handler = createWorkerHandler(hostListResponse);
 
 export type ProbeObjects = "default" | "sign-in-state";
 
@@ -114,9 +136,11 @@ export type ProbeRequest =
   | { op: "profile"; userId: string }
   | { op: "credits"; userId: string }
   | { op: "writes"; userId: string; objects?: ProbeObjects }
+  | { op: "cold-presence" | "notice-failure"; userId: string }
   | { op: "sign-in-requests"; userId: string; objects?: ProbeObjects }
   | { op: "access-token"; userId: string; expiresInMs: number }
   | { op: "revoke"; userId: string }
+  | { op: "rename-host-silently"; hostId: string; name: string }
   | { op: "many-hosts"; userId: string; count: number; nameLength: number }
   | { op: "outbox" }
   | { op: "truth-sync"; userId: string; hostId: string; objects: TruthObjects }
@@ -131,9 +155,11 @@ export interface ProbeOutboxEvent {
 
 export interface ProbeResult {
   ok: true;
-  scheduled?: number;
   events?: ProbeOutboxEvent[];
   rowsWritten?: number;
+  restarted?: boolean;
+  queries?: number;
+  socketsAtFailure?: number | null;
   accessToken?: string;
   copiedToD1?: boolean;
   ticketCalls?: number;
@@ -171,7 +197,7 @@ async function probe(request: ProbeRequest, env: ProbeBindings): Promise<ProbeRe
   if (request.op === "profile") {
     await Effect.runPromise(Effect.exit(notifyAccountProfileChanged(env, request.userId, schedule)));
     await runScheduled(scheduled);
-    return { ok: true, scheduled: scheduled.length };
+    return { ok: true };
   }
   if (request.op === "credits") {
     withAccountLiveCredits(NO_ACCOUNT_ANALYTICS, env, schedule).track(request.userId, {
@@ -181,7 +207,7 @@ async function probe(request: ProbeRequest, env: ProbeBindings): Promise<ProbeRe
       credits: 10,
     });
     await runScheduled(scheduled);
-    return { ok: true, scheduled: scheduled.length };
+    return { ok: true };
   }
   if (request.op === "access-token") {
     const now = Date.now();
@@ -198,6 +224,10 @@ async function probe(request: ProbeRequest, env: ProbeBindings): Promise<ProbeRe
     await env.DB.prepare("UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ?")
       .bind(Date.now(), request.userId)
       .run();
+    return { ok: true };
+  }
+  if (request.op === "rename-host-silently") {
+    await env.DB.prepare("UPDATE remote_hosts SET name = ? WHERE host_id = ?").bind(request.name, request.hostId).run();
     return { ok: true };
   }
   if (request.op === "many-hosts") {
@@ -254,6 +284,24 @@ async function probe(request: ProbeRequest, env: ProbeBindings): Promise<ProbeRe
       hostRowsWritten: await host.rowsWritten(),
     };
   }
+  if (request.op === "cold-presence") {
+    const namespace = env.ACCOUNT_LIVE_SIGN_IN;
+    const id = namespace.idFromName(request.userId);
+    const account = namespace.get(id);
+    await account.changed(["profile"], null);
+    await account.signInRequests();
+    const restarted = await account.restart().then(
+      () => false,
+      () => true,
+    );
+    const cold = namespace.get(id);
+    await cold.presence("probe", true, Date.now());
+    return { ok: true, restarted, queries: await cold.failNoticeRead(), rowsWritten: await cold.rowsWritten() };
+  }
+  if (request.op === "notice-failure") {
+    const namespace = env.ACCOUNT_LIVE_SIGN_IN;
+    return { ok: true, socketsAtFailure: await namespace.get(namespace.idFromName(request.userId)).socketsAtFailure() };
+  }
   if (request.op === "writes") {
     const namespace = request.objects === "sign-in-state" ? env.ACCOUNT_LIVE_SIGN_IN : env.ACCOUNT_LIVE_WRITES;
     return { ok: true, rowsWritten: await namespace.get(namespace.idFromName(request.userId)).rowsWritten() };
@@ -278,7 +326,7 @@ export default {
       const body: ProbeRequest = await request.json();
       return Response.json(await probe(body, env));
     }
-    if (url.pathname === "/v2/remote/hosts/" && request.method === "GET") return hostList.fetch(request, env);
+    if (url.pathname === "/v2/remote/hosts/" && request.method === "GET") return handler.fetch(request, env);
     const mode = request.headers.get("x-probe-live");
     if (mode === "unbound") {
       const { ACCOUNT_LIVE: _unbound, ...unbound } = env;
@@ -292,7 +340,9 @@ export default {
     if (mode === "truth") return accountLiveResponse(request, { ...env, ACCOUNT_LIVE: env.ACCOUNT_LIVE_TRUTH });
     if (mode === "truth-down")
       return accountLiveResponse(request, { ...env, ACCOUNT_LIVE: env.ACCOUNT_LIVE_TRUTH_DOWN });
-    if (mode === "fetch-throws") return accountLiveResponse(request, { ...env, ACCOUNT_LIVE: env.ACCOUNT_LIVE_THROWS });
-    return accountLiveResponse(request, env);
+    if (mode === "overload") rememberD1Overload();
+    if (mode === "fetch-throws" || mode === "overload")
+      return handler.fetch(request, { ...env, ACCOUNT_LIVE: env.ACCOUNT_LIVE_THROWS });
+    return handler.fetch(request, env);
   },
 };

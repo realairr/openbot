@@ -1,35 +1,122 @@
+import type { FollowUpControls } from "@openbot/contracts/team-protocol/follow-up-controls-v1";
 import {
   FOLLOW_UP_LIMITS,
   type FollowUpChange,
   type FollowUpSettings,
   type FollowUpSnapshot,
 } from "@openbot/contracts/team-protocol/follow-ups-v1";
-import { followUpMailAgent, removesScope, removeUnusedSources, toggleChoice } from "@openbot/team-client/follow-ups";
-import { Button, Checkbox, Input, NativeSelect, ShieldCheck, Textarea } from "@openbot/ui";
+import {
+  type FollowUpSourceDraft,
+  followUpMailAgent,
+  followUpMailboxes,
+  removesScope,
+  removesSources,
+  removeUnusedSources,
+  settingsWithSources,
+  sourceDraftFor,
+  sourcesToSave,
+  toggleChoice,
+} from "@openbot/team-client/follow-ups";
+import {
+  Button,
+  Checkbox,
+  Input,
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+  SearchSelect,
+  ShieldCheck,
+  Textarea,
+} from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
+import { useUnsavedEdits } from "@openbot/ui/unsaved-edits";
 import { createMemo, createSignal, createUniqueId, For, Show, untrack } from "solid-js";
+import { FollowUpSourceRows } from "./FollowUpSourceRows";
 
 type FollowUpAgent = { id: string; name: string };
 
-export interface FollowUpControls {
+export interface FollowUpRowControls {
   snapshot: FollowUpSnapshot;
   agents: readonly FollowUpAgent[];
   pending: boolean;
   change: (command: FollowUpChange) => Promise<boolean>;
 }
 
-export function FollowUpSettingsForm(props: FollowUpControls & { onSaved: () => void }) {
+type FollowUpFormProps = Omit<FollowUpRowControls, "change"> & {
+  controls: FollowUpControls | null | undefined;
+  openApps: () => void;
+  change: (command: FollowUpChange, sources?: FollowUpSourceDraft) => Promise<boolean>;
+  onSaved: () => void;
+  selectMount: HTMLElement | undefined;
+};
+
+function MailPicker(props: {
+  label: string;
+  description?: string | undefined;
+  options: { id: string; name: string }[];
+  selected: string;
+  onChange: (id: string) => void;
+  mount: HTMLElement | undefined;
+}) {
+  const selected = () => props.options.find((item) => item.id === props.selected) ?? null;
+  return (
+    <Item class="settings-modal-row">
+      <ItemContent>
+        <ItemTitle>{props.label}</ItemTitle>
+        <Show when={props.description}>{(description) => <ItemDescription>{description()}</ItemDescription>}</Show>
+      </ItemContent>
+      <ItemActions>
+        <SearchSelect
+          class="settings-modal-select settings-modal-link-select"
+          size="sm"
+          placement="bottom-end"
+          mount={props.mount}
+          aria-label={props.label}
+          options={props.options}
+          value={selected()}
+          label={(item) => item.name}
+          optionValue={(item) => `id:${item.id}`}
+          onChange={(item) => props.onChange(item.id)}
+        />
+      </ItemActions>
+    </Item>
+  );
+}
+
+export function SourceNotice() {
   const { t } = useText();
+  return (
+    <p class="follow-up-disclosure">
+      <ShieldCheck aria-hidden="true" />
+      <span>{t("followUps.sourceNotice")}</span>
+    </p>
+  );
+}
+
+export function FollowUpSettingsForm(props: FollowUpFormProps) {
+  const { t, format } = useText();
   const prefix = createUniqueId();
   const [base, setBase] = createSignal(untrack(() => props.snapshot.revision));
   const stale = () => props.snapshot.revision !== base();
   const initial = () => ({ ...props.snapshot.settings, enabled: props.snapshot.included });
-  const [current, setSettings] = createSignal<FollowUpSettings>(untrack(initial));
+  const [opened, setOpened] = createSignal<FollowUpSettings>(untrack(initial));
+  const [current, setSettings] = createSignal<FollowUpSettings>(untrack(opened));
+  const savedSources = (): FollowUpSourceDraft => ({
+    mailboxes: props.controls?.mailboxes ?? [],
+    calendars: props.controls?.calendars ?? [],
+  });
+  const [picked, setPicked] = createSignal<FollowUpSourceDraft | null>(null);
+  const sources = createMemo(() => sourceDraftFor(picked() ?? savedSources(), current()));
   const [recent, setRecent] = createSignal(false);
+  useUnsavedEdits(() => recent() || picked() !== null || JSON.stringify(current()) !== JSON.stringify(opened()));
   const [search, setSearch] = createSignal("");
   const [confirm, setConfirm] = createSignal<"scope" | "forget" | null>(null);
   function reload() {
+    setOpened(initial());
     setSettings(initial());
+    setPicked(null);
     setRecent(false);
     setSearch("");
     setConfirm(null);
@@ -41,7 +128,15 @@ export function FollowUpSettingsForm(props: FollowUpControls & { onSaved: () => 
   );
   const ids = () => current().agentIds ?? [];
   const selected = (id: string) => ids().includes(id);
-  const firstName = () => followUpMailAgent(current(), props.agents)?.name;
+  const mailboxNames = createMemo(() => followUpMailboxes(props.snapshot, t, format));
+  const mailboxes = createMemo(() => [{ id: "", name: t("followUps.off") }, ...mailboxNames()]);
+  const mailAgent = () => followUpMailAgent(current(), props.agents);
+  const firstName = () => mailAgent()?.name;
+  const mailDetail = () => {
+    const agent = firstName();
+    return current().mailboxId && agent ? t("followUps.mailDetail", { agent }) : undefined;
+  };
+  const mailAgents = () => props.agents.filter((agent) => current().agentIds === null || selected(agent.id));
   const canSave = () =>
     !props.pending &&
     !stale() &&
@@ -49,20 +144,33 @@ export function FollowUpSettingsForm(props: FollowUpControls & { onSaved: () => 
     current().topics.length > 0 &&
     current().startHour < current().endHour &&
     ids().every((id) => props.agents.some((agent) => agent.id === id));
-  const pendingSettings = () => removeUnusedSources(current(), props.agents);
+  const pendingSettings = () =>
+    props.controls ? settingsWithSources(current(), sources()) : removeUnusedSources(current(), props.agents);
   async function save() {
     if (props.pending || stale()) return;
     const command: FollowUpChange =
       confirm() === "forget"
         ? { kind: "forget", revision: base() }
         : { kind: "settings", revision: base(), settings: pendingSettings(), recent: recent() };
-    const saved = await props.change(command);
+    const { controls } = props;
+    const saved = await props.change(
+      command,
+      command.kind === "settings" && controls
+        ? sourcesToSave(controls, sources(), props.snapshot.settings, command.settings)
+        : undefined,
+    );
     setConfirm(null);
     if (saved) props.onSaved();
   }
   function submit() {
     if (confirm() || !canSave()) return;
-    if (removesScope(props.snapshot.settings, pendingSettings())) setConfirm("scope");
+    const after = pendingSettings();
+    const { controls } = props;
+    const before = props.snapshot.settings;
+    const removed = controls
+      ? removesSources(controls, sources()) || removesScope({ ...before, mailboxId: null }, after)
+      : removesScope(before, after);
+    if (removed) setConfirm("scope");
     else void save();
   }
   const confirmText = () => t(confirm() === "forget" ? "followUps.confirm" : "followUps.scope");
@@ -77,18 +185,8 @@ export function FollowUpSettingsForm(props: FollowUpControls & { onSaved: () => 
       }}
     >
       <fieldset class="follow-up-fields" disabled={props.pending || stale() || confirm() !== null}>
-        <label class="follow-up-field">
-          <strong>{t("followUps.focus")}</strong>
-          <Textarea
-            rows={2}
-            maxlength={FOLLOW_UP_LIMITS.focus}
-            placeholder={t("followUps.example")}
-            value={current().focus}
-            onInput={(event) => change({ focus: event.currentTarget.value })}
-          />
-        </label>
         <fieldset>
-          <legend>{t("followUps.agents")}</legend>
+          <legend>{t("followUps.agentChats")}</legend>
           <label class="follow-up-choice" for={`${prefix}all`}>
             <Checkbox
               id={`${prefix}all`}
@@ -138,24 +236,29 @@ export function FollowUpSettingsForm(props: FollowUpControls & { onSaved: () => 
           </Show>
           <Show
             when={
+              !props.controls &&
               (current().topics.includes("waiting") || props.snapshot.settings.mailboxId) &&
               props.snapshot.mailboxes.length > 0 &&
               firstName()
             }
           >
-            <label class="follow-up-field">
-              <strong>{t("followUps.email")}</strong>
-              <NativeSelect
-                value={current().mailboxId ?? ""}
-                onChange={(event) => change({ mailboxId: event.currentTarget.value || null })}
-              >
-                <option value="">{t("followUps.off")}</option>
-                <For each={props.snapshot.mailboxes}>{(box) => <option value={box.id}>{box.address}</option>}</For>
-              </NativeSelect>
-              <Show when={current().mailboxId && firstName()}>
-                {(name) => <span class="follow-up-note">{t("followUps.mailDetail", { agent: name() })}</span>}
-              </Show>
-            </label>
+            <MailPicker
+              label={t("followUps.email")}
+              description={mailDetail()}
+              options={mailboxes()}
+              selected={current().mailboxId ?? ""}
+              onChange={(id) => change({ mailboxId: id || null })}
+              mount={props.selectMount}
+            />
+            <Show when={current().mailboxId && mailAgents().length > 1}>
+              <MailPicker
+                label={t("followUps.mailAgent")}
+                options={mailAgents()}
+                selected={mailAgent()?.id ?? ""}
+                onChange={(id) => change({ mailAgentId: id })}
+                mount={props.selectMount}
+              />
+            </Show>
           </Show>
           <Show
             when={
@@ -175,6 +278,31 @@ export function FollowUpSettingsForm(props: FollowUpControls & { onSaved: () => 
             </div>
           </Show>
         </Show>
+        <Show when={props.controls}>
+          {(controls) => (
+            <FollowUpSourceRows
+              controls={controls()}
+              openApps={props.openApps}
+              draft={sources()}
+              mailboxes={mailboxNames()}
+              agents={mailAgents()}
+              showMail={current().topics.includes("waiting") || controls().mailboxes.length > 0}
+              mount={props.selectMount}
+              onChange={setPicked}
+            />
+          )}
+        </Show>
+        <label class="follow-up-field">
+          <strong>{t("followUps.focus")}</strong>
+          <Textarea
+            rows={2}
+            maxlength={FOLLOW_UP_LIMITS.focus}
+            placeholder={t("followUps.example")}
+            value={current().focus}
+            data-own-save={current().focus.trim() === props.snapshot.settings.focus.trim() ? "done" : "pending"}
+            onInput={(event) => change({ focus: event.currentTarget.value })}
+          />
+        </label>
         <Show when={current().enabled && (props.snapshot.preferences?.enabled ?? true)}>
           <label class="follow-up-choice" for={`${prefix}recent`}>
             <Checkbox
@@ -185,10 +313,7 @@ export function FollowUpSettingsForm(props: FollowUpControls & { onSaved: () => 
             {t("followUps.reviewRecent")}
           </label>
         </Show>
-        <p class="follow-up-disclosure">
-          <ShieldCheck aria-hidden="true" />
-          {t("followUps.use")}
-        </p>
+        <SourceNotice />
       </fieldset>
       <Show when={stale() && !props.pending}>
         <div class="follow-up-actions" role="alert">

@@ -3,6 +3,7 @@ import { type DynamicRecord, isNumber, isString } from "@openbot/contracts/runti
 import { redactText } from "@openbot/logging";
 import { Effect } from "effect";
 import type { AgentClient } from "../agent-client";
+import { splitsSurrogatePair } from "../model-text-limit";
 import { getArray, getRecord, getString, isRecord } from "../protocol";
 import { providerFailure, providerSync } from "../provider-client-effects";
 
@@ -15,7 +16,18 @@ export const REASONING_ID = AGENT_REASONING_MESSAGE_ID;
 
 const STEP_LIMIT = 1_000;
 const OUTPUT_TAIL = 600;
+const TOOL_ERROR_TAIL = 240;
 const TURN_LIMIT = 4_000;
+const FAILURE_DETAIL_KEYS = [
+  "error",
+  "stderr",
+  "message",
+  "output",
+  "text",
+  "content",
+  "contentItems",
+  "result",
+] as const;
 
 function field(item: unknown, key: string): string | null {
   const value = getString(item, key);
@@ -24,6 +36,52 @@ function field(item: unknown, key: string): string | null {
 
 function clip(text: string, limit: number): string {
   return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+}
+
+function unwrapJsonError(part: string): string {
+  if (!part.startsWith("{")) return part;
+  try {
+    return getString(JSON.parse(part), "error")?.trim() || part;
+  } catch {
+    return part;
+  }
+}
+
+function failureDetailParts(value: unknown, depth = 0): string[] {
+  if (depth > 4) return [];
+  if (isString(value)) {
+    const trimmed = value.trim();
+    return trimmed ? [unwrapJsonError(trimmed)] : [];
+  }
+  if (Array.isArray(value)) return value.flatMap((entry) => failureDetailParts(entry, depth + 1));
+  if (!isRecord(value)) return [];
+  for (const key of FAILURE_DETAIL_KEYS) {
+    const parts = failureDetailParts(value[key], depth + 1);
+    if (parts.length > 0) return parts;
+  }
+  return [];
+}
+
+function toolErrorTail(item: DynamicRecord, status: string): string | null {
+  const errorParts = failureDetailParts(item.error);
+  if (status !== "failed" && errorParts.length === 0) return null;
+  const parts = errorParts.length > 0 ? errorParts : failureDetailParts(item);
+  if (parts.length === 0) return null;
+  const compact = redactText(parts.join("\n")).replace(/\s+/gu, " ").trim();
+  if (!compact) return null;
+  if (compact.length <= TOOL_ERROR_TAIL) return compact;
+  const rawStart = compact.length - (TOOL_ERROR_TAIL - 1);
+  const start = splitsSurrogatePair(compact, rawStart) ? rawStart + 1 : rawStart;
+  return `…${compact.slice(start)}`;
+}
+
+function formatToolStep(header: string, item: DynamicRecord, status: string): string {
+  const detail = toolErrorTail(item, status);
+  return detail ? `${header}\n${detail}` : header;
+}
+
+export function capturedNote(text: string): string {
+  return `note: ${clip(redactText(text).trim(), STEP_LIMIT)}`;
 }
 
 function renderStep(item: DynamicRecord): string | null {
@@ -46,16 +104,16 @@ function renderStep(item: DynamicRecord): string | null {
     }
     case "mcpToolCall": {
       const tool = field(item, "tool");
-      return tool ? `tool ${field(item, "server") ?? "mcp"}/${tool} (${status})` : null;
+      return tool ? formatToolStep(`tool ${field(item, "server") ?? "mcp"}/${tool} (${status})`, item, status) : null;
     }
     case "dynamicToolCall": {
       const tool = field(item, "tool");
       const namespace = field(item, "namespace");
-      return tool ? `tool ${namespace ? `${namespace}/` : ""}${tool} (${status})` : null;
+      return tool ? formatToolStep(`tool ${namespace ? `${namespace}/` : ""}${tool} (${status})`, item, status) : null;
     }
     case "toolCall": {
       const name = field(item, "name");
-      return name ? `tool ${clip(name, STEP_LIMIT)} (${status})` : null;
+      return name ? formatToolStep(`tool ${clip(name, STEP_LIMIT)} (${status})`, item, status) : null;
     }
     case "webSearch": {
       const query = field(item, "query");
@@ -64,8 +122,8 @@ function renderStep(item: DynamicRecord): string | null {
     case "agentMessage": {
       const id = getString(item, "id") ?? "";
       if (getString(item, "phase") !== "commentary" || REASONING_ID.test(id)) return null;
-      const text = field(item, "text")?.trim();
-      return text ? `note: ${clip(text, STEP_LIMIT)}` : null;
+      const text = getString(item, "text");
+      return text?.trim() ? capturedNote(text) : null;
     }
     default:
       return null;
@@ -74,6 +132,12 @@ function renderStep(item: DynamicRecord): string | null {
 
 const CAPTURED_TURNS = 60;
 
+interface KeptStep {
+  readonly id: string | null;
+  readonly item: DynamicRecord;
+  readonly text: string;
+}
+
 export const readCapturedSteps = Effect.fn("ProviderHistory.readCapturedSteps")(function* (
   client: AgentClient,
   threadId: string,
@@ -81,39 +145,66 @@ export const readCapturedSteps = Effect.fn("ProviderHistory.readCapturedSteps")(
 ) {
   if (!client.readHistory) return yield* providerFailure(new Error("Provider history reader is unavailable."));
   const captured = new Map<string, string>();
-  let kept: string[] = [];
+  const continuations = new Map<string, { steps: KeptStep[]; omitted: number }>();
+  let kept: KeptStep[] = [];
   let size = 0;
   let omitted = 0;
+  const trim = () => {
+    while (size > TURN_LIMIT - 100 && kept.length) {
+      size -= (kept.shift()?.text.length ?? 0) + 1;
+      omitted += 1;
+    }
+  };
+  const append = (step: KeptStep) => {
+    kept.push(step);
+    size += step.text.length + 1;
+    trim();
+  };
   yield* client.readHistory({ threadId, items: "full" }, (fragment) =>
     providerSync(() => {
       for (const item of fragment.items) {
-        const step = renderStep(item);
-        if (!step) continue;
-        kept.push(step);
-        size += step.length + 1;
-        while (size > TURN_LIMIT - 100 && kept.length) {
-          size -= (kept.shift()?.length ?? 0) + 1;
-          omitted += 1;
-        }
+        const id = getString(item, "id");
+        const index = id === null ? -1 : kept.findIndex((step) => step.id === id);
+        const earlier = kept[index];
+        const merged = earlier ? { ...earlier.item, ...item } : item;
+        const text = renderStep(merged);
+        if (!text) continue;
+        const step = { id, item: merged, text };
+        if (earlier) {
+          kept[index] = step;
+          size += text.length - earlier.text.length;
+          trim();
+        } else append(step);
       }
-      if (fragment.complete) {
+      if (!fragment.complete) return true;
+      const root = fragment.rootTurnId ?? fragment.turnId;
+      const later = continuations.get(root);
+      if (later?.omitted) {
+        omitted += kept.length + later.omitted;
+        kept = later.steps;
+      } else if (later) {
+        for (const step of later.steps) append(step);
+      }
+      if (fragment.rootTurnId) {
+        if (kept.length) continuations.set(root, { steps: kept, omitted });
+      } else {
+        continuations.delete(root);
         if (kept.length) {
           captured.set(
-            fragment.turnId,
+            root,
             [
               "[work steps]",
               ...(omitted ? [`(${omitted} earlier steps left out)`] : []),
-              ...kept,
+              ...kept.map((step) => step.text),
               "[end work steps]",
             ].join("\n"),
           );
         }
-        kept = [];
-        size = 0;
-        omitted = 0;
-        if (fragment.turnId === turnId) return false;
       }
-      return captured.size < CAPTURED_TURNS;
+      kept = [];
+      size = 0;
+      omitted = 0;
+      return fragment.turnId !== turnId && captured.size < CAPTURED_TURNS;
     }),
   );
   return captured;

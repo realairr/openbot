@@ -5,15 +5,19 @@ import type {
   ConnectorMessagingPlatform,
   ConnectTelegramChatInput,
   ConnectWhatsAppAgentInput,
+  DisconnectWhatsAppNumberInput,
+  FinishMessagingInstallInput,
   HostAddMessagingOrchestratorInput,
   HostMessagingConnectInput,
   HostMessagingPlatformInput,
   HostMessagingWorkspaceInput,
   HostSetMessagingEnabledInput,
+  MessagingStatusInput,
   MessagingWorkspaceInput,
   RemoveWhatsAppSenderInput,
   SetDiscordAccessInput,
   SetMessagingEnabledInput,
+  SetWhatsAppFailureNoticesInput,
   SetWhatsAppGroupEveryMessageInput,
   SetWhatsAppOwnNumberInput,
   SetWhatsAppSenderReadOnlyInput,
@@ -26,8 +30,11 @@ import {
   CONNECTOR_MESSAGING_PLATFORMS,
   isAgentModel,
   isAgentProvider,
+  isMessagingStatusPatch,
   isReasoningEffort,
+  isWhatsAppFailureNoticeUpdate,
   isWhatsAppSender,
+  MESSAGING_PLATFORMS,
   parseDiscordAllowedRoles,
   parseWhatsAppAgentToken,
   parseWhatsAppPhoneNumber,
@@ -37,9 +44,33 @@ import { isBoolean, isOneOf } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
 import { isObject, requireString } from "./validation";
 
+export function parseMessagingStatusInput(value: unknown): MessagingStatusInput {
+  if (
+    !isObject(value) ||
+    !isOneOf(MESSAGING_PLATFORMS, value.platform) ||
+    typeof value.workspaceId !== "string" ||
+    !value.workspaceId.trim() ||
+    value.workspaceId.length > 128 ||
+    (value.texts !== undefined && !isMessagingStatusPatch(value.texts))
+  )
+    throw new Error("Invalid messaging status request.");
+  return {
+    platform: value.platform,
+    workspaceId: value.workspaceId,
+    ...(value.texts !== undefined ? { texts: value.texts } : {}),
+  };
+}
+
 export function parseMessagingWorkspaceInput(value: unknown): MessagingWorkspaceInput {
   if (!isObject(value)) throw new Error("A messaging request is invalid.");
   return { workspaceId: requireString(value.workspaceId, "Workspace id") };
+}
+
+const MESSAGING_INSTALL_LINK_LIMIT = 17_000;
+
+export function parseFinishMessagingInstallInput(value: unknown): FinishMessagingInstallInput {
+  if (!isObject(value)) throw new Error("A messaging request is invalid.");
+  return { link: requireString(value.link, "Link", MESSAGING_INSTALL_LINK_LIMIT).trim() };
 }
 
 export function parseSetMessagingEnabledInput(value: unknown): SetMessagingEnabledInput {
@@ -51,6 +82,13 @@ export function parseConnectTelegramChatInput(value: unknown): ConnectTelegramCh
   if (!isObject(value) || (value.place !== "group" && value.place !== "direct"))
     throw new Error("A messaging request is invalid.");
   return { place: value.place };
+}
+
+export function parseDisconnectWhatsAppNumberInput(value: unknown): DisconnectWhatsAppNumberInput {
+  const input = parseMessagingWorkspaceInput(value);
+  if (!isObject(value) || value.keepOrchestrator === undefined) return input;
+  if (typeof value.keepOrchestrator !== "boolean") throw new Error("A messaging request is invalid.");
+  return { ...input, keepOrchestrator: value.keepOrchestrator };
 }
 
 export function parseAddMessagingOrchestratorInput(value: unknown): AddMessagingOrchestratorInput {
@@ -177,6 +215,19 @@ export function parseSetWhatsAppOwnNumberInput(value: unknown): SetWhatsAppOwnNu
 export function parseSetWhatsAppWorkingMessageInput(value: unknown): SetWhatsAppWorkingMessageInput {
   if (!isObject(value) || !isBoolean(value.workingMessage)) throw new Error("A messaging request is invalid.");
   return { workspaceId: requireString(value.workspaceId, "Workspace id"), workingMessage: value.workingMessage };
+}
+
+export function parseSetWhatsAppFailureNoticesInput(value: unknown): SetWhatsAppFailureNoticesInput {
+  if (!isObject(value) || !isWhatsAppFailureNoticeUpdate(value.failureNotices))
+    throw new Error(sourceText("error.team.requestFailed"));
+  const { privateGroups, language } = value.failureNotices;
+  return {
+    workspaceId: requireString(value.workspaceId, "Workspace id"),
+    failureNotices: {
+      ...(privateGroups !== undefined ? { privateGroups } : {}),
+      ...(language !== undefined ? { language } : {}),
+    },
+  };
 }
 
 export function parseSetWhatsAppStatusReactionsInput(value: unknown): SetWhatsAppStatusReactionsInput {

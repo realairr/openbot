@@ -1,83 +1,98 @@
-import { Marked, type Token, type Tokens } from "marked";
+import { Marked, type Token, type TokenizerExtension, type Tokens } from "marked";
 import { attachmentReferenceAt } from "./attachment-references";
+import { parseInlineSparkline } from "./chat-chart";
 import { blockChatMath, chatMathBlockStart, chatMathStart, inlineChatMath } from "./chat-math";
 import { chatTagReferenceAt, expandChatTagReferences } from "./chat-tag-references";
 
+function mathExtension(level: "inline" | "block"): TokenizerExtension {
+  const block = level === "block";
+  const name = block ? "blockMath" : "inlineMath";
+  const scan = block ? blockChatMath : inlineChatMath;
+  return {
+    name,
+    level,
+    start: block ? chatMathBlockStart : chatMathStart,
+    tokenizer(input) {
+      const match = scan(input);
+      if (!match) return;
+      return { raw: match.raw, text: match.tex, type: name };
+    },
+  };
+}
+
+function readTag(input: string): Tokens.Generic | undefined {
+  const type = "chatTag";
+  const attachment = attachmentReferenceAt(input);
+  if (attachment) return { type, text: attachment.name, raw: attachment.marker };
+  const tag = chatTagReferenceAt(input);
+  if (!tag) return;
+  const raw = input.substring(0, tag.end);
+  return { type, raw, text: tag.kind === "quote" ? `“${tag.name}”` : expandChatTagReferences(raw) };
+}
+
 const markdown = new Marked({
-  gfm: true,
   breaks: true,
+  gfm: true,
   extensions: [
-    {
-      name: "blockMath",
-      level: "block",
-      start: chatMathBlockStart,
-      tokenizer(source) {
-        const math = blockChatMath(source);
-        if (math) return { type: "blockMath", raw: math.raw, text: math.tex };
-      },
-    },
-    {
-      name: "inlineMath",
-      level: "inline",
-      start: chatMathStart,
-      tokenizer(source) {
-        const math = inlineChatMath(source);
-        if (math) return { type: "inlineMath", raw: math.raw, text: math.tex };
-      },
-    },
-    {
-      name: "chatTag",
-      level: "inline",
-      start: (source) => source.indexOf("@["),
-      tokenizer(source) {
-        const file = attachmentReferenceAt(source);
-        if (file) return { type: "chatTag", raw: file.marker, text: file.name };
-        const reference = chatTagReferenceAt(source);
-        if (!reference) return undefined;
-        const raw = source.slice(0, reference.end);
-        const text = reference.kind === "quote" ? `“${reference.name}”` : expandChatTagReferences(raw);
-        return { type: "chatTag", raw, text };
-      },
-    },
+    mathExtension("block"),
+    mathExtension("inline"),
+    { name: "chatTag", level: "inline", start: (input) => input.indexOf("@["), tokenizer: readTag },
   ],
 });
 
 const WORD_CHARACTER = /[\p{L}\p{N}]/u;
+const silent = new Set(["space", "hr", "def", "checkbox"]);
 
-function plainText(token: Token, lineBreak = " "): string {
-  switch (token.type) {
-    case "space":
-    case "hr":
-    case "def":
-    case "checkbox":
-      return "";
-    case "br":
-      return lineBreak;
-    case "html":
-      return token.raw.replace(/<[^>]*>/gu, " ");
-    case "list":
-      return token.items.map((item: Tokens.ListItem) => plainText(item)).join(" ");
-    case "blockquote":
-    case "list_item":
-      return (token.tokens ?? []).map((child) => plainText(child)).join(" ");
-    case "table":
-      return [token.header, ...token.rows].flat().map(plainTextOf).join(" ");
-  }
-  if ("tokens" in token && Array.isArray(token.tokens)) return inlineText(token.tokens, lineBreak);
-  return "text" in token && typeof token.text === "string" ? token.text : token.raw;
+function plainTextOf({ tokens }: Tokens.TableCell): string {
+  const text = inlineText(tokens);
+  return parseInlineSparkline(text) ? "" : text;
 }
 
-function plainTextOf(cell: { tokens: Token[] }): string {
-  return inlineText(cell.tokens);
+function statsPreviewText(source: string): string {
+  return source
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .map((line) => {
+      const [value = "", label = ""] = line.split("|").map((part) => part.trim());
+      return [label, value].filter(Boolean).join(" ");
+    })
+    .filter((part) => part.length > 0)
+    .join(" · ");
 }
 
-function inlineText(tokens: Token[], lineBreak = " "): string {
-  let text = "";
-  for (const [index, token] of tokens.entries()) {
-    const intraword = isWordStarEmphasis(token, text, tokens[index + 1]?.raw ?? "");
-    text += intraword ? token.raw : plainText(token, lineBreak);
+function previewBlocks(children: Token[]): string {
+  return children.map((child) => plainText(child)).join(" ");
+}
+
+function plainText(node: Token, separator = " "): string {
+  if (silent.has(node.type)) return "";
+  if (node.type === "br") return separator;
+  if (node.type === "html") return node.raw.replace(/<[^>]*>/gu, " ");
+  if (node.type === "code") {
+    const lang =
+      "lang" in node && typeof node.lang === "string" ? node.lang.trim().split(/\s+/u)[0]?.toLowerCase() : "";
+    const text = "text" in node && typeof node.text === "string" ? node.text : node.raw;
+    if (lang === "stats") return statsPreviewText(text);
+    return text;
   }
-  return text;
+  if (isList(node)) return previewBlocks(node.items);
+  if (node.type === "blockquote" || node.type === "list_item") return previewBlocks(node.tokens ?? []);
+  if (node.type === "table") {
+    const cells = node.header.map(plainTextOf);
+    for (const row of node.rows) cells.push(...row.map(plainTextOf));
+    return cells.filter(Boolean).join(" ");
+  }
+  if ("tokens" in node && Array.isArray(node.tokens)) return inlineText(node.tokens, separator);
+  if ("text" in node && typeof node.text === "string") return node.text;
+  return node.raw;
+}
+
+function inlineText(tokens: Token[], separator = " "): string {
+  return tokens.reduce((prefix, node, index) => {
+    const literal = isWordStarEmphasis(node, prefix, tokens[index + 1]?.raw ?? "");
+    return prefix + (literal ? node.raw : plainText(node, separator));
+  }, "");
 }
 
 export function isWordStarEmphasis(token: Token, before: string, after: string): boolean {
@@ -98,12 +113,7 @@ export function markdownPreviewSource(body: string, limit = MARKDOWN_PREVIEW_SOU
 }
 
 export function markdownPreviewText(body: string): string {
-  return markdown
-    .lexer(body)
-    .map((token) => plainText(token))
-    .join(" ")
-    .replace(/\s+/gu, " ")
-    .trim();
+  return previewBlocks(markdown.lexer(body)).trim().replace(/\s+/gu, " ");
 }
 
 export function markdownImageName(alt: string, url: string): string {
@@ -146,7 +156,11 @@ function listLines(token: Tokens.List, depth: number): string[] {
     const marker = token.ordered ? `${start + index}.` : "•";
     const indent = "  ".repeat(depth);
     const nested = item.tokens.filter(isList);
-    const text = inlineText(item.tokens.filter((child) => !isList(child)))
+    const text = item.tokens
+      .filter((child) => !isList(child))
+      .map((child) => plainText(child))
+      .filter(Boolean)
+      .join(" ")
       .replace(/\n+/gu, " ")
       .trim();
     return [`${indent}${marker} ${text}`, ...nested.flatMap((list) => listLines(list, depth + 1))];
@@ -182,4 +196,83 @@ export function markdownPlainText(body: string): string {
     .filter((text) => text.trim())
     .join("\n\n")
     .trim();
+}
+
+const CHARACTER_REFERENCE = /&(?:#\d{1,7}|#[Xx][\dA-Fa-f]{1,6}|[A-Za-z]+);/gu;
+const LAST_CODE_POINT = 0x10ffff;
+const AMPERSAND_CODE_POINT = 38;
+const REPLACEMENT_CHARACTER = "�";
+
+type ShownReference = (reference: string, literal: boolean) => string;
+
+interface CopyPart {
+  raw: string;
+  copied?: (reference: string) => string;
+}
+
+function numericReferenceText(reference: string, literal: boolean): string {
+  if (literal || reference[1] !== "#") return reference;
+  const hexadecimal = /^x/iu.test(reference.slice(2));
+  const codePoint = Number.parseInt(reference.slice(hexadecimal ? 3 : 2, -1), hexadecimal ? 16 : 10);
+  if (codePoint === 0 || codePoint > LAST_CODE_POINT || (codePoint >= 0xd800 && codePoint <= 0xdfff))
+    return REPLACEMENT_CHARACTER;
+  return codePoint === AMPERSAND_CODE_POINT ? "&amp;" : String.fromCodePoint(codePoint);
+}
+
+function tableCellText(shown: string, reference: string): string {
+  return /[\n\r]/u.test(shown) ? reference : shown.replace(/[\\|]/gu, "\\$&");
+}
+
+function copyParts(token: Token, shown: ShownReference, inTable = false): CopyPart[] {
+  const children = token.type === "link" || token.type === "image" ? [] : childTokens(token);
+  if (children.length > 0) {
+    const childInTable = inTable || token.type === "table";
+    return [{ raw: "\n" }, ...children.flatMap((child) => copyParts(child, shown, childInTable)), { raw: "\n" }];
+  }
+  if (token.type !== "text") return [{ raw: token.raw }];
+  const literal = "escaped" in token && token.escaped === true;
+  return [
+    {
+      raw: token.raw,
+      copied: (reference) => {
+        const text = shown(reference, literal);
+        return inTable ? tableCellText(text, reference) : text;
+      },
+    },
+  ];
+}
+
+function copiedReferences(block: Token, shown: ShownReference): string[] {
+  const source = block.raw.match(CHARACTER_REFERENCE) ?? [];
+  if (source.length === 0) return [];
+  const parts = copyParts(block, shown);
+  const found = [
+    ...parts
+      .map((part) => part.raw)
+      .join("")
+      .matchAll(CHARACTER_REFERENCE),
+  ];
+  if (found.length !== source.length || found.some((match, index) => match[0] !== source[index])) return source;
+  let index = 0;
+  let end = parts[0]?.raw.length ?? 0;
+  return found.map((match) => {
+    while (end <= match.index && index < parts.length - 1) {
+      index += 1;
+      end += parts[index]?.raw.length ?? 0;
+    }
+    return parts[index]?.copied?.(match[0]) ?? match[0];
+  });
+}
+
+export function markdownCopyText(
+  body: string,
+  chatTokens: (body: string) => Token[],
+  shown: ShownReference = numericReferenceText,
+): string {
+  const source = body.match(CHARACTER_REFERENCE);
+  if (!source) return body;
+  const copied = chatTokens(body).flatMap((block) => copiedReferences(block, shown));
+  if (copied.length !== source.length) return body;
+  let index = 0;
+  return body.replace(CHARACTER_REFERENCE, (reference) => copied[index++] ?? reference);
 }

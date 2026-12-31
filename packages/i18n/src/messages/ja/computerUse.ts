@@ -12,6 +12,8 @@ export const messages = {
   "computerUse.permission.accessibility.stillMissing":
     "スイッチがすでにオンの場合は、「アクセシビリティ」から − で OpenBot を削除して、もう一度追加してください。",
   "computerUse.permission.accessibility.pane": "アクセシビリティ",
+  "computerUse.permission.accessibility.newName":
+    "macOS 27 では、「アクセシビリティ」は「システムとアプリの保護の上書き」という名前です。",
   "computerUse.error.check": "OpenBot は Computer Use を確認できませんでした。",
   "computerUse.error.openSettings": "OpenBot はシステム設定を開けませんでした。",
   "computerUse.error.startDriver": "OpenBot は Computer Use ドライバーを起動できませんでした。",
@@ -20,6 +22,9 @@ export const messages = {
   "computerUse.unavailable.title": "Computer Use はまだ利用できません",
   "computerUse.permissions.title": "システムの権限",
   "computerUse.permissions.description": "権限は macOS が管理します。",
+  "computerUse.browserProfileAccess.title": "ログイン済みのブラウザプロファイルを使用",
+  "computerUse.browserProfileAccess.description":
+    "このコンピュータの操作を許可されたすべてのエージェントが、リモートデバッグで Chrome などの対応ブラウザのアカウントにアクセスできます。設定を変更するとコンピュータ操作が再起動します。",
   "computerUse.ready.title": "Computer Use の準備ができました",
   "computerUse.ready.description":
     "OpenBot はこのコンピューターのアプリを見て操作できます。このシステムでは追加の権限は必要ありません。",
@@ -38,8 +43,14 @@ export const messages = {
   "computerUse.manageLabel": "{permission}を管理",
   "computerUse.grantLabel": "{permission}を許可",
   "computerUse.help.title": "{permission}をオンにする",
+  "computerUse.help.macos27Title": "{name}を許可",
   "computerUse.help.enabled": "{permission}がオンになりました",
   "computerUse.help.enableApp": "{name} の横にあるスイッチをオンにします。",
+  "computerUse.help.macos27Drag": "{name}を「システムとアプリの保護の上書き」にドラッグしてください。",
+  "computerUse.help.alreadyListed": "すでにリストにありますか？",
+  "computerUse.help.resetEntry": "項目をリセット",
+  "computerUse.help.resetDone": "項目を削除しました。{name}をリストにドラッグしてください。",
+  "computerUse.help.resetFailed": "OpenBotは権限の項目をリセットできませんでした。",
   "computerUse.help.ifMissing": "アプリがない場合は、リストにドラッグします。",
   "computerUse.help.select": "{shortcut} を押して範囲を選択します。",
   "computerUse.help.reopen": "macOS から求められた場合は、{name} を終了して再度開きます。",

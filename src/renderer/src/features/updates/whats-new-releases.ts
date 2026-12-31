@@ -6,6 +6,7 @@ import deUrl from "./whats-new/de.json?url&no-inline";
 import esUrl from "./whats-new/es.json?url&no-inline";
 import frUrl from "./whats-new/fr.json?url&no-inline";
 import heUrl from "./whats-new/he.json?url&no-inline";
+import idUrl from "./whats-new/id.json?url&no-inline";
 import itUrl from "./whats-new/it.json?url&no-inline";
 import jaUrl from "./whats-new/ja.json?url&no-inline";
 import koUrl from "./whats-new/ko.json?url&no-inline";
@@ -15,6 +16,7 @@ import ptUrl from "./whats-new/pt.json?url&no-inline";
 import ruUrl from "./whats-new/ru.json?url&no-inline";
 import thUrl from "./whats-new/th.json?url&no-inline";
 import trUrl from "./whats-new/tr.json?url&no-inline";
+import uzUrl from "./whats-new/uz.json?url&no-inline";
 import zhUrl from "./whats-new/zh.json?url&no-inline";
 import zhHantUrl from "./whats-new/zh-Hant.json?url&no-inline";
 import { releaseVersion } from "./whats-new-history";
@@ -26,6 +28,7 @@ const TRANSLATED_NOTES_URLS: Record<Exclude<TranslatedLocale, "en">, string> = {
   es: esUrl,
   fr: frUrl,
   he: heUrl,
+  id: idUrl,
   it: itUrl,
   ja: jaUrl,
   ko: koUrl,
@@ -35,6 +38,7 @@ const TRANSLATED_NOTES_URLS: Record<Exclude<TranslatedLocale, "en">, string> = {
   ru: ruUrl,
   th: thUrl,
   tr: trUrl,
+  uz: uzUrl,
   zh: zhUrl,
   "zh-Hant": zhHantUrl,
 };

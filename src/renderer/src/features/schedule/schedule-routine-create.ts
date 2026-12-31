@@ -6,7 +6,7 @@ import type {
 import { desktopAnalytics } from "../../analytics";
 import type { ConversationRuntime } from "../conversation/conversation-runtime";
 import { trackRoutineAction } from "../conversation/routine-analytics";
-import { desktopChatEventRoutinesApi } from "../conversation/routine-webhooks-api";
+import { chatEventRoutinesApi } from "../conversation/routine-webhooks-api";
 import {
   type AgentRoutinesApi,
   agentRoutinesPort,
@@ -42,7 +42,7 @@ export function scheduleRoutinePorts(
   if (!api) return undefined;
   const localHost = server.kind === "local";
   const remote = server.kind === "remote";
-  const eventApi = runtime ? runtime.admin?.eventRoutines : desktopChatEventRoutinesApi(server, undefined);
+  const eventApi = chatEventRoutinesApi(server, runtime);
   return (agentId) => {
     const legacy = agentRoutinesPort(agentId, {
       localHost,
@@ -50,6 +50,7 @@ export function scheduleRoutinePorts(
       runPlace: remote && serverSupportsCapability(server, "routine-run-place-v1"),
       onceSchedule: remote && serverSupportsCapability(server, "routines-once-v1"),
       checkScripts: remote && serverSupportsCapability(server, "routine-check-scripts-v1"),
+      endTimes: remote && serverSupportsCapability(server, "routine-end-times-v1"),
       routineCards: remote && serverSupportsCapability(server, "routine-cards-v1"),
     });
     return eventApi ? eventRoutinesPort({ kind: "agent", id: agentId }, eventApi, legacy) : legacy;

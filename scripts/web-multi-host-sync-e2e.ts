@@ -1,23 +1,42 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { defaultFollowUpPreferences } from "@openbot/contracts/follow-up-preferences";
-import type { AgentEvent, ClientAgentSummary, TeamRealtimeEvent } from "@openbot/contracts/ipc";
+import type { AgentEvent, AgentRuntimeSnapshot, ClientAgentSummary, TeamRealtimeEvent } from "@openbot/contracts/ipc";
 import { TEAM_API_ROUTES } from "@openbot/contracts/team-api-routes";
 import type { TeamProtocolV2Json } from "@openbot/contracts/team-protocol";
 import { teamCapabilityLists } from "@openbot/contracts/team-protocol/current";
+import {
+  FOLLOW_UP_CONTROLS_CAPABILITY,
+  FOLLOW_UP_CONTROLS_ROUTES,
+  type FollowUpControls,
+  isFollowUpControlsChange,
+} from "@openbot/contracts/team-protocol/follow-up-controls-v1";
 import {
   FOLLOW_UP_ROUTES,
   FOLLOW_UPS_CAPABILITY,
   isFollowUpInclusion,
 } from "@openbot/contracts/team-protocol/follow-ups-v1";
 import {
+  ASSISTANCE_CAPABILITY,
+  ASSISTANCE_ROUTES,
+  type AssistanceSnapshot,
+  defaultAssistanceSettings,
+  isAssistanceChange,
+} from "@openbot/contracts/team-protocol/proactive-assistance-v1";
+import {
   SYNC_CAPABILITY,
   type SyncClientMessage,
   type SyncServerMessage,
 } from "@openbot/contracts/team-protocol/sync-v1";
 import type { WorkflowSpotInput } from "@openbot/contracts/team-protocol/workflow-presence-v1";
-import { requestFollowUpServer, requestFollowUpStatus } from "@openbot/team-client/follow-ups";
+import {
+  requestAssistance,
+  requestFollowUpControls,
+  requestFollowUpServer,
+  requestFollowUpStatus,
+} from "@openbot/team-client/follow-ups";
 import type { TeamApiRequest } from "@openbot/team-client/team-api-requests";
 import { plugin } from "bun";
 import type { RemoteTeamHost } from "../packages/team-client/src/remote-directory";
@@ -29,6 +48,7 @@ import type {
   RemoteTeamPeerActions,
 } from "../packages/team-client/src/remote-peer";
 import { SyncHub } from "../src/main/team-api/sync-hub";
+import { type E2eCheck, makeRecord } from "./e2e-report";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const OUT = join(ROOT, ".openbot-build", "web-multi-host-sync-e2e");
@@ -36,6 +56,17 @@ const WEB_RUNTIME = join(ROOT, "src/renderer/src/features/web-client/web-runtime
 const ACCOUNT_ID = "account-e2e";
 const ROUND_TRIP_MS = 20;
 const DIAL_ROUND_TRIPS = 4;
+const IDLE_SNAPSHOT: AgentRuntimeSnapshot = {
+  agents: [],
+  activeTurns: [],
+  work: [],
+  latestMessages: [],
+  attentionComplete: true,
+  pendingPrompts: [],
+  pendingApprovals: [],
+  pendingBrowserTakeovers: [],
+  failedTurns: [],
+};
 const STEP_LIMIT_MS = 10_000;
 
 plugin({
@@ -88,15 +119,17 @@ interface FakePeer {
 
 interface WebHostConnectionsView {
   setHosts(hosts: readonly RemoteTeamHost[]): void;
+  agentsOf(hostId: string): Promise<ClientAgentSummary[]>;
   notificationSettings(hostId: string): Promise<{ agents: ClientAgentSummary[] }>;
 }
 
 interface WebRuntimeView {
-  followUpRequest?(hostId: string): TeamApiRequest | undefined;
+  followUpRequest?(hostId: string, capability?: string): TeamApiRequest | undefined;
   hosts?: WebHostConnectionsView;
   syncLive?(): boolean;
   connect(host: RemoteTeamHost): Promise<string[]>;
   listAgents(): Promise<ClientAgentSummary[]>;
+  upload(file: File): Promise<{ id: string }>;
   dispose(): Promise<void>;
 }
 
@@ -109,6 +142,7 @@ interface WebRuntimeModule {
       accountChanged(): Promise<void>;
       hostState(hostId: string, state: HostState): void;
       hostNotice(hostId: string, event: AgentEvent, agents: ClientAgentSummary[]): void;
+      holdsDraft?(draftId: string): boolean;
     },
     accountFetch: typeof fetch,
     dependencies: {
@@ -143,10 +177,8 @@ interface FakeHost {
   readonly peers: Set<FakePeer>;
 }
 
-const checks: { name: string; passed: boolean; detail?: unknown }[] = [];
-function check(name: string, passed: boolean, detail?: unknown) {
-  checks.push({ name, passed, ...(detail === undefined ? {} : { detail }) });
-}
+const checks: E2eCheck[] = [];
+const check = makeRecord(checks);
 
 const changes = new EventTarget();
 function changed() {
@@ -257,8 +289,21 @@ function compatibility(host: FakeHost): TeamProtocolV2Json {
   return {
     appVersion: "0.0.0-e2e",
     protocol: { minimum: 3, maximum: host.sync ? 10 : 9 },
-    ...teamCapabilityLists(host.sync ? 10 : 9, host.sync ? [SYNC_CAPABILITY, FOLLOW_UPS_CAPABILITY] : []),
+    ...teamCapabilityLists(
+      host.sync ? 10 : 9,
+      host.sync
+        ? [
+            SYNC_CAPABILITY,
+            FOLLOW_UPS_CAPABILITY,
+            ...(host.info.hostId === "beta" ? [ASSISTANCE_CAPABILITY, FOLLOW_UP_CONTROLS_CAPABILITY] : []),
+          ]
+        : [],
+    ),
   };
+}
+
+function primarySettings(input: unknown) {
+  return isAssistanceChange(input) && input.kind === "settings" ? input : null;
 }
 
 function createHostNetwork(hosts: readonly FakeHost[]) {
@@ -266,7 +311,52 @@ function createHostNetwork(hosts: readonly FakeHost[]) {
   const created: FakePeer[] = [];
   const createdOptions: Array<Parameters<typeof createRemoteTeamPeer>[1]> = [];
   const open = new Set<FakePeer>();
+  const assistance: AssistanceSnapshot = {
+    settings: defaultAssistanceSettings(),
+    revision: 1,
+    choices: [
+      {
+        agentId: "ada",
+        provider: "codex",
+        model: "gpt-6.1-terra",
+        priced: true,
+        remainingPercent: 70,
+        selection: "beta-choice",
+      },
+    ],
+    offers: [],
+    routines: [],
+    quiet: [],
+    stopped: [],
+    ratings: [],
+    pending: 0,
+    lastCheckedAt: null,
+    nextCheckAt: null,
+    account: null,
+    issue: null,
+    usage: {
+      reviews: 0,
+      investigations: 0,
+      tokens: 0,
+      unknown: 0,
+      costMicros: 0,
+      reservedMicros: 0,
+      resetAt: new Date().toISOString(),
+    },
+  };
+  const controls: FollowUpControls = {
+    revision: 1,
+    attention: "normal",
+    mailboxes: [],
+    calendars: [],
+    calendarAccounts: [],
+    calendarIssue: null,
+    events: [],
+    cleared: null,
+  };
   const dropped = new Set<FakePeer>();
+  const discardedDrafts: string[] = [];
+  let draftSerial = 0;
   let peerSerial = 0;
 
   function createPeer(actions: ActionsRef, peerOptions?: Parameters<typeof createRemoteTeamPeer>[1]): FakePeer {
@@ -296,6 +386,32 @@ function createHostNetwork(hosts: readonly FakeHost[]) {
         current.counters.compatibilityReads += 1;
         return { status: 200, body: compatibility(current) };
       }
+      if (
+        current.info.hostId === "beta" &&
+        method === "POST" &&
+        (path === ASSISTANCE_ROUTES.list || path === ASSISTANCE_ROUTES.change)
+      ) {
+        if (path === ASSISTANCE_ROUTES.change) {
+          const change = primarySettings(body);
+          if (!change || change.revision !== assistance.revision) return { status: 409, body: {} };
+          assistance.settings = change.settings;
+          assistance.revision++;
+        }
+        return { status: 200, body: JSON.parse(JSON.stringify(assistance)) };
+      }
+      if (
+        current.info.hostId === "beta" &&
+        method === "POST" &&
+        (path === FOLLOW_UP_CONTROLS_ROUTES.list || path === FOLLOW_UP_CONTROLS_ROUTES.change)
+      ) {
+        if (path === FOLLOW_UP_CONTROLS_ROUTES.change) {
+          if (!isFollowUpControlsChange(body) || body.kind !== "attention" || body.revision !== controls.revision)
+            return { status: 409, body: {} };
+          controls.attention = body.attention;
+          controls.revision++;
+        }
+        return { status: 200, body: JSON.parse(JSON.stringify(controls)) };
+      }
       if (method === "POST" && path === FOLLOW_UP_ROUTES.server) {
         const change = body && typeof body === "object" && !Array.isArray(body) ? body.change : undefined;
         if (change !== null) {
@@ -310,6 +426,25 @@ function createHostNetwork(hosts: readonly FakeHost[]) {
       if (method === "GET" && path === TEAM_API_ROUTES.agents.all) {
         current.counters.agentReads += 1;
         return { status: 200, body: JSON.parse(JSON.stringify(current.agents)) };
+      }
+      if (method === "POST" && path.startsWith(`${TEAM_API_ROUTES.attachments}?`)) {
+        const query = new URLSearchParams(path.slice(path.indexOf("?")));
+        return {
+          status: 201,
+          body: {
+            id: `draft-${++draftSerial}`,
+            name: query.get("name"),
+            size: 4,
+            kind: "file",
+            mimeType: query.get("mime"),
+            previewKind: "text",
+            previewUrl: null,
+          },
+        };
+      }
+      if (method === "DELETE" && path.startsWith(`${TEAM_API_ROUTES.attachments}/`)) {
+        discardedDrafts.push(path.slice(TEAM_API_ROUTES.attachments.length + 1));
+        return { status: 200, body: {} };
       }
       return { status: 404, body: { error: "Not found" } };
     };
@@ -390,6 +525,7 @@ function createHostNetwork(hosts: readonly FakeHost[]) {
     created,
     createdOptions,
     open,
+    discardedDrafts,
     peerOf(hostId: string): FakePeer | null {
       return [...(byId.get(hostId)?.peers ?? [])][0] ?? null;
     },
@@ -479,6 +615,8 @@ async function scenario(createWebWorkspaceRuntime: CreateRuntime, current: boole
   const states = new Map<string, HostState>();
   const notices: string[] = [];
   const accessChanged: string[] = [];
+  const earlySnapshots: Array<{ inNotice: number; onDelivery: Promise<number> }> = [];
+  const heldDrafts = new Set<string>();
   const channel = new BroadcastChannel(`web-multi-host-sync-${crypto.randomUUID()}`);
   const runtime = createWebWorkspaceRuntime(
     ACCOUNT_ID,
@@ -488,12 +626,21 @@ async function scenario(createWebWorkspaceRuntime: CreateRuntime, current: boole
       accountChanged: async () => undefined,
       hostState(hostId, state) {
         states.set(hostId, state);
+        const peer = network.peerOf(hostId);
+        if (current && peer && hostId === "beta" && state === "online" && earlySnapshots.length === 0)
+          void actionsOf.get(peer)?.current.onTeamEvent(hostId, { type: "runtime-snapshot", snapshot: IDLE_SNAPSHOT });
         changed();
       },
-      hostNotice: (id, event) => {
+      hostNotice: (id, event, agents) => {
+        if (event.type === "runtime-snapshot")
+          earlySnapshots.push({
+            inNotice: agents.length,
+            onDelivery: runtime.hosts?.agentsOf(id).then((known) => known.length) ?? Promise.resolve(0),
+          });
         if (event.type === "follow-ups-changed" && event.ready) notices.push(id);
         if (event.type === "agent-access-changed") accessChanged.push(id);
       },
+      holdsDraft: (draftId) => heldDrafts.has(draftId),
     },
     Object.assign(async () => new Response(null, { status: 404 }), { preconnect: fetch.preconnect }),
     {
@@ -524,6 +671,16 @@ async function scenario(createWebWorkspaceRuntime: CreateRuntime, current: boole
       beta.counters.syncSubscribes === 1,
     { alpha: { ...alpha.counters }, beta: { ...beta.counters } },
   );
+  if (current) {
+    const early = await Promise.all(
+      earlySnapshots.map(async ({ inNotice, onDelivery }) => ({ inNotice, onDelivery: await onDelivery })),
+    );
+    record(
+      "a reminder reads the agents of a background host that sent its requests before its agents",
+      isDeepStrictEqual(early, [{ inNotice: 0, onDelivery: beta.agents.length }]),
+      early,
+    );
+  }
   await until("legacy agents known", async () => (await backgroundAgents(legacy)).length === legacy.agents.length);
   record(
     "a background host without sync-v1 keeps the HTTP GET /v1/agents fallback",
@@ -549,6 +706,50 @@ async function scenario(createWebWorkspaceRuntime: CreateRuntime, current: boole
   async function checkFollowUpHosts(active: string) {
     const first = runtime.followUpRequest?.("alpha");
     const second = runtime.followUpRequest?.("beta");
+    const request = runtime.followUpRequest?.("beta", "proactive-assistance-v1");
+    if (!request) throw new Error("Missing primary agent settings.");
+    const before = await requestAssistance(request);
+    const changed = await requestAssistance(request, {
+      kind: "settings",
+      revision: before.revision,
+      settings: {
+        ...before.settings,
+        agentId: "ada",
+        selection: "beta-choice",
+        contact: !before.settings.contact,
+      },
+    });
+    record(
+      `Only the capable host can change proactive assistance while ${active} is selected`,
+      !runtime.followUpRequest?.("alpha", "proactive-assistance-v1") &&
+        !runtime.followUpRequest?.("legacy", "proactive-assistance-v1") &&
+        changed.settings.contact !== before.settings.contact &&
+        changed.revision === before.revision + 1 &&
+        (await requestAssistance(request)).settings.contact === changed.settings.contact,
+    );
+    const controlsRequest = runtime.followUpRequest?.("beta", FOLLOW_UP_CONTROLS_CAPABILITY);
+    if (!controlsRequest) throw new Error("Missing proactivity controls.");
+    const oldControls = await requestFollowUpControls(controlsRequest);
+    const attention = {
+      kind: "attention",
+      revision: oldControls.revision,
+      attention: oldControls.attention === "low" ? "high" : "low",
+    } as const;
+    const newControls = await requestFollowUpControls(controlsRequest, attention);
+    const staleRefused = await requestFollowUpControls(controlsRequest, attention).then(
+      () => false,
+      () => true,
+    );
+    record(
+      `Only the capable host gives proactivity controls while ${active} is selected. It saves a change and refuses a stale one`,
+      !runtime.followUpRequest?.("alpha", FOLLOW_UP_CONTROLS_CAPABILITY) &&
+        !runtime.followUpRequest?.("legacy", FOLLOW_UP_CONTROLS_CAPABILITY) &&
+        !runtime.followUpRequest?.("missing", FOLLOW_UP_CONTROLS_CAPABILITY) &&
+        newControls.attention === attention.attention &&
+        newControls.revision === oldControls.revision + 1 &&
+        staleRefused &&
+        isDeepStrictEqual(await requestFollowUpControls(controlsRequest), newControls),
+    );
     const preferences = defaultFollowUpPreferences("Europe/Warsaw");
     record(
       `Follow-up checks use their own host while ${active} is selected`,
@@ -694,6 +895,23 @@ async function scenario(createWebWorkspaceRuntime: CreateRuntime, current: boole
       "a stale background peer falls back to a fresh connect",
       staleSwitch.dials === 1 && staleSwitch.compatibilityReads === 1 && runtime.syncLive?.() === true,
       staleSwitch,
+    );
+  }
+
+  if (current) {
+    const waiting = await runtime.upload(new File(["note"], "waiting.txt", { type: "text/plain" }));
+    const unsent = await runtime.upload(new File(["note"], "unsent.txt", { type: "text/plain" }));
+    heldDrafts.add(waiting.id);
+    await runtime.connect(alpha.info);
+    const afterSwitch = [...network.discardedDrafts];
+    await runtime.connect(beta.info);
+    heldDrafts.delete(waiting.id);
+    await runtime.connect(alpha.info);
+    record(
+      "a server switch keeps the attachment of a waiting message and deletes it after the message is removed",
+      isDeepStrictEqual(afterSwitch, [unsent.id]) &&
+        isDeepStrictEqual(network.discardedDrafts, [unsent.id, waiting.id]),
+      { afterSwitch, afterRemoval: [...network.discardedDrafts] },
     );
   }
 

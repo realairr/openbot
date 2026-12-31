@@ -1,23 +1,22 @@
-import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { plugin } from "bun";
 import { Effect, Exit, Schema } from "effect";
 import type { HostTruthOutboxRow, HostTruthSnapshot, HostTruthStartInput } from "../src/server/host-truth-object";
+import { createChecks } from "./e2e-checks";
+import { runGateModes } from "./gate-modes";
+import { failureOf, owner, type SessionModule } from "./host-d1-wiring";
+import { migrate, migrated } from "./migrated-databases";
 import { sqliteD1 } from "./sqlite-d1";
+import { ticketKeys, tokenHash } from "./test-keys";
+import { mockWorkerModules } from "./worker-modules";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const OUT = join(ROOT, ".openbot-build", "host-d1-write-rcp-wiring");
 const BASELINE = join(ROOT, "apps", "auth-api", "scripts", "host-d1-write-rcp-wiring.unset.json");
-const MAIN_MIGRATIONS = join(ROOT, "apps", "auth-api", "migrations");
-const HOST_MIGRATIONS = join(ROOT, "apps", "auth-api", "migrations-hosts");
 const SRC = join(ROOT, "apps", "auth-api", "src");
 const WRITE_BASELINE = process.argv.includes("--write-baseline");
-const MODES = ["unset", "on"] as const;
-type Mode = (typeof MODES)[number];
-const MODE_VARIABLE = "HOST_D1_RCP_WIRING_MODE";
 const DAY_MS = 86_400_000;
 const HOST = "host-1";
 const MACHINE_TOKEN = "rcp-wiring-machine-token";
@@ -26,96 +25,28 @@ const WEBHOOK_URL = "https://signal.test/internal/auth-events";
 const MAIN_RANGE = "000000f0";
 const HOST_RANGE = "0000000a";
 const HOST_TABLE_PATTERN =
-  /\b(remote_hosts|remote_memberships|remote_sessions|company_sign_in_connections|company_sign_in_domains|company_sign_in_users|hosted_servers|custom_server_offers|host_auth_events|host_account_revoke_sweep)\b/u;
+  /\b(remote_hosts|remote_memberships|remote_sessions|company_sign_in_connections|company_sign_in_domains|company_sign_in_users|hosted_servers|custom_server_offers|host_auth_events|host_account_revoke_sweep|host_truth_sweep)\b/u;
 
-const Part = Schema.Struct({
-  checks: Schema.Array(
-    Schema.Struct({ name: Schema.String, passed: Schema.Boolean, detail: Schema.optional(Schema.Unknown) }),
-  ),
-  results: Schema.Record(Schema.String, Schema.String),
-});
-const decodePart = Schema.decodeUnknownSync(Schema.fromJsonString(Part));
 const decodeBaseline = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Array(Schema.String))),
 );
 
-interface Check {
-  name: string;
-  passed: boolean;
-  detail?: unknown;
-}
-
-const childMode = MODES.find((mode) => mode === process.env[MODE_VARIABLE]);
-
-if (!childMode) {
-  await mkdir(OUT, { recursive: true });
-  const checks: Check[] = [];
-  const results: Partial<Record<Mode, Record<string, string>>> = {};
-  for (const mode of WRITE_BASELINE ? (["unset"] as const) : MODES) {
-    const child = Bun.spawn([process.execPath, import.meta.path, ...process.argv.slice(2)], {
-      env: { ...process.env, [MODE_VARIABLE]: mode },
-      stdout: "inherit",
-      stderr: "inherit",
-    });
-    const exitCode = await child.exited;
-    if (WRITE_BASELINE) process.exit(exitCode);
-    const part = decodePart(
-      await readFile(join(OUT, `${mode}.json`), "utf8").catch(() => JSON.stringify({ checks: [], results: {} })),
-    );
-    checks.push(...part.checks, { name: `${mode}: the scenario process ends with code 0`, passed: exitCode === 0 });
-    results[mode] = part.results;
-  }
-  const unset = results.unset ?? {};
-  const on = results.on ?? {};
-  for (const name of Object.keys(unset)) {
-    check(`the gate on gives the same ${name} result as the gate off`, unset[name] === on[name], {
-      unset: unset[name],
-      on: on[name],
-    });
-  }
-  function check(name: string, passed: boolean, detail?: unknown) {
-    checks.push({ name, passed, ...(detail === undefined ? {} : { detail }) });
-  }
-  const passed = checks.length > 0 && checks.every((entry) => entry.passed);
-  await writeFile(join(OUT, "report.json"), `${JSON.stringify({ passed, checks, results }, null, 2)}\n`);
-  for (const entry of checks) console.log(`${entry.passed ? "PASS" : "FAIL"} ${entry.name}`);
-  if (!passed)
-    console.error(
-      JSON.stringify(
-        checks.filter((entry) => !entry.passed),
-        null,
-        2,
-      ),
-    );
-  console.log(`Report: ${join(OUT, "report.json")}`);
-  process.exit(passed ? 0 : 1);
-}
-
-const MODE: Mode = childMode;
+const MODE = await runGateModes({
+  script: import.meta.path,
+  out: OUT,
+  modeVariable: "HOST_D1_RCP_WIRING_MODE",
+  writeBaseline: WRITE_BASELINE,
+});
 const GATE_ON = MODE === "on";
 const NOW = Date.now();
-const checks: Check[] = [];
+const { checks, check } = createChecks(`${MODE}: `);
 const results: Record<string, string> = {};
 function keepResult(name: string, value: unknown) {
   results[name] = String(JSON.stringify(value));
 }
-function check(name: string, passed: boolean, detail?: unknown) {
-  checks.push({ name: `${MODE}: ${name}`, passed, ...(detail === undefined ? {} : { detail }) });
-}
-
-function tokenHash(token: string): string {
-  return createHash("sha256").update(token).digest("base64url");
-}
-
-function migrate(database: DatabaseSync, directory: string) {
-  for (const name of readdirSync(directory).sort()) database.exec(readFileSync(join(directory, name), "utf8"));
-}
-
-const main = new DatabaseSync(":memory:");
-main.exec("PRAGMA foreign_keys = ON");
-migrate(main, MAIN_MIGRATIONS);
+const main = migrated("migrations");
 const host = new DatabaseSync(":memory:");
-migrate(host, HOST_MIGRATIONS);
+migrate(host, "migrations-hosts");
 
 const insertUser = main.prepare(
   "INSERT INTO users(id, identity_key, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)",
@@ -222,6 +153,9 @@ function recordedD1(database: DatabaseSync, label: "main" | "host", range: strin
 }
 
 const DB = recordedD1(main, "main", MAIN_RANGE);
+if (GATE_ON) {
+  host.prepare("UPDATE host_d1_state SET truth = 'host', reverse = 1, synced_at = ? WHERE id = 1").run(NOW);
+}
 const HOST_DB = recordedD1(host, "host", HOST_RANGE);
 const scheduled: Promise<unknown>[] = [];
 const webhooks: string[] = [];
@@ -337,7 +271,6 @@ class FakeResponsePair {
 }
 Object.assign(globalThis, { WebSocketRequestResponsePair: FakeResponsePair });
 
-const ticketKeys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
 const gate = GATE_ON ? { TRUTH_ADD_BACK_CUTS: "host-d1-write" } : {};
 const env = {
   DB,
@@ -346,32 +279,20 @@ const env = {
   REMOTE_AUTH_WEBHOOK_URL: WEBHOOK_URL,
   REMOTE_AUTH_WEBHOOK_SECRET: "rcp-wiring-webhook-secret",
   REMOTE_SIGNAL_URL: "wss://signal.test/v1/signal",
-  REMOTE_TICKET_KEY_ID: "ticket-1",
-  REMOTE_TICKET_PRIVATE_JWK: JSON.stringify({
-    ...(await crypto.subtle.exportKey("jwk", ticketKeys.privateKey)),
-    kid: "ticket-1",
-  }),
-  REMOTE_TICKET_PUBLIC_JWKS: JSON.stringify({
-    keys: [{ ...(await crypto.subtle.exportKey("jwk", ticketKeys.publicKey)), kid: "ticket-1" }],
-  }),
+  ...(await ticketKeys()),
 };
 
-plugin({
-  name: "host-d1-rcp-wiring-modules",
-  setup(build) {
-    build.module("cloudflare:workers", () => ({
-      exports: {
-        env,
-        waitUntil: (promise: Promise<unknown>) => {
-          scheduled.push(promise.catch(() => undefined));
-        },
-        DurableObject: FakeDurableObject,
-        WorkerEntrypoint: FakeDurableObject,
-      },
-      loader: "object",
-    }));
+mockWorkerModules(
+  {
+    env,
+    waitUntil: (promise: Promise<unknown>) => {
+      scheduled.push(promise.catch(() => undefined));
+    },
+    DurableObject: FakeDurableObject,
+    WorkerEntrypoint: FakeDurableObject,
   },
-});
+  { router: false },
+);
 
 interface Plane {
   setHostHidden(userId: string, hostId: string, hidden: boolean): Effect.Effect<unknown, unknown>;
@@ -396,15 +317,6 @@ interface PlaneModule {
   withRequestAuthEventLeases<T>(run: () => T): T;
 }
 
-interface SessionModule {
-  withD1RequestSession(
-    request: Request,
-    source: D1Database,
-    handle: () => Promise<Response>,
-    host?: D1Database,
-  ): Promise<Response>;
-}
-
 interface TruthApplied {
   readonly applied: boolean;
   readonly changes: readonly string[];
@@ -412,6 +324,11 @@ interface TruthApplied {
 
 interface HostStateObject {
   syncTruth(snapshot: HostTruthSnapshot): TruthApplied;
+  readTruthMembership(userId: string): {
+    readonly state: string;
+    readonly host_bookmark?: unknown;
+    readonly truth_source?: unknown;
+  };
   readTruthMembers(): { readonly state: string; readonly user_ids?: readonly string[]; readonly bookmark?: unknown };
   readTruthSession(sessionId: string, now: number): Promise<{ readonly state: string }>;
   startTruthSession(input: HostTruthStartInput): Promise<{ readonly state: string }>;
@@ -434,7 +351,6 @@ interface CopySinkModule {
 interface HostTruthModule {
   hostTruthStore(
     bindings: object,
-    database?: D1Database,
     random?: () => number,
   ): {
     sync(hostIds: readonly string[], now: number, inline?: boolean): Effect.Effect<unknown>;
@@ -453,15 +369,10 @@ const planes: PlaneModule = await import(join(SRC, "server/remote-control-plane.
 const sessions: SessionModule = await import(join(SRC, "server/d1-request-session.ts"));
 const hostStates: HostStateModule = await import(join(SRC, "server/host-state-object.ts"));
 const copySinks: CopySinkModule = await import(join(SRC, "server/host-copy-sink-object.ts"));
+const { forgetHostD1Truth }: typeof import("../src/server/host-d1") = await import(join(SRC, "server/host-d1.ts"));
 const truth: HostTruthModule = await import(join(SRC, "server/host-truth.ts"));
 
 type Outcome = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: string };
-
-function failureOf(cause: unknown): string {
-  const text = JSON.stringify(cause);
-  const code = /"code":"([^"]+)"/u.exec(text);
-  return code?.[1] ?? text.slice(0, 300);
-}
 
 const flowLogs: Record<string, string[]> = {};
 const flowObjectStatements: Record<string, string[]> = {};
@@ -552,14 +463,6 @@ keepResult("pushed servers change", {
   webhook: webhooks.length > webhooksBeforePush,
 });
 
-const owner = {
-  id: "owner",
-  email: "owner@owner.test",
-  name: "Owner",
-  avatarUrl: null,
-  analyticsEnabled: null,
-  chatColor: null,
-};
 const memberHosts = await requestFlow("member host list", () => plane.listHosts("member"));
 keepResult(
   "member host list",
@@ -619,6 +522,18 @@ check(
   bookmarkKind(members.bookmark) === (GATE_ON ? "none" : "main"),
   { bookmark: bookmarkKind(members.bookmark), synced },
 );
+const memberAnswer = stub.readTruthMembership("owner");
+check(
+  `truth sync: the membership answer has a ${GATE_ON ? "HOST_DB" : "null"} host bookmark`,
+  memberAnswer.state === "valid" &&
+    bookmarkKind(memberAnswer.host_bookmark) === (GATE_ON ? "host" : "none") &&
+    memberAnswer.truth_source === (GATE_ON ? "host" : "main"),
+  {
+    state: memberAnswer.state,
+    bookmark: bookmarkKind(memberAnswer.host_bookmark),
+    source: memberAnswer.truth_source,
+  },
+);
 
 const started = await flow("truth start", () =>
   stub.startTruthSession({
@@ -641,15 +556,11 @@ keepResult("truth flush", {
 
 const swept = await flow("truth sweep", async () => {
   await Effect.runPromise(truth.sweepPendingHostTruth(objectEnv, NOW));
-  return main.prepare("SELECT passes FROM host_truth_sweep WHERE slot = 1").get()?.passes ?? null;
+  return hostRows.prepare("SELECT passes FROM host_truth_sweep WHERE slot = 1").get()?.passes ?? null;
 });
 keepResult("truth sweep", swept);
 
-const readTruth = truth.hostTruthStore(
-  { ...objectEnv, HOST_TRUTH_MODE: "read", HOST_TRUTH_SAMPLE: "1" },
-  undefined,
-  () => 0,
-);
+const readTruth = truth.hostTruthStore({ ...objectEnv, HOST_TRUTH_MODE: "read", HOST_TRUTH_SAMPLE: "1" }, () => 0);
 const read = await flow("truth read verify", async () => {
   if (!readTruth) return "no truth store";
   const lookup = await Effect.runPromise(readTruth.readHost(HOST, NOW));
@@ -664,22 +575,19 @@ class PromptCopySink extends copySinks.HostCopySink {
   }
 }
 const sink = new PromptCopySink(objectState("host-copy-sink"), objectEnv);
-const sinkCopy = await flow("copy sink", () =>
-  sink.copy([
-    {
-      session_id: "remote-session-3",
-      host_id: HOST,
-      user_id: "member",
-      membership_id: "membership-member",
-      auth_session_hash: tokenHash(SESSION_TOKEN),
-      started_at: NOW,
-      expires_at: NOW + DAY_MS,
-      ended_at: null,
-      queued_at: NOW,
-      version: 1,
-    },
-  ]),
-);
+const copyRow: HostTruthOutboxRow = {
+  session_id: "remote-session-3",
+  host_id: HOST,
+  user_id: "member",
+  membership_id: "membership-member",
+  auth_session_hash: tokenHash(SESSION_TOKEN),
+  started_at: NOW,
+  expires_at: NOW + DAY_MS,
+  ended_at: null,
+  queued_at: NOW,
+  version: 1,
+};
+const sinkCopy = await flow("copy sink", () => sink.copy([copyRow]));
 keepResult("copy sink", {
   copied: sinkCopy.copied,
   rows: hostRows.prepare("SELECT COUNT(*) AS count FROM remote_sessions WHERE session_id = 'remote-session-3'").get()
@@ -689,6 +597,92 @@ check(
   `copy sink: the copy result names ${GATE_ON ? "HOST_DB" : "no database"}`,
   GATE_ON ? JSON.stringify(sinkCopy).includes('"database":"host"') : !JSON.stringify(sinkCopy).includes("database"),
   sinkCopy,
+);
+
+let windowDone = Promise.withResolvers<void>();
+let failLookup = true;
+let failBatch = false;
+let lookups = 0;
+async function copyFaults(query: string) {
+  if (query.includes("host_d1_state")) {
+    lookups += 1;
+    if (failLookup) {
+      failLookup = false;
+      throw new Error("Host database unavailable");
+    }
+  }
+  if (query.includes("host_d1_capture")) throw new Error("Main fence unavailable");
+  if (failBatch && query.includes("INSERT INTO remote_sessions")) {
+    failBatch = false;
+    forgetHostD1Truth(recoveryHost);
+    failLookup = true;
+    throw new Error("Shared session copy failed");
+  }
+}
+const recoveryHost = sqliteD1(host, copyFaults);
+const failedSinkName = "copy-sink-recovery";
+const recoveringSink = new PromptCopySink(
+  { ...objectState(failedSinkName), waitUntil: (work: Promise<void>) => windowDone.resolve(work) },
+  {
+    ...objectEnv,
+    HOST_D1_MODE: GATE_ON ? "write" : "read",
+    HOST_DB: recoveryHost,
+    DB: sqliteD1(main, copyFaults),
+  },
+);
+async function copyWindow() {
+  const calls = ["copy-a", "copy-b"].map((session_id) =>
+    recoveringSink.copy([{ ...copyRow, session_id, ended_at: NOW }]),
+  );
+  const completed = await windowDone.promise.then(
+    () => true,
+    () => false,
+  );
+  windowDone = Promise.withResolvers<void>();
+  const answers = await Promise.all(calls.map((call) => Promise.race([call, null])));
+  const copiedRows = (database: DatabaseSync) =>
+    database.prepare("SELECT count(*) AS n FROM remote_sessions WHERE session_id IN ('copy-a', 'copy-b')").get()?.n;
+  return {
+    completed,
+    lookups,
+    answers,
+    rows: copiedRows(hostRows),
+    otherRows: copiedRows(GATE_ON ? main : host),
+    objectRows: objectWrites[failedSinkName] ?? 0,
+  };
+}
+const unavailable = await copyWindow();
+check(
+  "copy sink: a failed database lookup returns a failure to both callers without a write",
+  unavailable.completed &&
+    unavailable.lookups === 1 &&
+    unavailable.answers.every((answer) => answer?.copied === false) &&
+    unavailable.rows === 0 &&
+    unavailable.otherRows === 0 &&
+    unavailable.objectRows === 0,
+  unavailable,
+);
+failBatch = true;
+const isolated = await copyWindow();
+check(
+  "copy sink: a lookup failure on the first separate copy does not stop the next copy",
+  isolated.completed &&
+    isolated.answers[0]?.copied === false &&
+    isolated.answers[1]?.copied === true &&
+    isolated.rows === 1 &&
+    isolated.otherRows === 0 &&
+    isolated.objectRows === 0,
+  isolated,
+);
+const retried = await copyWindow();
+check(
+  "copy sink: both callers can retry on the same object after recovery",
+  retried.completed &&
+    retried.answers.every((answer) => answer?.copied) &&
+    retried.rows === 2 &&
+    retried.otherRows === 0 &&
+    retried.objectRows === 0,
+  retried,
 );
 
 const sent: string[] = [];
@@ -808,8 +802,6 @@ if (!GATE_ON) {
     ["plan changed", /remote_memberships/u],
     ["license changed", /remote_memberships/u],
     ["pushed servers change", /remote_memberships/u],
-    ["member host list", /remote_hosts/u],
-    ["owner host list", /remote_hosts/u],
     ["truth sync", /remote_hosts/u],
     ["truth flush", /remote_sessions/u],
     ["truth sweep", /remote_hosts/u],
@@ -832,11 +824,22 @@ if (!GATE_ON) {
       { onHost, onMain, offPrimary },
     );
   }
+  for (const name of ["member host list", "owner host list"]) {
+    const entries = flowLogs[name] ?? [];
+    const hostEntries = entries.filter((entry) => entry.startsWith("host ") && HOST_TABLE_PATTERN.test(entry));
+    const onMain = entries.filter((entry) => entry.startsWith("main ") && HOST_TABLE_PATTERN.test(entry));
+    const outsideSession = hostEntries.filter((entry) => !entry.startsWith("host session "));
+    check(
+      `${name}: the host rows come from a HOST_DB session that may use a replica, and the main D1 gets no host table statement`,
+      hostEntries.some((entry) => /remote_hosts/u.test(entry)) && onMain.length === 0 && outsideSession.length === 0,
+      { hostEntries, onMain, outsideSession },
+    );
+  }
   for (const name of ["host hidden", "plan changed", "license changed"]) {
     const entries = flowLogs[name] ?? [];
     check(
       `${name}: the server change goes into the HOST_DB outbox, not into the main outbox`,
-      entries.some((entry) => entry.startsWith("host primary: INSERT INTO host_auth_events")) &&
+      entries.some((entry) => /^host (?:primary|session first-primary): INSERT INTO host_auth_events/u.test(entry)) &&
         !entries.some((entry) => entry.startsWith("main ") && entry.includes("INSERT INTO remote_auth_events")),
       { entries },
     );

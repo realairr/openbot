@@ -9,10 +9,13 @@ import {
   type DetectedChallenge,
   describeChallenge,
   httpSignInChallenge,
+  insecureHttpSignInChallenge,
+  PICTURE_VENDOR,
   TURNSTILE_SELF_PASS_MS,
 } from "./browser-challenge";
-import { type BrowserOperationError, browserFailure, browserSync } from "./browser-effects";
+import { BrowserInputHold, type BrowserOperationError, browserFailure, browserSync } from "./browser-effects";
 import {
+  type BrowserFieldInput,
   BrowserFillFieldsFailure,
   type BrowserFillFieldsProgress,
   type BrowserFillFieldsReason,
@@ -25,9 +28,15 @@ import { TimeoutError, withTimeout } from "./with-timeout";
 const ACTION_POST_DISPATCH_TIMEOUT_MS = 10_000;
 const OPERATION_UNWIND_GRACE_MS = 1_000;
 const OPERATION_DEADLINE_BACKSTOP_MS = 250;
+const EVALUATION_TIMED_OUT = "Browser evaluate timed out.";
+const EVALUATION_TIMED_OUT_ADVICE =
+  "Work that the script started can still be running: check the page before you run it again. For a longer job, set the timeoutMs of evaluate (at most 30000), or start it without waiting and check it later.";
+const EVALUATION_NAVIGATION_STOPPED =
+  "Browser evaluate timed out after the script ran: the page that it opened did not arrive in time, so the tab still shows the previous page. Check the page before you run the script again.";
 const PAINT_NUDGE_FIRST_MS = 250;
 const PAINT_NUDGE_LONGEST_MS = 2_000;
-const PAINT_NUDGES_IN_FLIGHT = 2;
+const PAINT_NUDGES_IN_FLIGHT = 1;
+const PAINT_NUDGE_AREA = { x: 0, y: 0, width: 1, height: 1 };
 const NUDGES_UNDRAWN_PAGES = process.platform === "darwin" || process.platform === "win32";
 const paintNudgesInFlight = new WeakMap<WebContents, number>();
 const SILENT_PAGE_ADVICE =
@@ -102,6 +111,7 @@ export const enqueueTabOperation = Effect.fn("BrowserTab.enqueue")(function* <A>
           yield* Deferred.await(previous);
           yield* Deferred.succeed(started, undefined);
           if (cancelled) return yield* Effect.interrupt;
+          if (tab.pageClosing) return yield* browserFailure(new Error("Browser tab was closed."));
           if (heldByUser(tab.id)) return yield* browserFailure(new BrowserUserControlHeld(tab.id));
           if (tab.secret?.submitted && !allowProtected) {
             return yield* browserFailure(
@@ -110,7 +120,16 @@ export const enqueueTabOperation = Effect.fn("BrowserTab.enqueue")(function* <A>
           }
           tab.operations = (tab.operations ?? 0) + 1;
           active = yield* Effect.forkIn(
-            browserSync(() => operation(tab, (work) => drains.push(work))).pipe(Effect.flatten, Effect.interruptible),
+            browserSync(() => operation(tab, (work) => drains.push(work))).pipe(
+              Effect.flatten,
+              Effect.provideService(BrowserInputHold, () =>
+                heldByUser(tab.id) ? new BrowserUserControlHeld(tab.id) : null,
+              ),
+              Effect.mapError((failure) =>
+                heldByUser(tab.id) ? browserFailure(new BrowserUserControlHeld(tab.id)) : failure,
+              ),
+              Effect.interruptible,
+            ),
             tab.scope,
             { startImmediately: true },
           );
@@ -244,7 +263,10 @@ export const readTabSnapshot = Effect.fn("BrowserTab.readTabSnapshot")(function*
   const clickOffer = tab.challengeClick?.document === tab.documents ? tab.challengeClick : undefined;
   if (clickOffer && !clickOffer.waited) {
     clickOffer.waited = true;
-    yield* waitWhile((challenge) => challenge.kind !== "block" && !challenge.puzzle, CHALLENGE_CLICK_WAIT_MS);
+    yield* waitWhile(
+      (challenge) => challenge.kind !== "block" && !challenge.puzzle && challenge.vendor !== PICTURE_VENDOR,
+      CHALLENGE_CLICK_WAIT_MS,
+    );
   }
   if (!clickOffer && current.result.challenge?.vendor === "turnstile" && current.result.challenge.checkbox)
     yield* waitWhile((challenge) => challenge.vendor === "turnstile" && !challenge.puzzle, TURNSTILE_SELF_PASS_MS);
@@ -261,7 +283,7 @@ export const readTabSnapshot = Effect.fn("BrowserTab.readTabSnapshot")(function*
           ? priorWaitMs
           : 0;
     const checking = CHALLENGE_WAIT_MS - sharedWaitMs > CHALLENGE_POLL_MS;
-    const detected = result.challenge;
+    const detected = result.challenge?.answered ? null : result.challenge;
     const origin = URL.canParse(result.snapshot.url) ? new URL(result.snapshot.url).origin : "";
     if (detected) tab.checkOrigin = origin;
     else delete tab.checkOrigin;
@@ -284,8 +306,17 @@ export const readTabSnapshot = Effect.fn("BrowserTab.readTabSnapshot")(function*
       clickOnce,
       afterTakeover,
     );
+    if (!result.challenge) tab.triedCheckOrigin = undefined;
+    else if (result.challenge.answered) tab.triedCheckOrigin = origin;
+    tab.untriedCheckOrigin = challenge?.status === "needs-user" && tab.triedCheckOrigin !== origin ? origin : undefined;
+    tab.untriedPicture = detected?.vendor === PICTURE_VENDOR;
     if (challenge) result.snapshot.challenge = challenge;
-    else if (tab.httpSignIn) result.snapshot.challenge = httpSignInChallenge();
+    else if (tab.httpSignIn || tab.insecureHttpSignIn) {
+      result.snapshot.challenge = tab.httpSignIn
+        ? httpSignInChallenge(tab.httpSignIn.held !== undefined)
+        : insecureHttpSignInChallenge();
+      delete result.snapshot.emptyPageNote;
+    }
   }
   const recalled = siteMemories && !tab.secret ? recallSiteMemories(tab, result.snapshot.url, siteMemories) : null;
   if (recalled?.memories.length) result.snapshot.siteMemories = recalled.memories;
@@ -326,6 +357,7 @@ export const readActionSnapshot: ActionResultReader<BrowserSnapshot> = (tab, kee
 export interface BrowserActionStatus extends BrowserPageStatus {
   tabId: string;
   revision: number;
+  note?: string;
   errors?: BrowserDiagnosticEntry[];
 }
 
@@ -343,24 +375,32 @@ export const readActionStatus: ActionResultReader<BrowserActionStatus> = Effect.
       message: tab.engine.scrubText(entry.message),
       ...(entry.url === undefined ? {} : { url: tab.engine.scrubText(entry.url) }),
     }));
-    return { tabId: tab.id, revision: tab.revision, ...page, ...(errors.length > 0 ? { errors } : {}) };
+    const note = tab.engine.actionNote;
+    return {
+      tabId: tab.id,
+      revision: tab.revision,
+      ...page,
+      ...(note ? { note } : {}),
+      ...(errors.length > 0 ? { errors } : {}),
+    };
   },
 );
 
 function nudgePaint(tab: BrowserHostTab): void {
   const contents = tab.contents;
-  if (tab.closing || contents.isDestroyed()) return;
+  if (tab.closing || contents.isDestroyed() || tab.engine.hasActiveScreencast) return;
   const inFlight = paintNudgesInFlight.get(contents) ?? 0;
   if (inFlight >= PAINT_NUDGES_IN_FLIGHT) return;
   paintNudgesInFlight.set(contents, inFlight + 1);
   const settled = () => paintNudgesInFlight.set(contents, (paintNudgesInFlight.get(contents) ?? 1) - 1);
-  contents.capturePage().then(settled, settled);
+  contents.capturePage(PAINT_NUDGE_AREA).then(settled, settled);
 }
 
 const keepPageDrawing = (tab: BrowserHostTab, delayMs = PAINT_NUDGE_FIRST_MS): Effect.Effect<never> =>
   Effect.sleep(delayMs).pipe(
     Effect.andThen(
       Effect.suspend(() => {
+        if (tab.closing || tab.contents.isDestroyed() || tab.engine.hasActiveScreencast) return Effect.never;
         nudgePaint(tab);
         return keepPageDrawing(tab, Math.min(delayMs * 2, PAINT_NUDGE_LONGEST_MS));
       }),
@@ -368,7 +408,7 @@ const keepPageDrawing = (tab: BrowserHostTab, delayMs = PAINT_NUDGE_FIRST_MS): E
   );
 
 function keepDrawnDuring<A, E>(tab: BrowserHostTab, wait: Effect.Effect<A, E>): Effect.Effect<A, E> {
-  return NUDGES_UNDRAWN_PAGES ? Effect.raceFirst(wait, keepPageDrawing(tab)) : wait;
+  return NUDGES_UNDRAWN_PAGES && !tab.engine.hasActiveScreencast ? Effect.raceFirst(wait, keepPageDrawing(tab)) : wait;
 }
 
 export const boundEngineOperation = Effect.fn("BrowserTab.boundOperation")(function* <A>(
@@ -411,6 +451,8 @@ const unwindStalledOperation = Effect.fn("BrowserTab.unwind")(function* <A>(
   yield* finishesWithin(Fiber.await(completion), OPERATION_UNWIND_GRACE_MS);
 });
 
+export class OwnerApprovalWait extends Error {}
+
 export const runTabAction = Effect.fn("BrowserTab.action")(
   <A>(
     tab: BrowserHostTab,
@@ -444,12 +486,14 @@ export const runTabAction = Effect.fn("BrowserTab.action")(
                 Effect.ensuring(Effect.sync(watch.end)),
               ),
             );
+          keepQueueBlocked(Effect.sync(tab.engine.watchLeaveRefusal()));
           let dialogReturned = false;
           const startedAt = Date.now();
           const deadline = startedAt + timeoutMs;
           const timeoutMessage = `Browser ${action} timed out.`;
           let actionRecorded = false;
           let dispatched = false;
+          let documentAtClick: number | undefined;
           let cancellationConfirmed = false;
           let pageKeepsLoading = false;
           let pageSettled = false;
@@ -465,11 +509,13 @@ export const runTabAction = Effect.fn("BrowserTab.action")(
                     Effect.catch(() => Effect.succeed(false)),
                   );
                 yield* browserSync(() => remainingTime(deadline, timeoutMessage));
+                tab.engine.clearActionNote();
                 yield* operation(
                   tab,
                   deadline,
                   () => {
                     dispatched = true;
+                    if (action === "click") documentAtClick = tab.engine.documentGeneration;
                   },
                   () => {
                     pageKeepsLoading = true;
@@ -538,27 +584,41 @@ export const runTabAction = Effect.fn("BrowserTab.action")(
                     const cause = error instanceof TimeoutError ? error : error.cause;
                     if (!isTimeoutError(cause)) return yield* browserFailure(cause);
                     stalledSettle = settle;
-                    if (tab.contents.isLoading()) yield* tab.engine.stopLoading().pipe(Effect.ignore);
+                    if (!tab.contents.isLoading()) return;
+                    if (
+                      documentAtClick !== undefined &&
+                      tab.engine.documentArrived &&
+                      tab.engine.documentGeneration > documentAtClick
+                    )
+                      pageKeepsLoading = true;
+                    else yield* tab.engine.stopLoading().pipe(Effect.ignore);
                   }),
                 ),
               );
               pageSettled = stalledSettle === undefined;
             }
+            const detail = [
+              tab.engine.actionNote,
+              pageKeepsLoading
+                ? "Action completed; the page arrived and still loads after the requested timeout."
+                : Date.now() >= deadline
+                  ? "Action completed; page settling exceeded the requested timeout."
+                  : undefined,
+            ]
+              .filter((part) => part !== undefined)
+              .join(" ");
             tab.diagnostics.action({
               action,
               ...(target ? { target: describeBrowserTarget(target) } : {}),
               outcome: "success",
-              ...(pageKeepsLoading
-                ? { detail: "Action completed; the page arrived and still loads after the requested timeout." }
-                : Date.now() >= deadline
-                  ? { detail: "Action completed; page settling exceeded the requested timeout." }
-                  : {}),
+              ...(detail ? { detail } : {}),
             });
             actionRecorded = true;
             return yield* readResult(tab, keepQueueBlocked, timeoutMessage);
           }).pipe(
             Effect.onInterrupt(() =>
               Effect.sync(() => {
+                if (action === "click") pageKeepsLoading = false;
                 cancellationConfirmed = tab.engine.cancelPendingCommands();
                 if (cancellationConfirmed) completion.interruptUnsafe();
                 keepQueueBlocked(Fiber.await(completion));
@@ -572,7 +632,7 @@ export const runTabAction = Effect.fn("BrowserTab.action")(
                     closed: true as const,
                     ...(tab.openerTabId ? { openerTabId: tab.openerTabId } : {}),
                   };
-                if (!actionRecorded)
+                if (!actionRecorded && !(error.cause instanceof OwnerApprovalWait))
                   tab.diagnostics.action({
                     action,
                     ...(target ? { target: describeBrowserTarget(target) } : {}),
@@ -611,6 +671,37 @@ export const runTabAction = Effect.fn("BrowserTab.action")(
     ),
 );
 
+const settleAfterEvaluation = Effect.fn("BrowserTab.settleAfterEvaluation")(function* (
+  tab: BrowserHostTab,
+  timeoutMs: number,
+  startedAt: number,
+  timeoutMessage: string,
+  keepQueueBlocked: KeepQueueBlocked,
+) {
+  const deadline = Date.now() + timeoutMs;
+  yield* boundEngineOperation(
+    tab,
+    tab.engine.settle(timeoutMs, startedAt),
+    timeoutMs + OPERATION_DEADLINE_BACKSTOP_MS,
+    timeoutMessage,
+    keepQueueBlocked,
+  ).pipe(
+    Effect.catch((error) => {
+      if (!isTimeoutError(error.cause)) return Effect.fail(error);
+      if (!tab.engine.documentArrived) return Effect.fail(browserFailure(new Error(EVALUATION_NAVIGATION_STOPPED)));
+      return tab.engine.documentLoading ? Effect.void : Effect.fail(error);
+    }),
+  );
+  if (Date.now() < deadline || tab.engine.documentArrived || !tab.engine.documentLoading) return;
+  yield* tab.engine.stopLoading().pipe(Effect.ignore);
+  return yield* browserFailure(new Error(EVALUATION_NAVIGATION_STOPPED));
+});
+
+function withTimedOutEvaluationAdvice(error: BrowserOperationError): BrowserOperationError {
+  if (!(error.cause instanceof Error) || error.cause.message !== EVALUATION_TIMED_OUT) return error;
+  return browserFailure(new Error(`${EVALUATION_TIMED_OUT} ${EVALUATION_TIMED_OUT_ADVICE}`));
+}
+
 export const runTabEvaluation = Effect.fn("BrowserTab.evaluate")(
   (
     tab: BrowserHostTab,
@@ -630,7 +721,7 @@ export const runTabEvaluation = Effect.fn("BrowserTab.evaluate")(
         yield* browserSync(requireEvaluable);
         const startedAt = Date.now();
         const deadline = startedAt + timeoutMs;
-        const timeoutMessage = "Browser evaluate timed out.";
+        const timeoutMessage = EVALUATION_TIMED_OUT;
         const value = yield* boundEngineOperation(
           tab,
           tab.engine.evaluate(
@@ -644,15 +735,18 @@ export const runTabEvaluation = Effect.fn("BrowserTab.evaluate")(
           timeoutMessage,
           keepQueueBlocked,
         );
-        const settleTimeout = yield* browserSync(() => remainingTime(deadline, timeoutMessage));
-        yield* boundEngineOperation(
+        yield* settleAfterEvaluation(
           tab,
-          tab.engine.settle(settleTimeout, startedAt),
-          settleTimeout,
+          Math.max(1, deadline - Date.now()),
+          startedAt,
           timeoutMessage,
           keepQueueBlocked,
         );
-        tab.diagnostics.action({ action: "evaluate", outcome: "success" });
+        tab.diagnostics.action({
+          action: "evaluate",
+          outcome: "success",
+          ...(tab.engine.documentLoading ? { detail: "Evaluation completed; the page still loads." } : {}),
+        });
         return value;
       }).pipe(
         Effect.tapError((error) =>
@@ -660,140 +754,124 @@ export const runTabEvaluation = Effect.fn("BrowserTab.evaluate")(
             tab.diagnostics.action({ action: "evaluate", outcome: "error", detail: String(error.cause) }),
           ),
         ),
+        Effect.mapError(withTimedOutEvaluationAdvice),
       ),
     ),
 );
 
-export interface BrowserFillFieldsResult {
+export interface BrowserFillFieldsResult extends Omit<BrowserFillFieldsProgress, "stopped"> {
   tabId: string;
-  status: "completed" | "refused" | "partial" | "snapshot_failed";
   inputCompleted: boolean;
-  confirmed: number[];
-  failedIndex: number | null;
-  uncertainIndex: number | null;
-  reason?: BrowserFillFieldsReason;
+  status: "refused" | "partial" | "completed" | "snapshot_failed";
   snapshot?: BrowserSnapshot;
+  reason?: BrowserFillFieldsReason;
 }
 
-export const runTabFillFields = Effect.fn("BrowserTab.fillFields")(
-  (
-    tab: BrowserHostTab,
-    revision: number,
-    fields: readonly { ref: string; text: string }[],
-    timeoutMs: number,
-    requirePolicy: () => void,
-  ) =>
-    enqueueTabOperation(tab, (_tab, keepQueueBlocked) =>
-      Effect.gen(function* () {
-        const startedAt = Date.now();
-        const deadline = startedAt + timeoutMs;
-        const progress: BrowserFillFieldsProgress = {
-          confirmed: [],
-          failedIndex: null,
-          uncertainIndex: null,
-          stopped: false,
-        };
-        const checkPolicy = () => {
-          try {
-            requirePolicy();
-          } catch {
-            throw fillFieldsFailure("policy_changed");
-          }
-        };
-        let inputCompleted = false;
-        const result = (reason?: BrowserFillFieldsReason, snapshot?: BrowserSnapshot): BrowserFillFieldsResult => ({
-          tabId: tab.id,
-          status: !reason
-            ? "completed"
-            : inputCompleted
-              ? "snapshot_failed"
-              : progress.confirmed.length || progress.uncertainIndex !== null
-                ? "partial"
-                : "refused",
-          inputCompleted,
-          confirmed: [...progress.confirmed],
-          failedIndex: progress.failedIndex,
-          uncertainIndex: progress.uncertainIndex,
-          ...(reason ? { reason } : {}),
-          ...(snapshot ? { snapshot } : {}),
-        });
-        return yield* Effect.gen(function* () {
-          yield* browserSync(checkPolicy);
-          const completion = yield* Effect.forkIn(
-            tab.engine.fillFields(revision, fields, deadline, progress, checkPolicy),
-            tab.scope,
-            { startImmediately: true },
-          );
-          keepQueueBlocked(Fiber.await(completion));
-          yield* withTimeout(
-            Fiber.join(completion),
-            yield* browserSync(() => remainingTime(deadline, "Browser fill_fields timed out.")),
-            "Browser fill_fields timed out.",
-          ).pipe(
-            Effect.onInterrupt(() =>
-              Effect.sync(() => {
-                progress.stopped = true;
-                if (tab.engine.cancelPendingCommands()) completion.interruptUnsafe();
-              }),
-            ),
-            Effect.catch((error) => {
-              progress.stopped = true;
-              if (error instanceof TimeoutError) {
-                if (tab.engine.cancelPendingCommands()) completion.interruptUnsafe();
-                return Effect.fail(browserFailure(error));
-              }
-              return Effect.fail(error);
-            }),
-          );
-          inputCompleted = true;
-          yield* browserSync(checkPolicy);
-          const settleTimeout = yield* browserSync(() => remainingTime(deadline, "Browser fill_fields timed out."));
-          yield* boundEngineOperation(
-            tab,
-            tab.engine.settle(settleTimeout, startedAt),
-            settleTimeout,
-            "Browser fill_fields timed out.",
-            keepQueueBlocked,
-          );
-          yield* browserSync(checkPolicy);
-          const captured = yield* readTabSnapshot(
-            tab,
-            tab.revision + 1,
-            keepQueueBlocked,
-            yield* browserSync(() => remainingTime(deadline, "Browser fill_fields timed out.")),
-            "Browser fill_fields timed out.",
-            () => browserSync(checkPolicy),
-          );
-          tab.diagnostics.action({ action: "fill_fields", outcome: "success" });
-          return result(undefined, captured.snapshot);
-        }).pipe(
-          Effect.onInterrupt(() =>
-            Effect.sync(() => {
-              progress.stopped = true;
-              tab.diagnostics.action({ action: "fill_fields", outcome: "error", detail: "interrupted" });
-            }),
-          ),
-          Effect.catch((error) =>
-            Effect.sync(() => {
-              progress.stopped = true;
-              const reason: BrowserFillFieldsReason =
-                tab.closing || tab.contents.isDestroyed()
-                  ? "tab_closed"
-                  : error.cause instanceof BrowserFillFieldsFailure
-                    ? error.cause.reason
-                    : isTimeoutError(error.cause)
-                      ? "deadline"
-                      : inputCompleted
-                        ? "snapshot_failed"
-                        : "input_failed";
-              tab.diagnostics.action({ action: "fill_fields", outcome: "error", detail: reason });
-              return result(reason);
-            }),
-          ),
-        );
+const FILL_TIMEOUT = "Browser fill_fields timed out.";
+
+function fieldFailure(tab: BrowserHostTab, cause: unknown, complete: boolean): BrowserFillFieldsReason {
+  if (tab.closing || tab.contents.isDestroyed()) return "tab_closed";
+  if (cause instanceof BrowserFillFieldsFailure) return cause.reason;
+  if (isTimeoutError(cause)) return "deadline";
+  return complete ? "snapshot_failed" : "input_failed";
+}
+
+function fieldResult(
+  tabId: string,
+  { confirmed, failedIndex, uncertainIndex }: BrowserFillFieldsProgress,
+  inputCompleted: boolean,
+  result: { reason: BrowserFillFieldsReason } | { snapshot: BrowserSnapshot },
+): BrowserFillFieldsResult {
+  const hasInput = confirmed.length > 0 || uncertainIndex !== null;
+  let status: BrowserFillFieldsResult["status"] = "completed";
+  if ("reason" in result) {
+    status = inputCompleted ? "snapshot_failed" : hasInput ? "partial" : "refused";
+  }
+  return { tabId, inputCompleted, status, failedIndex, uncertainIndex, confirmed: confirmed.slice(), ...result };
+}
+
+const dispatchFields = Effect.fn("BrowserTab.dispatchFields")(function* (
+  tab: BrowserHostTab,
+  work: Effect.Effect<void, BrowserOperationError>,
+  progress: BrowserFillFieldsProgress,
+  deadline: number,
+  block: KeepQueueBlocked,
+) {
+  const pending = yield* Effect.forkIn(work, tab.scope, { startImmediately: true });
+  block(Fiber.await(pending));
+  const stop = Effect.sync(() => {
+    progress.stopped = true;
+    if (tab.engine.cancelPendingCommands()) pending.interruptUnsafe();
+  });
+  const wait = browserSync(() => remainingTime(deadline, FILL_TIMEOUT)).pipe(
+    Effect.flatMap((ms) => withTimeout(Fiber.join(pending), ms, FILL_TIMEOUT)),
+  );
+  yield* wait.pipe(
+    Effect.onInterrupt(() => stop),
+    Effect.tapError((failure) => (failure instanceof TimeoutError ? stop : Effect.void)),
+    Effect.mapError(browserFailure),
+  );
+});
+
+export const runTabFillFields = Effect.fn("BrowserTab.fillFields")(function* (
+  tab: BrowserHostTab,
+  revision: number,
+  fields: readonly BrowserFieldInput[],
+  timeoutMs: number,
+  requirePolicy: () => void,
+) {
+  const policy = Effect.try({ try: requirePolicy, catch: () => fillFieldsFailure("policy_changed") });
+  return yield* enqueueTabOperation(tab, (active, block) => {
+    const startedAt = Date.now();
+    const deadline = startedAt + timeoutMs;
+    const remaining = browserSync(() => remainingTime(deadline, FILL_TIMEOUT));
+    const progress: BrowserFillFieldsProgress = {
+      stopped: false,
+      failedIndex: null,
+      confirmed: [],
+      uncertainIndex: null,
+    };
+    let complete = false;
+    const run = Effect.gen(function* () {
+      yield* policy;
+      const write = active.engine.fillFields(revision, fields, deadline, progress, policy);
+      yield* dispatchFields(active, write, progress, deadline, block);
+      complete = true;
+      yield* policy;
+      const budget = yield* remaining;
+      const settle = active.engine.settle(budget, startedAt);
+      yield* boundEngineOperation(active, settle, budget, FILL_TIMEOUT, block);
+      yield* policy;
+      const captured = yield* readTabSnapshot(
+        active,
+        active.revision + 1,
+        block,
+        yield* remaining,
+        FILL_TIMEOUT,
+        () => policy,
+      );
+      return captured.snapshot;
+    });
+    const reportError = (detail: BrowserFillFieldsReason | "interrupted") => {
+      progress.stopped = true;
+      active.diagnostics.action({ action: "fill_fields", outcome: "error", detail });
+    };
+    return run.pipe(
+      Effect.onInterrupt(() => Effect.sync(() => reportError("interrupted"))),
+      Effect.match({
+        onFailure(error) {
+          const reason = fieldFailure(active, error.cause, complete);
+          reportError(reason);
+          return fieldResult(active.id, progress, complete, { reason });
+        },
+        onSuccess(snapshot) {
+          active.diagnostics.action({ action: "fill_fields", outcome: "success" });
+          return fieldResult(active.id, progress, true, { snapshot });
+        },
       }),
-    ),
-);
+    );
+  });
+});
 
 const finishesWithin = <A, E>(work: Effect.Effect<A, E>, milliseconds: number) =>
   withTimeout(work, milliseconds, "Browser operation unwind timed out.").pipe(

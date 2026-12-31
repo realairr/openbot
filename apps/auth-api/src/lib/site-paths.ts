@@ -8,6 +8,7 @@ export const SITE_LOCALES = [
   "es",
   "fr",
   "he",
+  "id",
   "it",
   "ja",
   "ko",
@@ -17,6 +18,7 @@ export const SITE_LOCALES = [
   "ru",
   "th",
   "tr",
+  "uz",
   "zh",
 ] as const satisfies readonly TranslatedLocale[];
 
@@ -55,6 +57,7 @@ export function pagePaths(page: EnglishPagePath): Record<SiteLocale, EnglishPage
     es: localizedPagePath("es", page),
     fr: localizedPagePath("fr", page),
     he: localizedPagePath("he", page),
+    id: localizedPagePath("id", page),
     it: localizedPagePath("it", page),
     ja: localizedPagePath("ja", page),
     ko: localizedPagePath("ko", page),
@@ -64,6 +67,7 @@ export function pagePaths(page: EnglishPagePath): Record<SiteLocale, EnglishPage
     ru: localizedPagePath("ru", page),
     th: localizedPagePath("th", page),
     tr: localizedPagePath("tr", page),
+    uz: localizedPagePath("uz", page),
     zh: localizedPagePath("zh", page),
   };
   return paths;

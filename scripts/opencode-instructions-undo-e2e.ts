@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { AGENT_INSTRUCTIONS_CHANGE_ITEM_TYPE, AGENT_PROVIDERS } from "@openbot/contracts/ipc";
 import { Effect } from "effect";
-import type { AgentBrowserHost } from "../src/backend/agent/turn-lifecycle";
-import { readJsonl } from "./provider-fakes/host";
+import { idleAgentBrowser as browser, installFakeAgent, readJsonl, waitForProvider } from "./provider-fakes/host";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/opencode-instructions-undo");
 const START_TEXT = "# Rules\n- Docs: see docs/old-place.md\n";
@@ -82,45 +81,12 @@ const SCENARIOS: Scenario[] = [
 
 const report: { passed: boolean; scenarios: ScenarioResult[]; error?: string } = { passed: false, scenarios: [] };
 
-const unused = () => Effect.die(new Error("Not used by this check."));
-const browser: AgentBrowserHost = {
-  listTabs: () => [],
-  toolCanUseTab: () => false,
-  beginTakeover: unused,
-  endTakeover: () => {},
-  userControlTabFor: () => null,
-  awaitUserControlRelease: unused,
-  resolveUploadTarget: unused,
-  handleDynamicTool: unused,
-  onChanged: () => () => {},
-  onControlChanged: () => () => {},
-  onDocumentChanged: () => () => {},
-  clearControls: () => {},
-  endControl: () => {},
-  close: () => Effect.void,
-  clearAgentSession: () => Effect.void,
-  shareTab: () => undefined,
-  unshareThread: () => undefined,
-  agentTab: () => null,
-};
-
-async function waitFor<T>(label: string, read: () => Promise<T | null | undefined | false>, timeoutMs = 30_000) {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const value = await read();
-    if (value) return value;
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${label}.`);
-    await new Promise((done) => setTimeout(done, 25));
-  }
-}
-
 async function run(scenario: Scenario, index: number): Promise<ScenarioResult> {
   const folder = join(root, `scenario-${index}`);
   const executable = join(folder, "bin", "opencode");
   const log = join(folder, "agent.jsonl");
-  const fakeAgent = resolve(import.meta.dirname, "provider-fakes/agents/opencode-instructions-write.ts");
   const plan = join(folder, "plan.json");
-  mkdirSync(join(folder, "bin"), { recursive: true });
+  await installFakeAgent(executable, "opencode-instructions-write", { FAKE_LOG: log, FAKE_PLAN: plan });
   await writeFile(
     plan,
     JSON.stringify({
@@ -132,18 +98,6 @@ async function run(scenario: Scenario, index: number): Promise<ScenarioResult> {
       writes: [AGENT_FIRST, AGENT_SECOND],
     }),
   );
-  await writeFile(
-    executable,
-    [
-      "#!/bin/sh",
-      'if [ "$1" = "--version" ]; then echo 2.3.0; exit 0; fi',
-      `export FAKE_LOG=${JSON.stringify(log)}`,
-      `export FAKE_PLAN=${JSON.stringify(plan)}`,
-      `exec "${process.execPath}" "${fakeAgent}" "$@"`,
-      "",
-    ].join("\n"),
-  );
-  await chmod(executable, 0o755);
   process.env.OPENBOT_OPENCODE_PATH = executable;
 
   const database = new OpenBotDatabase(join(folder, "user-data"));
@@ -184,14 +138,14 @@ async function run(scenario: Scenario, index: number): Promise<ScenarioResult> {
         initialMessage: "hello",
       }),
     );
-    await waitFor("the first turn to end", async () => idle(agent.id));
+    await waitForProvider("the first turn to end", async () => idle(agent.id));
     const file = join(agent.workspacePath, "AGENTS.md");
     await writeFile(file, START_TEXT);
     turnStarted = false;
     await runCauseEffect(agents.sendMessage({ agentId: agent.id, text: "rewrite" }));
-    await waitFor("the turn to start", async () => turnStarted);
+    await waitForProvider("the turn to start", async () => turnStarted);
     await writeFile(join(folder, "go"), "");
-    const change = await waitFor("the instructions change marker", async () => {
+    const change = await waitForProvider("the instructions change marker", async () => {
       if (!idle(agent.id)) return null;
       const snapshot = await runCauseEffect(agents.readConversation(agent.id));
       return snapshot.messages.find((message) => message.itemType === AGENT_INSTRUCTIONS_CHANGE_ITEM_TYPE) ?? null;

@@ -70,7 +70,8 @@ export class McpOAuthStore implements McpOAuthStorage {
           record.client === undefined &&
           record.tokens === undefined &&
           record.discovery === undefined &&
-          record.lostAt === undefined
+          record.lostAt === undefined &&
+          record.signInAskedAt === undefined
         )
           next.delete(resource);
         else next.set(resource, record);
@@ -94,7 +95,7 @@ export class McpOAuthStore implements McpOAuthStorage {
   }
 
   #reloadIfUnreadable = Effect.fn("McpOAuthStore.reload")(function* (this: McpOAuthStore) {
-    if (!this.#loadError && !this.#unreadableServers) return;
+    if (this.#loadError === null && this.#unreadableServers === null) return;
     const result = yield* Effect.result(this.#read());
     if (Result.isSuccess(result)) {
       for (const [resource, record] of this.#records)
@@ -116,11 +117,18 @@ export class McpOAuthStore implements McpOAuthStorage {
   }
 
   #commit = Effect.fn("McpOAuthStore.commit")(function* (this: McpOAuthStore, next: Map<string, McpOAuthRecord>) {
-    const preserved = preservedUnread(this.#unreadableServers, next);
-    if (next.size === 0 && !preserved) yield* mcpIO(() => rm(this.#path, { force: true }));
-    else yield* this.#write(next, preserved);
+    const retained = Object.entries(this.#unreadableServers ?? {}).filter(([resource]) => {
+      const replacement = next.get(resource);
+      return replacement?.tokens === undefined && replacement?.app === undefined;
+    });
+    const ciphertext = retained.length ? Object.fromEntries(retained) : null;
+    if (ciphertext || next.size) {
+      yield* this.#write(next, ciphertext);
+    } else {
+      yield* mcpIO(() => rm(this.#path, { force: true }));
+    }
     this.#records = next;
-    this.#unreadableServers = preserved;
+    this.#unreadableServers = ciphertext;
     this.#loadError = null;
   });
 
@@ -139,31 +147,17 @@ export class McpOAuthStore implements McpOAuthStorage {
     }
     return yield* mcpSync(() => {
       if (source.length > MAX_ENVELOPE_BYTES) throw new Error(sourceText("error.mcp.signInFileTooLarge"));
-      let envelope: { version: 1; servers: Record<string, string> };
+      let envelope: z.infer<typeof envelopeSchema>;
       try {
         envelope = envelopeSchema.parse(JSON.parse(source));
       } catch {
         this.#unreadableServers = null;
         throw new Error(sourceText("error.mcp.signInFileUnreadable"));
       }
-      const records = new Map<string, McpOAuthRecord>();
-      const unreadable: Record<string, string> = {};
-      for (const [resource, encrypted] of Object.entries(envelope.servers)) {
-        try {
-          records.set(
-            resource,
-            mcpOAuthRecordSchema.parse(JSON.parse(this.#cipher.decrypt(Buffer.from(encrypted, "base64")))),
-          );
-        } catch {
-          unreadable[resource] = encrypted;
-        }
-      }
-      if (records.size === 0 && Object.keys(unreadable).length > 0) {
-        this.#unreadableServers = unreadable;
-        throw new Error(sourceText("error.mcp.signInFileUnreadable"));
-      }
-      this.#unreadableServers = Object.keys(unreadable).length > 0 ? unreadable : null;
-      return records;
+      const { decoded, failed } = readServers(envelope.servers, this.#cipher);
+      this.#unreadableServers = failed;
+      if (failed && !decoded.size) throw new Error(sourceText("error.mcp.signInFileUnreadable"));
+      return decoded;
     });
   });
 
@@ -189,15 +183,16 @@ function registerAppSecret(record: McpOAuthRecord): void {
   if (record.app?.clientSecret) registerSecretValue(record.app.clientSecret);
 }
 
-function preservedUnread(
-  unreadable: Record<string, string> | null,
-  next: Map<string, McpOAuthRecord>,
-): Record<string, string> | null {
-  if (!unreadable) return null;
-  const preserved: Record<string, string> = {};
-  for (const [resource, encrypted] of Object.entries(unreadable)) {
-    const record = next.get(resource);
-    if (record?.tokens === undefined && record?.app === undefined) preserved[resource] = encrypted;
+function readServers(servers: Record<string, string>, cipher: SecretCipher) {
+  const decoded = new Map<string, McpOAuthRecord>();
+  const failed = new Map<string, string>();
+  for (const [key, value] of Object.entries(servers)) {
+    try {
+      const plaintext = cipher.decrypt(Buffer.from(value, "base64"));
+      decoded.set(key, mcpOAuthRecordSchema.parse(JSON.parse(plaintext)));
+    } catch {
+      failed.set(key, value);
+    }
   }
-  return Object.keys(preserved).length > 0 ? preserved : null;
+  return { decoded, failed: failed.size ? Object.fromEntries(failed) : null };
 }

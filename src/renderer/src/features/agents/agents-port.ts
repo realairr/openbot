@@ -15,6 +15,10 @@ export interface AgentsPort {
     | "updateAgentNewChat"
     | "getAgentPlanCard"
     | "updateAgentPlanCard"
+    | "getAgentAutoContinue"
+    | "updateAgentAutoContinue"
+    | "getAgentCompactionSize"
+    | "updateAgentCompactionSize"
     | "getAgentBuiltinMemory"
     | "updateAgentBuiltinMemory"
     | "getAgentFastMode"
@@ -37,10 +41,11 @@ export interface AgentsPort {
     | "updateAgent"
     | "updateAgentAdminSettings"
   >;
-  providerAdmin: Pick<OpenBotDesktopApi["providerAdmin"], "accounts" | "accountUsage">;
-  /** Fork: asks for a project folder. */
+  providerAdmin: Pick<
+    OpenBotDesktopApi["providerAdmin"],
+    "accounts" | "accountUsage" | "hostDefaultProvider" | "setHostDefaultProvider"
+  >;
   chooseFolder: OpenBotDesktopApi["chooseFolder"];
-  /** Fork: the sessions other coding apps keep on this computer, and the chats made from them. */
   listImportableSessions: OpenBotDesktopApi["listImportableSessions"];
   importSessions: OpenBotDesktopApi["importSessions"];
 }

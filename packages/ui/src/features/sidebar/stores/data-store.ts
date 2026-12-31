@@ -12,6 +12,7 @@ import type { AgentProfile } from "../../../data";
 import { currentText } from "../../../text";
 import { teamMemberName } from "../../team/TeamPersonAvatar";
 import { sidebarSectionResolver, sidebarUnreadGroupIds, sortByLayoutOrder } from "../sidebar-agent-order";
+import { sidebarChannelBadge } from "../sidebar-agent-states";
 import {
   SIDEBAR_NO_LIST_FILTER,
   type SidebarChatFacts,
@@ -142,7 +143,7 @@ export function createSidebarDataStore(deps: {
             kind: "channel",
             folder: sectionOf(channel.id),
             unread: chatIsUnread(channel.id),
-            working: false,
+            working: sidebarChannelBadge(channel, props.channelWaits?.[channel.id])?.kind === "working",
           }),
         ),
       ];
@@ -348,7 +349,9 @@ export function createSidebarDataStore(deps: {
     const sectionOf = sectionOfChat();
     for (const item of filteredChats()) {
       const sectionId = sectionOf(item.id);
-      groups.set(sectionId, [...(groups.get(sectionId) ?? []), item]);
+      const list = groups.get(sectionId);
+      if (list) list.push(item);
+      else groups.set(sectionId, [item]);
     }
     for (const [sectionId, items] of groups)
       if (customSectionById().has(sectionId)) groups.set(sectionId, folderPinnedFirst(items));
@@ -393,7 +396,9 @@ export function createSidebarDataStore(deps: {
     const children = new Map<string | null, string[]>();
     for (const sectionId of visibleSectionIds()) {
       const parentId = folderParents().get(sectionId) ?? null;
-      children.set(parentId, [...(children.get(parentId) ?? []), sectionId]);
+      const list = children.get(parentId);
+      if (list) list.push(sectionId);
+      else children.set(parentId, [sectionId]);
     }
     return children;
   });
@@ -444,10 +449,6 @@ export function createSidebarDataStore(deps: {
 
   function sectionIsCollapsed(sectionId: string): boolean {
     return collapsedSectionIds().has(sectionId);
-  }
-
-  function sectionPosition(sectionId: string): number {
-    return visibleSectionIds().indexOf(sectionId);
   }
 
   function sectionAcceptsChat(sectionId: string): boolean {
@@ -531,8 +532,6 @@ export function createSidebarDataStore(deps: {
 
   return {
     assignedSectionId,
-    agentById,
-    channelById,
     chatIsFolderPinned,
     chatIsUnread,
     chatKind,
@@ -541,8 +540,6 @@ export function createSidebarDataStore(deps: {
     customSectionById,
     directThreadByMember,
     filterFolders,
-    filteredAgents,
-    filteredChannels,
     filteredChats,
     filteredChatsBySection,
     listFilter,
@@ -559,7 +556,6 @@ export function createSidebarDataStore(deps: {
     sectionIsInside,
     sectionParent,
     sectionLabel,
-    sectionPosition,
     sectionUnreadCount,
     setListFilter,
     shownPeople,

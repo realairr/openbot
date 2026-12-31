@@ -1,18 +1,26 @@
 import type { RoutineFields, RoutineSchedule } from "@openbot/contracts/ipc";
+import { routineOnceCompleted } from "@openbot/team-client/routine-schedule";
 import { RoutineScheduleCard } from "@openbot/ui/features/conversation/RoutineScheduleCard";
-import type { RoutineScheduleDraft } from "@openbot/ui/features/conversation/routine-schedule-draft";
 import {
-  ROUTINE_LOCAL_DRAFT_KINDS,
+  ROUTINE_DRAFT_KINDS,
+  type RoutineScheduleDraft,
+} from "@openbot/ui/features/conversation/routine-schedule-draft";
+import {
   ROUTINE_SAVED_DRAFT_KINDS,
   routineDraftProblem,
-  routineOnceCompleted,
   routineOncePassed,
   routineScheduleFromDraft,
   routineScheduleToDraft,
 } from "@openbot/ui/features/conversation/routine-schedule-saved";
 import { type TextValue, useText } from "@openbot/ui/text";
 import { createEffect, createSignal } from "solid-js";
-import { knownTimeZone, localTimeZone, routinePausedByRunLabel, routineTimeZoneLabel } from "./routine-summary";
+import {
+  knownTimeZone,
+  localTimeZone,
+  routineEndLabel,
+  routinePausedByRunLabel,
+  routineTimeZoneLabel,
+} from "./routine-summary";
 import { agentRoutinesPort } from "./routines-port";
 
 export interface RoutineChatCardProps {
@@ -86,12 +94,14 @@ export function RoutineChatCard(props: RoutineChatCardProps) {
       action={props.action}
       routineName={routine().name}
       schedule={draft()}
-      kinds={routine().trigger.schedule.kind === "once" ? ROUTINE_LOCAL_DRAFT_KINDS : ROUTINE_SAVED_DRAFT_KINDS}
+      kinds={routine().trigger.schedule.kind === "once" ? ROUTINE_DRAFT_KINDS : ROUTINE_SAVED_DRAFT_KINDS}
+      timeZone={routine().timezone}
       state={save().status}
       errorText={errorText()}
       nextRunLabel={nextRunLabel(routine(), text)}
       timeZoneLabel={routineTimeZoneLabel(routine(), text)}
       pausedLabel={pausedLabel(routine(), text)}
+      endLabel={activeEndLabel(routine(), text)}
       onChange={(next) => {
         pending = next;
         setDraft(next);
@@ -122,10 +132,16 @@ function sameSchedule(left: RoutineSchedule, right: RoutineSchedule): boolean {
 
 function pausedLabel(routine: RoutineFields, text: Pick<TextValue, "t" | "format">): string | undefined {
   if (routine.active) return undefined;
+  const ended = routineEndLabel(routine, text);
+  if (ended) return ended;
   const pausedByRun = routinePausedByRunLabel(routine, text);
   if (pausedByRun) return pausedByRun;
   if (routineOnceCompleted({ ...routine, schedule: routine.trigger.schedule })) return undefined;
   return text.t("routine.settings.paused");
+}
+
+function activeEndLabel(routine: RoutineFields, text: Pick<TextValue, "t" | "format">): string | undefined {
+  return routine.active ? routineEndLabel(routine, text) : undefined;
 }
 
 function nextRunLabel(routine: RoutineFields, text: Pick<TextValue, "t" | "format">): string | undefined {

@@ -1,14 +1,16 @@
 import { isNotFound } from "@tanstack/solid-router";
 import {
-  OPENBOT_SOCIAL_IMAGE_ALT,
-  OPENBOT_SOCIAL_IMAGE_META,
-  OPENBOT_SOCIAL_IMAGE_URL,
   OPENBOT_X_HANDLE,
+  openBotNotFoundSocialMeta,
   type PageSocialImage,
   pageSocialImageMeta,
 } from "../../lib/site-metadata";
-import { isMarketplaceMissingData } from "./MarketplaceMissingPage";
-import type { MarketplaceHeadText, MarketplaceListingHeadText } from "./marketplace-page-text";
+import { type MarketplaceListingCardKind, marketplaceListingImageMeta } from "../../lib/social-cards";
+import {
+  isMarketplaceMissingData,
+  type MarketplaceHeadText,
+  type MarketplaceListingHeadText,
+} from "./marketplace-page-text";
 
 const NOINDEX = { name: "robots", content: "noindex, nofollow" } as const;
 
@@ -44,6 +46,8 @@ export function marketplaceIndexHead(route: string, siteUrl: string, text: Marke
 }
 
 export interface MarketplaceListingHeadInput {
+  kind: MarketplaceListingCardKind;
+  id: string;
   path: string;
   text: MarketplaceListingHeadText;
   cardUrl: string | null | undefined;
@@ -53,33 +57,23 @@ export interface MarketplaceListingHeadInput {
 export async function marketplaceListingHead(input: MarketplaceListingHeadInput, siteUrl: string) {
   const url = new URL(input.path, siteUrl).toString();
   const { AGENT_TEMPLATE_CARD } = await import("@openbot/contracts/ipc");
-  const cardUrl = input.cardUrl ? new URL(input.cardUrl, siteUrl).toString() : null;
-  const card = cardUrl
-    ? [
-        { property: "og:image", content: cardUrl },
-        { property: "og:image:type", content: "image/png" },
-        { property: "og:image:width", content: String(AGENT_TEMPLATE_CARD.width) },
-        { property: "og:image:height", content: String(AGENT_TEMPLATE_CARD.height) },
-        { property: "og:image:alt", content: input.text.imageAlt },
-        { name: "twitter:image", content: cardUrl },
-        { name: "twitter:image:alt", content: input.text.imageAlt },
-      ]
-    : [
-        ...OPENBOT_SOCIAL_IMAGE_META,
-        { name: "twitter:image", content: OPENBOT_SOCIAL_IMAGE_URL },
-        { name: "twitter:image:alt", content: OPENBOT_SOCIAL_IMAGE_ALT },
-      ];
+  const card = marketplaceListingImageMeta(
+    { kind: input.kind, id: input.id, alt: input.text.imageAlt, cardUrl: input.cardUrl },
+    siteUrl,
+    AGENT_TEMPLATE_CARD,
+  );
   return {
     meta: [...pageMeta(url, input.text), ...(input.pending ? [NOINDEX] : []), ...card],
     links: [{ rel: "canonical", href: url }],
   };
 }
 
-export function marketplaceMissingHead(error: unknown) {
+export function marketplaceMissingHead(error: unknown, siteUrl: string) {
   if (!isNotFound(error)) return {};
   const data = error.data;
-  if (!isMarketplaceMissingData(data)) return { meta: [NOINDEX] };
-  return { meta: [{ title: data.text.title }, NOINDEX] };
+  const meta = [NOINDEX, ...openBotNotFoundSocialMeta(siteUrl)];
+  if (!isMarketplaceMissingData(data)) return { meta };
+  return { meta: [{ title: data.text.title }, ...meta] };
 }
 
 export function marketplaceListingHeaders(pending: boolean): Record<string, string> {

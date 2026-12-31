@@ -1,4 +1,11 @@
-import { type ApplySessionImportInput, type ClientAgentSummary, CONTEXT_RESET_ITEM_TYPE } from "@openbot/contracts/ipc";
+import { isKnownAgentProvider } from "@openbot/contracts/agent-providers";
+import {
+  type ApplySessionImportInput,
+  type ClientAgentSummary,
+  CONTEXT_RESET_ITEM_TYPE,
+  sameAgentModelChoice,
+} from "@openbot/contracts/ipc";
+import { AGENT_USAGE_LIMIT_CAPABILITY } from "@openbot/contracts/team-protocol/agent-usage-limit-v1";
 import { AGENT_WELCOME_CAPABILITY, TEAM_AGENT_CREATE_MODEL_CAPABILITY } from "@openbot/contracts/team-protocol/current";
 import { classifyFailure } from "@openbot/telemetry";
 import { toast } from "@openbot/ui";
@@ -9,24 +16,27 @@ import {
   startUndoCountdown,
   type UndoCountdown,
 } from "@openbot/ui/features/agents/AgentDeleteUndoToast";
+import { toAgentProfile } from "@openbot/ui/features/agents/agent-profile";
 import type { FirstAgentDraft } from "@openbot/ui/features/agents/FirstAgentSetup";
 import { duplicateSection as duplicateSectionWith } from "@openbot/ui/features/sidebar/duplicate-section";
 import { currentText } from "@openbot/ui/text";
 import { createEffect, createSignal, onCleanup, untrack } from "solid-js";
 import { actionToast } from "../../action-toast";
 import { desktopAnalytics } from "../../analytics";
-import { toAgentProfile, withoutAgent } from "../../app-message-projection";
+import { withoutAgent } from "../../app-message-projection";
 import { createStoredProfile } from "../../app-stored-values";
 import { useNavigation } from "../../navigation";
 import { usePlatform } from "../../platform";
 import { createScopeGuard } from "../../scope-lifetime";
 import { createSimpleContext } from "../../simple-context";
 import { useTurns } from "../../turns";
+import { useAuth } from "../account/account-context";
 import { useAgentThreads } from "../agent-threads/agent-threads-context";
 import { useConversation } from "../conversation/conversation-context";
 import { useConversationController } from "../conversation/conversation-controller-context";
 import { agentConversationKey, composerDraftKey } from "../conversation/conversation-keys";
 import { conversationPort } from "../conversation/conversation-port";
+import { startFirstMorning } from "../first-morning/first-morning-store";
 import { useServers } from "../servers/servers-context";
 import { useSidebar } from "../sidebar/sidebar-context";
 import { type NewAgentDraft, newAgentInput } from "./agent-create-input";
@@ -60,6 +70,7 @@ const AgentActions = createSimpleContext({
   name: "Agent actions",
   init: () => {
     const { activeServer, activeServerId, activeServerSupportsCapability } = useServers();
+    const { signedInAccount } = useAuth();
     const scopeIsCurrent = createScopeGuard();
     const {
       agentList,
@@ -90,8 +101,16 @@ const AgentActions = createSimpleContext({
     const { initializeConversation, removeConversation } = useConversation();
     const { conversationErrors } = useConversationController();
     const threads = useAgentThreads();
-    const { activeTurns, failedTurns, queues, setActiveTurns, setFailedTurns, setQueues, setPendingPrompts } =
-      useTurns();
+    const {
+      activeTurns,
+      failedTurns,
+      queues,
+      usageLimitedModels,
+      setActiveTurns,
+      setFailedTurns,
+      setQueues,
+      setPendingPrompts,
+    } = useTurns();
     const {
       sidebarLayout,
       setSidebarLayout,
@@ -124,12 +143,17 @@ const AgentActions = createSimpleContext({
       if (creatingAgent()) return;
       const analytics = desktopAnalytics.scope();
       const submitted = { ...draft };
+      const account = signedInAccount();
+      const server = activeServer();
+      const firstOnJoinedServer = server?.kind === "remote" && agentListSettled() && agentList().length === 0;
       setCreatingAgent(true);
       setAgentSetupError(null);
       try {
         const newAgent = addNewAgent(await requestNewAgent(submitted));
         setAgentWorkspace(newAgent.id, "agent");
         openCreatedAgent(newAgent.id, "agent");
+        if (firstOnJoinedServer && account)
+          startFirstMorning({ accountId: account.id, serverId: server.id, agentId: newAgent.id });
         const properties = analyticsAgentProperties(newAgent.id);
         analytics.track("agent_action", { action: "create", result: "succeeded", ...(properties ?? {}) });
       } catch (error) {
@@ -501,9 +525,7 @@ const AgentActions = createSimpleContext({
         });
         const { t, errorMessage } = currentText();
         actionToast.error(t("agent.error.duplicateTitle"), {
-          ...{
-            description: errorMessage(error, t("agent.error.duplicateFailed")),
-          },
+          description: errorMessage(error, t("agent.error.duplicateFailed")),
           report: { operation: "agent", source: "action", cause_code: classifyFailure(error) },
         });
         throw error;
@@ -595,12 +617,38 @@ const AgentActions = createSimpleContext({
       },
     );
 
+    function queueMayWaitForUsageLimit({ provider, model, providerAccountId }: AgentProfile): boolean {
+      if (!activeServerSupportsCapability(AGENT_USAGE_LIMIT_CAPABILITY) || !isKnownAgentProvider(provider)) return true;
+      const choice = { provider, model, ...(providerAccountId === undefined ? {} : { providerAccountId }) };
+      return usageLimitedModels().some((limited) => sameAgentModelChoice(limited, choice));
+    }
+
+    function agentHasUnfinishedWork(agent: AgentProfile): boolean {
+      if (activeTurns()[agent.id]) return true;
+      const mayWaitForUsageLimit = queueMayWaitForUsageLimit(agent);
+      return (queues()[agent.id]?.deliveries ?? []).some(
+        (delivery) =>
+          delivery.status === "starting" ||
+          delivery.status === "running" ||
+          (delivery.status === "queued" && !mayWaitForUsageLimit),
+      );
+    }
+
     async function deleteAgent(agentId: string, resumed = false) {
       if (agentSetupOpen() && creatingAgent()) return;
       if (pendingDeletes.has(agentId)) return;
       const agent = agentList().find((candidate) => candidate.id === agentId);
       if (!agent) return;
+      if (!resumed && agentHasUnfinishedWork(agent)) {
+        const { t } = currentText();
+        actionToast.error(t("agent.error.deleteFailed"), { description: t("error.agent.stopBeforeDelete") });
+        return;
+      }
       const serverId = activeServerId();
+      if (agent.setupGuide) {
+        if (resumed) forgetPendingAgentDelete(serverId, agentId);
+        return;
+      }
       const analytics = desktopAnalytics.scope();
       const properties = analyticsAgentProperties(agentId);
       const marketplaceAgent = Boolean(agent.marketplaceSource);

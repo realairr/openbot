@@ -29,6 +29,7 @@ import { hasTeamProtocolV10Lists, TEAM_PROTOCOL_V10 } from "@openbot/contracts/t
 import { sourceText } from "@openbot/i18n/source";
 import { type ConditionalReadCache, conditionalReadCacheFor } from "@openbot/team-client/conditional-read";
 import { Deferred, Effect, Option, Result } from "effect";
+import { bodyBytes } from "./file-response";
 import { decodeRemoteDesktopCapabilities } from "./remote-device-decoding";
 import type { ResponseDecoder } from "./remote-host-decoding";
 import {
@@ -38,7 +39,13 @@ import {
   webRtcCompatibility,
 } from "./remote-server-connection-status";
 import { RemoteProtocolError, RemoteRequestError } from "./remote-server-errors";
-import { remoteFetch, requestJson, throwRemoteResponseError, webRtcRequestBody } from "./remote-server-http";
+import {
+  remoteFetch,
+  requestJson,
+  throwRemoteResponseError,
+  toRemoteFailure,
+  webRtcRequestBody,
+} from "./remote-server-http";
 import type { StoredRemoteServerView } from "./remote-server-store";
 import { addRemotePreviewUrls } from "./remote-server-urls";
 import { type RemoteFileProgress, RemoteWorkflowError, remoteDecode } from "./remote-service-effects";
@@ -70,6 +77,7 @@ export interface RemoteHostRequestTransport {
       timeoutMs?: number | undefined;
       fileProgress?: RemoteFileProgress | undefined;
       uploadProgress?: ((sent: number, total: number) => void) | undefined;
+      uploadIdleMs?: number | undefined;
     },
   ) => Effect.Effect<
     {
@@ -175,17 +183,7 @@ export class RemoteServerClient {
         agentCreateModel: this.supportsAgentCreateModel(path, init, compatibility.capabilities),
         ...this.requestProtocol(compatibility, init.omitCapability),
         conditionalReads: conditionalReadCacheFor(this.#conditionalReads, server.id),
-      }).pipe(
-        Effect.mapError(
-          (failure) =>
-            new RemoteWorkflowError({
-              cause:
-                failure instanceof RemoteRequestError || failure instanceof RemoteProtocolError
-                  ? failure
-                  : failure.cause,
-            }),
-        ),
-      );
+      }).pipe(Effect.mapError(toRemoteFailure));
       return addRemotePreviewUrls(value, server.id);
     }).pipe(
       Effect.tapError(({ cause }) => Effect.sync(() => this.#reportConnectionError(server.id, cause))),
@@ -202,12 +200,13 @@ export class RemoteServerClient {
     timeoutMs?: number,
     fileProgress?: RemoteFileProgress,
     uploadProgress?: (sent: number, total: number) => void,
+    uploadIdleMs?: number,
   ): Effect.fn.Return<Response, RemoteWorkflowError> {
     return yield* Effect.gen({ self: this }, function* () {
       if (server.transport === "webrtc-v2") {
         const transport = yield* remoteDecode(() => this.#requireTransport());
         const url = new URL(input);
-        const attempt2 = yield* Effect.gen({ self: this }, function* () {
+        return yield* Effect.gen({ self: this }, function* () {
           const compatibility = yield* this.ensureCompatibility(server);
           const contentType = new Headers(init.headers).get("Content-Type") ?? undefined;
           const requestBody = yield* remoteDecode(() => webRtcRequestBody(init.body, contentType));
@@ -218,6 +217,7 @@ export class RemoteServerClient {
             ...(timeoutMs === undefined ? {} : { timeoutMs }),
             ...(fileProgress === undefined ? {} : { fileProgress }),
             ...(uploadProgress === undefined ? {} : { uploadProgress }),
+            ...(uploadIdleMs === undefined ? {} : { uploadIdleMs }),
             preserveSemanticTags: supportsTeamSemanticTags(compatibility.capabilities),
           });
           const headers = new Headers();
@@ -227,18 +227,14 @@ export class RemoteServerClient {
               "Content-Disposition",
               `attachment; filename*=UTF-8''${encodeURIComponent(response.file.name)}`,
             );
-            return new Response(Buffer.from(response.file.bytes), { status: response.status, headers });
+            return new Response(bodyBytes(response.file.bytes), { status: response.status, headers });
           }
           headers.set("Content-Type", "application/json");
           return new Response(response.status === 204 ? null : JSON.stringify(response.body), {
             status: response.status,
             headers,
           });
-        }).pipe(Effect.result);
-        if (Result.isFailure(attempt2)) {
-          const error = attempt2.failure.cause;
-          return yield* remoteDecode(() => rethrowAsRemoteRequestError(error));
-        } else return attempt2.success;
+        }).pipe(Effect.catch(({ cause }) => remoteDecode(() => rethrowAsRemoteRequestError(cause))));
       }
       const compatibility = yield* this.ensureCompatibility(server);
       const headers = new Headers(init.headers);
@@ -254,15 +250,7 @@ export class RemoteServerClient {
           headers.set(name, value);
       }
       const response = yield* remoteFetch(input, { ...init, headers }, timeoutMs).pipe(
-        Effect.mapError(
-          (failure) =>
-            new RemoteWorkflowError({
-              cause:
-                failure instanceof RemoteRequestError || failure instanceof RemoteProtocolError
-                  ? failure
-                  : failure.cause,
-            }),
-        ),
+        Effect.mapError(toRemoteFailure),
       );
       if (!response.ok) {
         yield* throwRemoteResponseError(response, init.method ?? "GET", new URL(input).pathname).pipe(
@@ -468,22 +456,10 @@ export class RemoteServerClient {
     protocol: number,
     capabilities: readonly TeamCurrentCapability[],
   ): Effect.fn.Return<{ support: TeamProtocolSupportV9; lists: boolean }, RemoteWorkflowError> {
-    const attempt4 = yield* Effect.gen({ self: this }, function* () {
-      return yield* requestJson(apiUrl, TEAM_API_ROUTES.compatibility, decodeCompatibilityAnswer, {
-        protocol,
-        capabilities,
-      }).pipe(
-        Effect.mapError(
-          (failure) =>
-            new RemoteWorkflowError({
-              cause:
-                failure instanceof RemoteRequestError || failure instanceof RemoteProtocolError
-                  ? failure
-                  : failure.cause,
-            }),
-        ),
-      );
-    }).pipe(Effect.result);
+    const attempt4 = yield* requestJson(apiUrl, TEAM_API_ROUTES.compatibility, decodeCompatibilityAnswer, {
+      protocol,
+      capabilities,
+    }).pipe(Effect.mapError(toRemoteFailure), Effect.result);
     if (Result.isFailure(attempt4)) {
       const error = attempt4.failure.cause;
       if (error instanceof RemoteRequestError && error.status === 404) {
@@ -522,15 +498,7 @@ export class RemoteServerClient {
       `${TEAM_API_ROUTES.identity}?challenge=${encodeURIComponent(challenge)}`,
       decodeIdentityProof,
       { ...this.requestProtocol(compatibility) },
-    ).pipe(
-      Effect.mapError(
-        (failure) =>
-          new RemoteWorkflowError({
-            cause:
-              failure instanceof RemoteRequestError || failure instanceof RemoteProtocolError ? failure : failure.cause,
-          }),
-      ),
-    );
+    ).pipe(Effect.mapError(toRemoteFailure));
     const valid = yield* remoteDecode(
       () =>
         proof.serverId === serverId &&
@@ -568,17 +536,7 @@ export class RemoteServerClient {
           TEAM_API_ROUTES.remoteScreen.capabilities,
           decodeRemoteDesktopCapabilities,
           { token: this.#servers.token(server), ...this.requestProtocol(compatibility) },
-        ).pipe(
-          Effect.mapError(
-            (failure) =>
-              new RemoteWorkflowError({
-                cause:
-                  failure instanceof RemoteRequestError || failure instanceof RemoteProtocolError
-                    ? failure
-                    : failure.cause,
-              }),
-          ),
-        );
+        ).pipe(Effect.mapError(toRemoteFailure));
       }
       return capabilities.ready;
     }).pipe(

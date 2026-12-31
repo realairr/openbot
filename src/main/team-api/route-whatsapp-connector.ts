@@ -17,16 +17,12 @@ import {
 import type { TeamApiConnectors } from "./dependencies";
 import { HttpError } from "./http-error";
 import type { RouteOutcome, TeamApiRequestContext } from "./request-context";
-import { readJson, requireAdmin } from "./request-helpers";
+import { parsedInput, readJson, requireAdmin } from "./request-helpers";
 
 const ROUTES: ReadonlySet<string> = new Set(Object.values(WHATSAPP_CONNECTOR_ROUTES));
 
 function parse<T>(parser: (value: unknown) => T, body: unknown): T {
-  try {
-    return parser(body);
-  } catch (error) {
-    throw new HttpError(400, error instanceof Error ? error.message : "A WhatsApp request is invalid.");
-  }
+  return parsedInput(parser, body, "A WhatsApp request is invalid.");
 }
 
 export async function routeWhatsAppConnector(
@@ -41,8 +37,13 @@ export async function routeWhatsAppConnector(
   const body = await readJson(request);
   const { messaging } = connectors;
   switch (url.pathname) {
-    case WHATSAPP_CONNECTOR_ROUTES.overview:
-      return json(200, messaging.whatsappOverview());
+    case WHATSAPP_CONNECTOR_ROUTES.overview: {
+      const overview = messaging.whatsappOverview();
+      return json(200, {
+        ...overview,
+        accounts: overview.accounts.map(({ failureNotices: _, ...account }) => account),
+      });
+    }
     case WHATSAPP_CONNECTOR_ROUTES.linkStart:
       return json(200, await runCauseEffect(messaging.startWhatsAppLink(parse(parseStartWhatsAppLinkInput, body))));
     case WHATSAPP_CONNECTOR_ROUTES.linkState:

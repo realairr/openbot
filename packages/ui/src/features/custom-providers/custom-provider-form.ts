@@ -15,9 +15,12 @@ import {
   CUSTOM_PROVIDER_REASONING_EFFORTS,
   composedCustomModelId,
   customModelOutputFitsWindow,
+  customProviderEndpointKey,
   isAgentModel,
+  isCustomProviderApiKeyText,
   isCustomProviderContextWindow,
   isCustomProviderHeaderName,
+  isCustomProviderHeaderValueText,
   isCustomProviderMaxOutput,
 } from "@openbot/contracts/ipc";
 import type { AppFormat, AppTranslate } from "@openbot/i18n";
@@ -75,6 +78,17 @@ export function savedHeaderDrafts(names: readonly string[] | undefined): CustomH
     : [{ name: "", value: "" }];
 }
 
+export function savedModelDraft(model: DiscoveredModel, format: Pick<AppFormat, "number">): CustomModelDraft {
+  return {
+    id: model.id,
+    name: model.name ?? "",
+    contextWindow: model.contextWindow === undefined ? "" : tokenCountText(model.contextWindow, format),
+    maxOutput: model.maxOutput === undefined ? "" : tokenCountText(model.maxOutput, format),
+    ...(model.reasoningEfforts ? { reasoningEfforts: [...model.reasoningEfforts] } : {}),
+    ...(model.inputs ? { inputs: [...model.inputs] } : {}),
+  };
+}
+
 export function savedCustomProviderDraft(
   provider: CustomProviderSummary,
   format: Pick<AppFormat, "number">,
@@ -86,14 +100,7 @@ export function savedCustomProviderDraft(
     apiKey: "",
     models:
       provider.models.length > 0
-        ? provider.models.map((model) => ({
-            id: model.id,
-            name: model.name,
-            contextWindow: model.contextWindow === undefined ? "" : tokenCountText(model.contextWindow, format),
-            maxOutput: model.maxOutput === undefined ? "" : tokenCountText(model.maxOutput, format),
-            ...(model.reasoningEfforts ? { reasoningEfforts: [...model.reasoningEfforts] } : {}),
-            ...(model.inputs ? { inputs: [...model.inputs] } : {}),
-          }))
+        ? provider.models.map((model) => savedModelDraft(model, format))
         : [{ id: "", name: "" }],
     headers: savedHeaderDrafts(provider.headerNames),
     ...(provider.harness ? { harness: provider.harness } : {}),
@@ -110,12 +117,21 @@ export function blankModel(model: CustomModelDraft): boolean {
   );
 }
 
-function tokenCount(text: string | undefined, inRange: (value: number) => boolean): number | null | undefined {
-  const typed = text?.trim() ?? "";
-  if (!typed) return undefined;
-  if (!/^(?:\d+|\d{1,3}(?:([\s,._'’])\d{3})(?:\1\d{3})*)$/u.test(typed)) return null;
-  const value = Number(typed.replace(/\D/gu, ""));
-  return inRange(value) ? value : null;
+function tokenCount(text: string | undefined, allowed: (value: number) => boolean): number | undefined | null {
+  const input = text?.trim();
+  if (!input) return undefined;
+  const delimiter = input.match(/\D/u)?.[0];
+  let digits = input;
+  if (delimiter !== undefined) {
+    if (!/[\s,._'’]/u.test(delimiter)) return null;
+    const groups = input.split(delimiter);
+    const valid = groups.every((group, index) => (index ? /^\d{3}$/u.test(group) : /^\d{1,3}$/u.test(group)));
+    if (!valid) return null;
+    digits = groups.join("");
+  }
+  const count = Number(digits);
+  if (!allowed(count)) return null;
+  return count;
 }
 
 export function tokenCountText(value: number, format: Pick<AppFormat, "number">): string {
@@ -133,12 +149,26 @@ export function tokenCountRestText(text: string, format: Pick<AppFormat, "number
   return typeof value === "number" ? tokenCountText(value, format) : text;
 }
 
-function contextWindowValue(model: CustomModelDraft): number | null | undefined {
-  return tokenCount(model.contextWindow, isCustomProviderContextWindow);
+function tokenLimits(model: CustomModelDraft) {
+  return {
+    contextWindow: tokenCount(model.contextWindow, isCustomProviderContextWindow),
+    maxOutput: tokenCount(model.maxOutput, isCustomProviderMaxOutput),
+  };
 }
 
-function maxOutputValue(model: CustomModelDraft): number | null | undefined {
-  return tokenCount(model.maxOutput, isCustomProviderMaxOutput);
+function tokenLimitError(model: CustomModelDraft, t: AppTranslate, format: AppFormat) {
+  const { contextWindow, maxOutput } = tokenLimits(model);
+  const limits = CUSTOM_PROVIDER_LIMITS;
+  if (contextWindow === null || maxOutput === null) {
+    const field = contextWindow === null ? "contextWindow" : "maxOutput";
+    return t("customProvider.error.tokenCountInvalid", {
+      min: format.number(limits[`${field}Min`]),
+      max: format.number(limits[`${field}Max`]),
+    });
+  }
+  if (maxOutput !== undefined && contextWindow === undefined) return t("customProvider.error.maxOutputNeedsWindow");
+  if (!customModelOutputFitsWindow({ contextWindow, maxOutput })) return t("customProvider.error.maxOutputAboveWindow");
+  return undefined;
 }
 
 function blankHeader(header: CustomHeaderDraft): boolean {
@@ -180,10 +210,13 @@ export function validateCustomProvider(
     errors.displayName = t("customProvider.error.displayNameLength", { max: INPUT_LIMITS.agentName });
   }
 
-  errors.baseUrl = baseUrlError(draft.baseUrl.trim(), t);
+  errors.baseUrl = endpointUrlError(draft.baseUrl, t);
 
+  const apiKey = draft.apiKey.trim();
   if (draft.apiKey.length > CUSTOM_PROVIDER_LIMITS.apiKey) {
     errors.apiKey = t("customProvider.error.apiKeyLength", { max: CUSTOM_PROVIDER_LIMITS.apiKey });
+  } else if (apiKey && !isCustomProviderApiKeyText(apiKey)) {
+    errors.apiKey = t("error.provider.keyInvalidCharacters");
   }
 
   const filled = draft.models.filter((model) => !blankModel(model));
@@ -209,31 +242,9 @@ export function validateCustomProvider(
       errors.modelRows[index] = t("customProvider.error.displayNameLength", { max: INPUT_LIMITS.modelName });
       return;
     }
-    if (contextWindowValue(model) === null) {
-      errors.modelRows[index] = t("customProvider.error.contextWindowInvalid", {
-        min: format.number(CUSTOM_PROVIDER_LIMITS.contextWindowMin),
-        max: format.number(CUSTOM_PROVIDER_LIMITS.contextWindowMax),
-      });
-      return;
-    }
-    if (maxOutputValue(model) === null) {
-      errors.modelRows[index] = t("customProvider.error.maxOutputInvalid", {
-        min: format.number(CUSTOM_PROVIDER_LIMITS.maxOutputMin),
-        max: format.number(CUSTOM_PROVIDER_LIMITS.maxOutputMax),
-      });
-      return;
-    }
-    if (model.maxOutput?.trim() && contextWindowValue(model) === undefined) {
-      errors.modelRows[index] = t("customProvider.error.maxOutputNeedsWindow");
-      return;
-    }
-    if (
-      !customModelOutputFitsWindow({
-        contextWindow: contextWindowValue(model) ?? undefined,
-        maxOutput: maxOutputValue(model) ?? undefined,
-      })
-    ) {
-      errors.modelRows[index] = t("customProvider.error.maxOutputAboveWindow");
+    const limitError = tokenLimitError(model, t, format);
+    if (limitError) {
+      errors.modelRows[index] = limitError;
       return;
     }
     if (!errors.providerId && !isAgentModel(composedCustomModelId(providerId, id))) {
@@ -251,6 +262,8 @@ export function validateCustomProvider(
       errors.headerRows[index] = t("customProvider.error.headerDuplicate", { name });
     else if (!header.value.trim() && !keepsHeaderValue(header))
       errors.headerRows[index] = t("customProvider.error.headerValueRequired");
+    else if (!isCustomProviderHeaderValueText(header.value.trim()))
+      errors.headerRows[index] = t("error.provider.headerValueCharacter");
     else headerNames.add(name.toLowerCase());
   });
   if (draft.headers.filter((header) => !blankHeader(header)).length > CUSTOM_PROVIDER_LIMITS.headers) {
@@ -270,11 +283,8 @@ function parseUrl(value: string): URL | null {
   }
 }
 
-export function endpointUrlError(url: string, t: AppTranslate = currentText().t): string | undefined {
-  return baseUrlError(url.trim(), t);
-}
-
-function baseUrlError(baseUrl: string, t: AppTranslate): string | undefined {
+export function endpointUrlError(url: string, t: AppTranslate): string | undefined {
+  const baseUrl = url.trim();
   if (!baseUrl) return t("customProvider.error.baseUrlRequired");
   if (baseUrl.length > CUSTOM_PROVIDER_LIMITS.baseUrl) {
     return t("customProvider.error.baseUrlLength", { max: CUSTOM_PROVIDER_LIMITS.baseUrl });
@@ -304,8 +314,10 @@ export function customProviderValue(draft: CustomProviderDraft): SaveCustomProvi
     .map((model) => {
       const id = model.id.trim();
       const name = model.name.trim() || id;
-      const contextWindow = contextWindowValue(model);
-      const maxOutput = maxOutputValue(model);
+      const { contextWindow, maxOutput } = tokenLimits(model);
+      const limits: { contextWindow?: number; maxOutput?: number } = {};
+      if (typeof contextWindow === "number") limits.contextWindow = contextWindow;
+      if (typeof maxOutput === "number") limits.maxOutput = maxOutput;
       const reasoningEfforts = CUSTOM_PROVIDER_REASONING_EFFORTS.filter((effort) =>
         model.reasoningEfforts?.includes(effort),
       );
@@ -313,8 +325,7 @@ export function customProviderValue(draft: CustomProviderDraft): SaveCustomProvi
       return {
         id,
         name,
-        ...(typeof contextWindow === "number" ? { contextWindow } : {}),
-        ...(typeof maxOutput === "number" ? { maxOutput } : {}),
+        ...limits,
         ...(model.reasoningEfforts ? { reasoningEfforts } : {}),
         ...(inputs ? { inputs } : {}),
       };
@@ -361,7 +372,7 @@ export interface DiscoveredModel {
 }
 
 export function holdsFoundValues(row: CustomModelDraft, found: DiscoveredModel): boolean {
-  const window = found.contextWindow !== undefined && contextWindowValue(row) === found.contextWindow;
+  const window = found.contextWindow !== undefined && tokenLimits(row).contextWindow === found.contextWindow;
   const inputs = found.inputs !== undefined && row.inputs?.join() === found.inputs.join();
   const efforts =
     found.reasoningEfforts !== undefined && row.reasoningEfforts?.join() === found.reasoningEfforts.join();
@@ -376,7 +387,7 @@ export function fillFoundValues(
   if (!row.contextWindow?.trim() && found.contextWindow !== undefined) {
     row.contextWindow = tokenCountText(found.contextWindow, format);
   }
-  const window = contextWindowValue(row);
+  const window = tokenLimits(row).contextWindow;
   if (
     !row.maxOutput?.trim() &&
     typeof window === "number" &&
@@ -391,11 +402,22 @@ export function fillFoundValues(
   }
 }
 
+export interface FoundModels {
+  baseUrl?: string | undefined;
+  models: readonly DiscoveredModel[];
+}
+
 export type ModelDiscovery =
   | { status: "idle" }
   | { status: "loading" }
-  | { status: "found"; models: readonly DiscoveredModel[] }
+  | ({ status: "found" } & FoundModels)
   | { status: "failed"; message: string };
+
+export function versionedBaseUrl(typed: string, found: string | undefined): string | undefined {
+  if (!found) return undefined;
+  const key = customProviderEndpointKey(typed);
+  return key !== null && customProviderEndpointKey(found) === `${key}/v1` ? found : undefined;
+}
 
 export function customProviderEndpoint(draft: CustomProviderDraft): CustomProviderEndpoint {
   const value = customProviderValue(draft);

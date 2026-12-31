@@ -26,7 +26,7 @@ function measureKvWrites(ctx: DurableObjectState): void {
   kvWrites.set(ctx, written);
 }
 
-export function measureRows(ctx: DurableObjectState): void {
+export function measureSqlRows(ctx: DurableObjectState): void {
   const opened: WrittenRows[] = [];
   const sql = ctx.storage.sql;
   const exec = sql.exec.bind(sql);
@@ -40,7 +40,15 @@ export function measureRows(ctx: DurableObjectState): void {
   }
   sql.exec = measuredExec;
   cursors.set(ctx, opened);
+}
+
+export function measureRows(ctx: DurableObjectState): void {
+  measureSqlRows(ctx);
   measureKvWrites(ctx);
+}
+
+export function measuredQueries(ctx: DurableObjectState): number {
+  return cursors.get(ctx)?.length ?? -1;
 }
 
 export function measuredRowsWritten(ctx: DurableObjectState): number {

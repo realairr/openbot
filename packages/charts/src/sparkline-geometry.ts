@@ -15,12 +15,6 @@ export type SparklineLayout = Readonly<{
   band: number;
 }>;
 
-export type SparklineDomainOptions = Readonly<{
-  min?: number | undefined;
-  max?: number | undefined;
-  includeZero: boolean;
-}>;
-
 const CURVES: Record<ChartCurve, CurveFactory> = {
   monotone: curveMonotoneX,
   linear: curveLinear,
@@ -35,19 +29,14 @@ export function sparklineValues(rows: readonly ChartRow[], key: string): (number
   return rows.map((row) => numericCell(row[key]));
 }
 
-export function sparklineDomain(
-  values: readonly (number | null)[],
-  options: SparklineDomainOptions,
-): readonly [number, number] {
+export function sparklineDomain(values: readonly (number | null)[], includeZero: boolean): readonly [number, number] {
   const finite = values.filter((value): value is number => value !== null);
   let low = finite.length === 0 ? 0 : Math.min(...finite);
   let high = finite.length === 0 ? 0 : Math.max(...finite);
-  if (options.includeZero) {
+  if (includeZero) {
     low = Math.min(low, 0);
     high = Math.max(high, 0);
   }
-  low = options.min ?? low;
-  high = options.max ?? high;
   return low === high ? [low - 1, high + 1] : [low, high];
 }
 
@@ -113,9 +102,10 @@ export function sparklineBarSegment(
   radius: number,
 ): string {
   const height = Math.abs(baselineY - y);
-  if (height === 0 || barWidth <= 0) return "";
+  if (barWidth <= 0) return "";
   const left = round(center - barWidth / 2);
   const right = round(center + barWidth / 2);
+  if (height === 0) return `M${left},${round(baselineY - 0.5)}H${right}v1H${left}Z`;
   const corner = Math.min(radius, barWidth / 2, height);
   const tip = round(y);
   const base = round(baselineY);

@@ -16,7 +16,7 @@ import { join } from "node:path";
 import type { ManagedRuntimeId } from "@openbot/contracts/ipc";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
-import { Effect } from "effect";
+import { Effect, Schedule } from "effect";
 import type { AgentRuntimeLock } from "../../scripts/agent-runtime-lock";
 import {
   CURSOR_MANIFEST,
@@ -31,8 +31,14 @@ import {
 } from "../backend/cli";
 import { sha256File } from "../backend/file-hash";
 import { nativeProviderRuntime } from "./native-provider-runtime";
-import { assertSafeArchive, extractArchive, extractZipTree, rejectNonRegularFiles } from "./provider-runtime-archive";
-import { ProviderRuntimeFailure, runtimeIO, runtimeSync } from "./provider-runtime-effects";
+import {
+  assertSafeArchive,
+  extractArchive,
+  extractZipFiles,
+  extractZipTree,
+  rejectNonRegularFiles,
+} from "./provider-runtime-archive";
+import { ProviderRuntimeFailure, runtimeIO, runtimeSync, toProviderRuntimeFailure } from "./provider-runtime-effects";
 
 export type RuntimeTarget = "darwin-arm64" | "darwin-x64" | "linux-x64" | "linux-arm64" | "win32-x64";
 
@@ -67,7 +73,6 @@ export interface ProviderStageContext {
 }
 
 export interface ProviderRuntimeDescriptor {
-  readonly runtime: ManagedRuntimeId;
   spec(target: RuntimeTarget, lock: AgentRuntimeLock): RuntimeSpec;
   stage(context: ProviderStageContext): Effect.Effect<void, ProviderRuntimeFailure>;
   verify(root: string, spec: RuntimeSpec, lock: AgentRuntimeLock): Effect.Effect<void, ProviderRuntimeFailure>;
@@ -99,18 +104,12 @@ function clineTag(version: string): string {
   return `cli-v${version}`;
 }
 
-const KIMI_ARCHIVE_ROOT = "kimi";
+export function kimiAssetName(target: RuntimeTarget): string {
+  return `kimi-code-${target}.${target === "win32-x64" ? "zip" : "tar.gz"}`;
+}
 
-const KIMI_TARGETS: Record<RuntimeTarget, string> = {
-  "darwin-arm64": "aarch64-apple-darwin",
-  "darwin-x64": "x86_64-apple-darwin",
-  "linux-x64": "x86_64-unknown-linux-gnu",
-  "linux-arm64": "aarch64-unknown-linux-gnu",
-  "win32-x64": "x86_64-pc-windows-msvc",
-};
-
-export function kimiAssetName(version: string, target: RuntimeTarget): string {
-  return `kimi-${version}-${KIMI_TARGETS[target]}-onedir.${target === "win32-x64" ? "zip" : "tar.gz"}`;
+export function kimiTag(version: string): string {
+  return `%40moonshot-ai/kimi-code%40${version}`;
 }
 
 function pinnedHash(spec: RuntimeSpec, sha256: string): string | null {
@@ -141,6 +140,12 @@ interface NpmPackageCheck {
   mismatchError: string;
 }
 
+const removeTemporaryFolder = (path: string): Effect.Effect<void> =>
+  runtimeIO(() => rm(path, { recursive: true, force: true })).pipe(
+    Effect.retry({ times: 5, schedule: Schedule.spaced("200 millis") }),
+    Effect.ignore,
+  );
+
 const withNpmPackage = Effect.fn("ProviderRuntime.withNpmPackage")(function* (
   downloadedPath: string,
   staging: string,
@@ -167,7 +172,7 @@ const withNpmPackage = Effect.fn("ProviderRuntime.withNpmPackage")(function* (
           return yield* new ProviderRuntimeFailure({ cause: new Error(expected.mismatchError) });
         yield* fill(packageRoot);
       }),
-    () => runtimeIO(() => rm(extracted, { recursive: true, force: true })).pipe(Effect.orDie),
+    () => removeTemporaryFolder(extracted),
   );
 });
 
@@ -182,7 +187,6 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
   copilot: nativeProviderRuntime("copilot"),
   mistral: nativeProviderRuntime("mistral"),
   codex: {
-    runtime: "codex",
     spec: (target, lock) => {
       const artifact = lock.codex.artifacts[target];
       return {
@@ -219,7 +223,8 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
       spec: RuntimeSpec,
       lock: AgentRuntimeLock,
     ): Effect.fn.Return<void, ProviderRuntimeFailure> {
-      const manifest = JSON.parse(yield* runtimeIO(() => readFile(join(root, "codex-package.json"), "utf8")));
+      const text = yield* runtimeIO(() => readFile(join(root, "codex-package.json"), "utf8"));
+      const manifest = yield* runtimeSync(() => JSON.parse(text));
       if (!isDynamicRecord(manifest) || manifest.version !== lock.codex.version) {
         return yield* new ProviderRuntimeFailure({
           cause: new Error(sourceText("error.provider.codexVersionUnexpected")),
@@ -234,7 +239,6 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
     parseVersion: parseCodexVersion,
   },
   claude: {
-    runtime: "claude",
     spec: (target, lock) => {
       const artifact = lock.claude.artifacts[target];
       return {
@@ -303,16 +307,9 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
     ): Effect.fn.Return<void, ProviderRuntimeFailure> {
       const artifact = lock.claude.artifacts[spec.target];
       const executable = join(root, "bin", spec.executableName);
-      if (
-        (yield* sha256File(executable).pipe(Effect.mapError(({ cause }) => new ProviderRuntimeFailure({ cause })))) !==
-        artifact.binarySha256
-      )
+      if ((yield* sha256File(executable).pipe(toProviderRuntimeFailure)) !== artifact.binarySha256)
         return yield* new ProviderRuntimeFailure({ cause: new Error(sourceText("error.provider.claudeChecksum")) });
-      if (
-        (yield* sha256File(join(root, "LICENSE.md")).pipe(
-          Effect.mapError(({ cause }) => new ProviderRuntimeFailure({ cause })),
-        )) !== lock.claude.licenseSha256
-      ) {
+      if ((yield* sha256File(join(root, "LICENSE.md")).pipe(toProviderRuntimeFailure)) !== lock.claude.licenseSha256) {
         return yield* new ProviderRuntimeFailure({
           cause: new Error(sourceText("error.provider.claudeLicenseChecksum")),
         });
@@ -321,7 +318,6 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
     parseVersion: parseClaudeVersion,
   },
   opencode: {
-    runtime: "opencode",
     spec: (target, lock) => {
       const artifact = lock.opencode.artifacts[target];
       return {
@@ -393,7 +389,7 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
             yield* runtimeIO(() => writeFile(umbrellaPath, umbrella, { mode: 0o600 }));
             yield* withNpmPackage(
               umbrellaPath,
-              staging,
+              umbrellaRoot,
               {
                 name: license.name,
                 version: license.version,
@@ -404,7 +400,7 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
                 runtimeIO(() => copyFile(join(packageRoot, "LICENSE"), join(staging, "LICENSE"))),
             );
           }),
-        () => runtimeIO(() => rm(umbrellaRoot, { recursive: true, force: true })).pipe(Effect.orDie),
+        () => removeTemporaryFolder(umbrellaRoot),
       );
     }),
     verify: Effect.fn("ProviderRuntime.opencode.verify")(function* (
@@ -414,17 +410,10 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
     ): Effect.fn.Return<void, ProviderRuntimeFailure> {
       const artifact = lock.opencode.artifacts[spec.target];
       const executable = join(root, "bin", spec.executableName);
-      if (
-        (yield* sha256File(executable).pipe(Effect.mapError(({ cause }) => new ProviderRuntimeFailure({ cause })))) !==
-        artifact.binarySha256
-      ) {
+      if ((yield* sha256File(executable).pipe(toProviderRuntimeFailure)) !== artifact.binarySha256) {
         return yield* new ProviderRuntimeFailure({ cause: new Error(sourceText("error.provider.opencodeChecksum")) });
       }
-      if (
-        (yield* sha256File(join(root, "LICENSE")).pipe(
-          Effect.mapError(({ cause }) => new ProviderRuntimeFailure({ cause })),
-        )) !== lock.opencode.licenseSha256
-      ) {
+      if ((yield* sha256File(join(root, "LICENSE")).pipe(toProviderRuntimeFailure)) !== lock.opencode.licenseSha256) {
         return yield* new ProviderRuntimeFailure({
           cause: new Error(sourceText("error.provider.opencodeLicenseChecksum")),
         });
@@ -433,7 +422,6 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
     parseVersion: parseOpencodeVersion,
   },
   grok: {
-    runtime: "grok",
     spec: (target, lock) => {
       const artifact = lock.grok.artifacts[target];
       return {
@@ -488,24 +476,18 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
     ): Effect.fn.Return<void, ProviderRuntimeFailure> {
       const executable = join(root, "bin", spec.executableName);
       if (
-        (yield* sha256File(executable).pipe(Effect.mapError(({ cause }) => new ProviderRuntimeFailure({ cause })))) !==
-        lock.grok.artifacts[spec.target].assetSha256
+        (yield* sha256File(executable).pipe(toProviderRuntimeFailure)) !== lock.grok.artifacts[spec.target].assetSha256
       ) {
         return yield* new ProviderRuntimeFailure({ cause: new Error(sourceText("error.provider.grokChecksum")) });
       }
-      if (
-        (yield* sha256File(join(root, "LICENSE")).pipe(
-          Effect.mapError(({ cause }) => new ProviderRuntimeFailure({ cause })),
-        )) !== lock.grok.licenseSha256
-      ) {
+      if ((yield* sha256File(join(root, "LICENSE")).pipe(toProviderRuntimeFailure)) !== lock.grok.licenseSha256) {
         return yield* new ProviderRuntimeFailure({
           cause: new Error(sourceText("error.provider.grokLicenseChecksum")),
         });
       }
       if (
-        (yield* sha256File(join(root, "THIRD-PARTY-NOTICES")).pipe(
-          Effect.mapError(({ cause }) => new ProviderRuntimeFailure({ cause })),
-        )) !== lock.grok.noticesSha256
+        (yield* sha256File(join(root, "THIRD-PARTY-NOTICES")).pipe(toProviderRuntimeFailure)) !==
+        lock.grok.noticesSha256
       ) {
         return yield* new ProviderRuntimeFailure({
           cause: new Error(sourceText("error.provider.grokNoticesChecksum")),
@@ -516,7 +498,6 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
   },
   antigravity: nativeProviderRuntime("antigravity"),
   cursor: {
-    runtime: "cursor",
     spec: (target, lock) => {
       const artifact = lock.cursor.artifacts[target];
       return {
@@ -568,7 +549,7 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
       const files = Object.entries(lock.cursor.artifacts[spec.target].files);
       const hashes = yield* Effect.forEach(files, ([name]) => sha256File(join(root, "bin", name)), {
         concurrency: "unbounded",
-      }).pipe(Effect.mapError(({ cause }) => new ProviderRuntimeFailure({ cause })));
+      }).pipe(toProviderRuntimeFailure);
       if (files.some(([, sha256], index) => hashes[index] !== sha256)) {
         return yield* new ProviderRuntimeFailure({ cause: new Error(sourceText("error.provider.cursorChecksum")) });
       }
@@ -577,7 +558,6 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
     parseVersion: parseCursorManifestVersion,
   },
   cline: {
-    runtime: "cline",
     spec: (target, lock) => {
       const artifact = lock.cline.artifacts[target];
       return {
@@ -654,13 +634,9 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
       const artifact = lock.cline.artifacts[spec.target];
       const [executable, notices, license] = yield* Effect.all(
         [
-          sha256File(join(root, "bin", spec.executableName)).pipe(
-            Effect.mapError(({ cause }) => new ProviderRuntimeFailure({ cause })),
-          ),
-          sha256File(join(root, "THIRD_PARTY_NOTICES.txt")).pipe(
-            Effect.mapError(({ cause }) => new ProviderRuntimeFailure({ cause })),
-          ),
-          sha256File(join(root, "LICENSE")).pipe(Effect.mapError(({ cause }) => new ProviderRuntimeFailure({ cause }))),
+          sha256File(join(root, "bin", spec.executableName)).pipe(toProviderRuntimeFailure),
+          sha256File(join(root, "THIRD_PARTY_NOTICES.txt")).pipe(toProviderRuntimeFailure),
+          sha256File(join(root, "LICENSE")).pipe(toProviderRuntimeFailure),
         ],
         { concurrency: "unbounded" },
       );
@@ -675,7 +651,6 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
     parseVersion: parseClineVersion,
   },
   kimi: {
-    runtime: "kimi",
     spec: (target, lock) => {
       const artifact = lock.kimi.artifacts[target];
       return {
@@ -684,7 +659,7 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
         version: lock.kimi.version,
         packageVersion: lock.kimi.version,
         source: "lock",
-        url: `${lock.kimi.repository}/releases/download/${encodeURIComponent(lock.kimi.tag)}/${artifact.asset}`,
+        url: `${lock.kimi.repository}/releases/download/${kimiTag(lock.kimi.version)}/${artifact.asset}`,
         archiveDigest: { algorithm: "sha256", hex: artifact.assetSha256 },
         downloadBytes: artifact.downloadBytes,
         installedBytes: artifact.installedBytes,
@@ -699,17 +674,18 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
       downloadSmallFile,
     }: ProviderStageContext): Effect.fn.Return<void, ProviderRuntimeFailure> {
       const message = sourceText("error.provider.kimiArchivePath");
+      const bin = join(staging, "bin");
+      yield* runtimeIO(() => mkdir(bin, { recursive: true }));
       if (spec.target === "win32-x64") {
-        yield* extractZipTree(downloadedPath, staging, KIMI_ARCHIVE_ROOT, message);
+        yield* extractZipFiles(downloadedPath, bin, [spec.executableName], message);
       } else {
-        yield* assertSafeArchive(downloadedPath, [KIMI_ARCHIVE_ROOT], message, { links: true });
-        yield* extractArchive(downloadedPath, staging);
+        yield* assertSafeArchive(downloadedPath, [spec.executableName], message);
+        yield* extractArchive(downloadedPath, bin);
+        yield* rejectNonRegularFiles(bin);
+        yield* runtimeIO(() => chmod(join(bin, spec.executableName), 0o755));
       }
-      yield* rejectNonRegularFiles(staging, { links: true });
-      yield* runtimeIO(() => rename(join(staging, KIMI_ARCHIVE_ROOT), join(staging, "bin")));
-      yield* runtimeIO(() => access(join(staging, "bin", spec.executableName)));
       const license = yield* downloadSmallFile(
-        `${lock.kimi.repository}/raw/${encodeURIComponent(spec.version)}/LICENSE`,
+        `${lock.kimi.repository}/raw/${kimiTag(spec.version)}/LICENSE`,
         pinnedHash(spec, lock.kimi.licenseSha256),
       );
       yield* runtimeIO(() => writeFile(join(staging, "LICENSE"), license));
@@ -725,24 +701,25 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
       spec: RuntimeSpec,
       lock: AgentRuntimeLock,
     ): Effect.fn.Return<void, ProviderRuntimeFailure> {
-      const files = Object.entries(lock.kimi.artifacts[spec.target].files);
+      const legacy = spec.version === lock.kimi.legacy.version;
+      const release = legacy ? lock.kimi.legacy : lock.kimi;
+      const files = Object.entries(release.artifacts[spec.target].files);
       const paths = [...files.map(([name]) => join(root, "bin", ...name.split("/"))), join(root, "LICENSE")];
       const hashes = yield* Effect.forEach(paths, (path) => sha256File(path), { concurrency: "unbounded" }).pipe(
-        Effect.mapError(({ cause }) => new ProviderRuntimeFailure({ cause })),
+        toProviderRuntimeFailure,
       );
       if (files.some(([, sha256], index) => hashes[index] !== sha256)) {
         return yield* new ProviderRuntimeFailure({ cause: new Error(sourceText("error.provider.kimiChecksum")) });
       }
-      if (hashes[files.length] !== lock.kimi.licenseSha256)
+      if (hashes[files.length] !== release.licenseSha256)
         return yield* new ProviderRuntimeFailure({
           cause: new Error(sourceText("error.provider.kimiLicenseChecksum")),
         });
-      yield* rejectNonRegularFiles(join(root, "bin"), { links: true });
+      yield* rejectNonRegularFiles(join(root, "bin"), { links: legacy });
     }),
     parseVersion: parseKimiVersion,
   },
   bun: {
-    runtime: "bun",
     spec: (target, lock) => {
       const artifact = lock.bun.artifacts[target];
       return {
@@ -812,16 +789,9 @@ const PROVIDER_RUNTIME_DESCRIPTORS: Record<ManagedRuntimeId, ProviderRuntimeDesc
     ): Effect.fn.Return<void, ProviderRuntimeFailure> {
       const artifact = lock.bun.artifacts[spec.target];
       const executable = join(root, "bin", spec.executableName);
-      if (
-        (yield* sha256File(executable).pipe(Effect.mapError(({ cause }) => new ProviderRuntimeFailure({ cause })))) !==
-        artifact.binarySha256
-      )
+      if ((yield* sha256File(executable).pipe(toProviderRuntimeFailure)) !== artifact.binarySha256)
         return yield* new ProviderRuntimeFailure({ cause: new Error(sourceText("error.provider.bunChecksum")) });
-      if (
-        (yield* sha256File(join(root, "LICENSE.md")).pipe(
-          Effect.mapError(({ cause }) => new ProviderRuntimeFailure({ cause })),
-        )) !== lock.bun.licenseSha256
-      ) {
+      if ((yield* sha256File(join(root, "LICENSE.md")).pipe(toProviderRuntimeFailure)) !== lock.bun.licenseSha256) {
         return yield* new ProviderRuntimeFailure({ cause: new Error(sourceText("error.provider.bunLicenseChecksum")) });
       }
       const [bun, bunx] = yield* Effect.all(

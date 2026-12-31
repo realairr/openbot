@@ -72,6 +72,7 @@ export function providerVersionLabel(
 }
 
 function versionTransition(version: string | null, availableVersion: string | null, text: UpdateText): string {
+  if (availableVersion === null) return formatVersion(version, text);
   return `${formatVersion(version, text)} → ${formatVersion(availableVersion, text)}`;
 }
 
@@ -105,6 +106,12 @@ function clampProgress(progress: number | null): number {
   return Math.round(Math.max(0, Math.min(100, progress ?? 0)));
 }
 
+const SILENT_UPDATE_PROVIDERS: ReadonlySet<AgentProviderId> = new Set(["antigravity"]);
+
+export function providerAnnouncesUpdate(provider: AgentProviderId): boolean {
+  return !SILENT_UPDATE_PROVIDERS.has(provider);
+}
+
 export function providerUpdatesToAnnounce(previous: ProviderUpdate[], next: ProviderUpdate[]): ProviderUpdate[] {
   const announced = new Map<AgentProviderId, string>();
   for (const update of previous) {
@@ -114,6 +121,7 @@ export function providerUpdatesToAnnounce(previous: ProviderUpdate[], next: Prov
   }
   return next.filter(
     (update) =>
+      providerAnnouncesUpdate(update.provider) &&
       providerUpdateAvailable(update.runtime, update.availableVersion) &&
       announced.get(update.provider) !== update.availableVersion,
   );

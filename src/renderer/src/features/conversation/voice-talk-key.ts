@@ -9,46 +9,32 @@ import {
   type TalkKeyPlatform,
 } from "@openbot/ui/features/conversation/talk-key";
 import { createSignal } from "solid-js";
-import { currentDevicePlatform } from "../../send-shortcut-preference";
+import { createShortcutPreference, currentDevicePlatform } from "../../send-shortcut-preference";
 
-const VOICE_TALK_KEY_STORAGE_KEY = "openbot:voice-talk-key";
-
-let unsavedPreference: TalkKey | null | undefined;
-
-function readVoiceTalkKey(): TalkKey | null {
-  if (unsavedPreference !== undefined) return unsavedPreference;
-  try {
-    return parseTalkKey(window.localStorage.getItem(VOICE_TALK_KEY_STORAGE_KEY));
-  } catch {
-    return null;
-  }
+function talkPreference(key: string) {
+  return createShortcutPreference(
+    key,
+    parseTalkKey,
+    (key) => (key === null ? null : serializeTalkKey(key)),
+    import.meta.hot,
+  );
 }
+const preferences = {
+  voice: talkPreference("openbot:voice-talk-key"),
+  glide: talkPreference("openbot:glide-talk-key"),
+  wisper: talkPreference("openbot:wisper-talk-key"),
+};
 
-function writeVoiceTalkKey(key: TalkKey | null): void {
-  try {
-    if (key) window.localStorage.setItem(VOICE_TALK_KEY_STORAGE_KEY, serializeTalkKey(key));
-    else window.localStorage.removeItem(VOICE_TALK_KEY_STORAGE_KEY);
-    unsavedPreference = undefined;
-  } catch {
-    unsavedPreference = key;
+export function defaultScopeTalkKey(platform: TalkKeyPlatform, scope: keyof typeof preferences): TalkKey {
+  if (scope === "wisper") {
+    if (platform === "darwin") return { ctrl: false, alt: true, shift: true, meta: false, code: null };
+    if (platform === "linux") return { ctrl: true, alt: true, shift: false, meta: false, code: "Space" };
+    return { ctrl: true, alt: true, shift: false, meta: false, code: null };
   }
+  return defaultTalkKey(platform);
 }
-
-const [savedTalkKey, setSavedTalkKey] = createSignal<TalkKey | null>(readVoiceTalkKey());
 const [keyLayout, setKeyLayout] = createSignal<KeyLayout | undefined>(undefined);
 let layoutAsked = false;
-
-function readStorageIntoSignal(event: StorageEvent): void {
-  if (event.key !== null && event.key !== VOICE_TALK_KEY_STORAGE_KEY) return;
-  setSavedTalkKey(readVoiceTalkKey());
-}
-
-if (typeof window !== "undefined") {
-  window.addEventListener("storage", readStorageIntoSignal);
-  import.meta.hot?.dispose(() => {
-    window.removeEventListener("storage", readStorageIntoSignal);
-  });
-}
 
 function askKeyLayout(): void {
   if (layoutAsked || !("keyboard" in navigator)) return;
@@ -70,16 +56,52 @@ function askKeyLayout(): void {
     .catch(() => undefined);
 }
 
-export function useVoiceTalkKey(appPlatform?: () => TalkKeyPlatform | undefined): () => TalkKeyBinding {
+export function useVoiceTalkKey(
+  appPlatform?: () => TalkKeyPlatform | undefined,
+  scope: keyof typeof preferences = "voice",
+): () => TalkKeyBinding {
   askKeyLayout();
   return () => {
     const platform = appPlatform?.() ?? currentDevicePlatform();
-    return { key: savedTalkKey() ?? defaultTalkKey(platform), platform, layout: keyLayout() };
+    return { key: preferences[scope].mode() ?? defaultScopeTalkKey(platform, scope), platform, layout: keyLayout() };
   };
 }
 
-export function setVoiceTalkKey(key: TalkKey | null, platform: TalkKeyPlatform): void {
-  const saved = key && !sameTalkKey(key, defaultTalkKey(platform)) ? key : null;
-  writeVoiceTalkKey(saved);
-  setSavedTalkKey(saved);
+export function setVoiceTalkKey(
+  key: TalkKey | null,
+  platform: TalkKeyPlatform,
+  scope: keyof typeof preferences = "voice",
+): void {
+  const saved = key && !sameTalkKey(key, defaultScopeTalkKey(platform, scope)) ? key : null;
+  preferences[scope].save(saved);
+}
+
+const FN_KEY_POLL_MS = 25;
+
+export function watchDesktopFnKey(onChange: (down: boolean) => void): () => void {
+  const readFnKey = window.openbot?.wisper?.fnKeyDown;
+  if (!readFnKey) return () => undefined;
+  let active = true;
+  let inFlight = false;
+  let wasDown = false;
+  const poll = () => {
+    if (!active || inFlight) return;
+    inFlight = true;
+    void readFnKey()
+      .then((down) => {
+        if (!active || down === wasDown) return;
+        wasDown = down;
+        onChange(down);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        inFlight = false;
+      });
+  };
+  poll();
+  const timer = setInterval(poll, FN_KEY_POLL_MS);
+  return () => {
+    active = false;
+    clearInterval(timer);
+  };
 }

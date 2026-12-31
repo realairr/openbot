@@ -1,33 +1,28 @@
-import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { join, resolve } from "node:path";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import type { SQLInputValue } from "node:sqlite";
 import { ACCOUNT_BOOKMARK_HEADER } from "@openbot/contracts/account-bookmark";
-import { plugin } from "bun";
 import { Schema } from "effect";
-import { sqliteD1 } from "./sqlite-d1";
+import { createChecks, reportChecks } from "./e2e-checks";
+import { bookmarkAt, type Instance, ReplicatedWorld, replicatedD1, WRITE_SQL } from "./replicated-d1";
+import { ticketKeys, tokenHash } from "./test-keys";
+import { type LoadedRoute, mockWorkerModules, type RouteHandler } from "./worker-modules";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
-const OUT = join(ROOT, ".openbot-build", process.env.WORKER_ISOLATE_REUSE_REPORT ?? "worker-isolate-reuse-e2e");
-const MIGRATIONS = join(ROOT, "apps", "auth-api", "migrations");
+const OUT = join(ROOT, ".openbot-build", "worker-isolate-reuse-e2e");
 const API = "https://account.openbot.test";
 const NOW = Date.now();
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TOKEN = "account-session-token-0001";
 const MACHINE_TOKEN = "host-machine-token-0001";
 const SESSION = "remote-session-1";
-const WRITE_SQL = /^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/iu;
 const AUTH_SQL = /\b(auth_sessions|auth_session_changes|users)\b/u;
+const activeBatch = new AsyncLocalStorage<number>();
 const AUTH_WEBHOOK_URL = "https://signal.openbot.test/v1/auth-events";
 const SECOND_SESSION = "remote-session-2";
 
-const checks: { name: string; passed: boolean; detail?: unknown }[] = [];
-function check(name: string, passed: boolean, detail?: unknown) {
-  checks.push({ name, passed, ...(detail === undefined ? {} : { detail }) });
-}
+const { checks, check } = createChecks();
 
-type Instance = "primary" | "replica";
 interface Query {
   instance: Instance;
   write: boolean;
@@ -35,138 +30,34 @@ interface Query {
   sql: string;
 }
 
-function tokenHash(token: string): string {
-  return createHash("sha256").update(token).digest("base64url");
-}
-
-function bookmarkAt(version: number): string {
-  return `${version.toString(16).padStart(8, "0")}-00000000-00000000-${"0".repeat(32)}`;
-}
-
-function versionOf(bookmark: string): number {
-  return Number.parseInt(bookmark.slice(0, 8), 16);
-}
-
-function sqlValue(value: unknown): SQLInputValue {
-  if (value === null || typeof value === "string" || typeof value === "number") return value;
-  throw new Error("Invalid binding");
-}
-
-function migratedDatabase(): DatabaseSync {
-  const database = new DatabaseSync(":memory:");
-  database.exec("PRAGMA foreign_keys = ON");
-  for (const name of readdirSync(MIGRATIONS).sort()) database.exec(readFileSync(join(MIGRATIONS, name), "utf8"));
-  return database;
-}
-
-class World {
-  readonly primary = migratedDatabase();
-  readonly replica = migratedDatabase();
-  primaryVersion = 1;
-  replicaVersion = 1;
+class World extends ReplicatedWorld {
   batches = 0;
-  activeBatch: number | null = null;
   gate: ((sql: string, values: readonly SQLInputValue[]) => Promise<void>) | null = null;
   readonly queries: Query[] = [];
-
-  both(sql: string, ...values: SQLInputValue[]): void {
-    this.primary.prepare(sql).run(...values);
-    this.replica.prepare(sql).run(...values);
-  }
-
-  primaryOnly(sql: string, ...values: SQLInputValue[]): void {
-    this.primary.prepare(sql).run(...values);
-    this.primaryVersion += 1;
-  }
-
-  replicaOnly(sql: string, ...values: SQLInputValue[]): void {
-    this.replica.prepare(sql).run(...values);
-  }
 }
 
 let world = new World();
 
-function statement(
-  sql: string,
-  values: SQLInputValue[],
-  pick: (write: boolean) => Instance,
-  advance: (instance: Instance) => void,
-): D1PreparedStatement {
-  const execute = async <T>(call: (prepared: D1PreparedStatement) => Promise<T>): Promise<T> => {
-    await world.gate?.(sql, values);
-    const write = WRITE_SQL.test(sql);
-    const instance = pick(write);
+async function batch<T>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]> {
+  world.batches += 1;
+  return activeBatch.run(world.batches, async () => {
+    const results: D1Result<T>[] = [];
+    for (const entry of statements) results.push(await entry.all<T>());
+    return results;
+  });
+}
+
+const DB = replicatedD1(() => world, {
+  batch,
+  gate: (sql, values) => world.gate?.(sql, values),
+  record: (instance, write, sql) =>
     world.queries.push({
       instance,
       write,
-      batch: world.activeBatch,
+      batch: activeBatch.getStore() ?? null,
       sql: sql.trim().replace(/\s+/gu, " ").slice(0, 70),
-    });
-    const result = await call(
-      sqliteD1(instance === "primary" ? world.primary : world.replica)
-        .prepare(sql)
-        .bind(...values),
-    );
-    if (write) world.primaryVersion += 1;
-    advance(instance);
-    return result;
-  };
-  return {
-    bind: (...input: unknown[]) => statement(sql, input.map(sqlValue), pick, advance),
-    first<T>(column?: string): Promise<T | null> {
-      return execute((prepared) => (column === undefined ? prepared.first<T>() : prepared.first<T>(column)));
-    },
-    all: <T>() => execute((prepared) => prepared.all<T>()),
-    run: <T>() => execute((prepared) => prepared.run<T>()),
-    raw: () => {
-      throw new Error("Unused raw");
-    },
-  };
-}
-
-async function batch<T>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]> {
-  world.batches += 1;
-  world.activeBatch = world.batches;
-  const results: D1Result<T>[] = [];
-  try {
-    for (const entry of statements) results.push(await entry.all<T>());
-  } finally {
-    world.activeBatch = null;
-  }
-  return results;
-}
-
-function session(constraint: string): D1DatabaseSession {
-  let bookmark: string | null = constraint.startsWith("first-") ? null : constraint;
-  const pick = (write: boolean): Instance => {
-    if (write || constraint === "first-primary") return "primary";
-    if (bookmark === null) return "replica";
-    return world.replicaVersion >= versionOf(bookmark) ? "replica" : "primary";
-  };
-  const advance = (instance: Instance) => {
-    const reached = bookmarkAt(instance === "primary" ? world.primaryVersion : world.replicaVersion);
-    if (bookmark === null || reached > bookmark) bookmark = reached;
-  };
-  return {
-    prepare: (sql) => statement(sql, [], pick, advance),
-    batch,
-    getBookmark: () => bookmark,
-  };
-}
-
-const DB: D1Database = {
-  prepare: (sql) =>
-    statement(
-      sql,
-      [],
-      () => "primary",
-      () => undefined,
-    ),
-  batch,
-  exec: () => Promise.reject(new Error("Unused")),
-  withSession: (constraint) => session(constraint ?? "first-unconstrained"),
-  dump: () => Promise.reject(new Error("Unused")),
-};
+    }),
+});
 
 const bucket = {
   get: async () => null,
@@ -174,11 +65,7 @@ const bucket = {
   delete: async () => undefined,
 };
 const limiter = { limit: async () => ({ success: true }) };
-const keyPair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-const privateJwk = JSON.stringify({ ...(await crypto.subtle.exportKey("jwk", keyPair.privateKey)), kid: "ticket-1" });
-const publicJwks = JSON.stringify({
-  keys: [{ ...(await crypto.subtle.exportKey("jwk", keyPair.publicKey)), kid: "ticket-1" }],
-});
+const keys = await ticketKeys();
 const env = {
   DB,
   AVATARS: bucket,
@@ -193,13 +80,11 @@ const env = {
   STRIPE_SECRET_KEY: "sk_test_isolate_reuse",
   REMOTE_SIGNAL_URL: "wss://signal.openbot.test",
   REMOTE_SIGNAL_HOMES: "eu=wss://eu.signal.openbot.test,us=wss://us.signal.openbot.test",
-  REMOTE_TICKET_KEY_ID: "ticket-1",
-  REMOTE_TICKET_PRIVATE_JWK: privateJwk,
-  REMOTE_TICKET_PUBLIC_JWKS: publicJwks,
+  ...keys,
   SLACK_ROUTE_KEY_ID: "ticket-1",
-  SLACK_ROUTE_PRIVATE_JWK: privateJwk,
+  SLACK_ROUTE_PRIVATE_JWK: keys.REMOTE_TICKET_PRIVATE_JWK,
   DISCORD_ROUTE_KEY_ID: "ticket-1",
-  DISCORD_ROUTE_PRIVATE_JWK: privateJwk,
+  DISCORD_ROUTE_PRIVATE_JWK: keys.REMOTE_TICKET_PRIVATE_JWK,
   TELEGRAM_BOT_ID: "123456",
   REMOTE_AUTH_WEBHOOK_URL: AUTH_WEBHOOK_URL,
   REMOTE_AUTH_WEBHOOK_SECRET: "auth-webhook-secret-0001",
@@ -224,7 +109,7 @@ const parseJson = JSON.parse.bind(JSON);
 Object.defineProperty(JSON, "parse", {
   configurable: true,
   value: (...input: Parameters<typeof parseJson>) => {
-    if (input[0] === publicJwks) jwksParses += 1;
+    if (input[0] === keys.REMOTE_TICKET_PUBLIC_JWKS) jwksParses += 1;
     return parseJson(...input);
   },
 });
@@ -245,29 +130,13 @@ Object.defineProperty(subtle, "importKey", {
   },
 });
 
-plugin({
-  name: "worker-route-modules",
-  setup(build) {
-    build.module("cloudflare:workers", () => ({
-      exports: {
-        env,
-        waitUntil: (promise: Promise<unknown>) => {
-          scheduledWork.push(promise.catch(() => undefined));
-        },
-      },
-      loader: "object",
-    }));
-    build.module("@tanstack/solid-router", () => ({
-      exports: { createFileRoute: (path: string) => (options: unknown) => ({ path, options }) },
-      loader: "object",
-    }));
+mockWorkerModules({
+  env,
+  waitUntil: (promise: Promise<unknown>) => {
+    scheduledWork.push(promise.catch(() => undefined));
   },
 });
 
-type Handler = (input: { request: Request; params: Record<string, string> }) => Promise<Response>;
-interface LoadedRoute {
-  Route: { options: { server: { handlers: Record<string, Handler> } } };
-}
 const SRC = join(ROOT, "apps", "auth-api", "src");
 const sessionTicket: LoadedRoute = await import(join(SRC, "routes/v2/remote/sessions/$sessionId/ticket.ts"));
 const slackRoute: LoadedRoute = await import(join(SRC, "routes/v2/remote/hosts/$hostId/slack-route.ts"));
@@ -302,7 +171,7 @@ Object.defineProperty(requireWorkerBindings(env), "STORE_REVIEW_EMAIL", {
   },
 });
 
-function handlerOf(route: LoadedRoute, method: string): Handler {
+function handlerOf(route: LoadedRoute, method: string): RouteHandler {
   const handler = route.Route.options.server.handlers[method];
   if (!handler) throw new Error(`Missing ${method} handler`);
   return handler;
@@ -348,8 +217,6 @@ const Body = Schema.Struct({
       }),
     ),
   ),
-  user: Schema.optional(Schema.Struct({ id: Schema.String })),
-  hosts: Schema.optional(Schema.Array(Schema.Struct({ hostId: Schema.String }))),
 });
 
 interface Counts {
@@ -367,6 +234,7 @@ interface Counts {
 }
 
 interface Outcome {
+  creditReadRounds?: number[];
   status: number;
   code: string | null;
   bookmark: string | null;
@@ -438,6 +306,39 @@ function bearer(bookmark: string | null = null): Record<string, string> {
 
 function creditsRequest(bookmark: string | null = null) {
   return send("/v1/me/credits", { headers: bearer(bookmark) });
+}
+
+async function measuredCreditsRequest(bookmark: string | null = null): Promise<Outcome> {
+  const creditReadRounds: number[] = [];
+  let pending: Promise<void> | null = null;
+  let started = 0;
+  world.gate = async (sql) => {
+    if (WRITE_SQL.test(sql) || AUTH_SQL.test(sql)) return;
+    started += 1;
+    pending ??= new Promise<void>((resolve) => {
+      setImmediate(() => {
+        creditReadRounds.push(started);
+        started = 0;
+        pending = null;
+        resolve();
+      });
+    });
+    await pending;
+  };
+  try {
+    return { ...(await creditsRequest(bookmark)), creditReadRounds };
+  } finally {
+    world.gate = null;
+  }
+}
+
+function twoCreditReadRounds(result: Outcome): boolean {
+  return (
+    result.counts.accountRoundTrips === 4 &&
+    result.creditReadRounds?.length === 2 &&
+    result.creditReadRounds[0] === 3 &&
+    result.creditReadRounds[1] === 1
+  );
 }
 
 function ticketRequest() {
@@ -553,18 +454,18 @@ function creditsAre(
 
 async function creditCases() {
   world = seededWorld();
-  const valid = record("credits: valid session with the welcome grant", await creditsRequest());
+  const valid = record("credits: valid session with the welcome grant", await measuredCreditsRequest());
   check(
     "credits: a valid session gets the exact balances",
     creditsAre(valid, { balance: 65, welcome: 10, servers: SERVER }),
     valid,
   );
   check(
-    "credits: the account reads use two round trips (main, then billing server balances) and no welcome-grant SELECT",
-    valid.counts.accountRoundTrips === 2 &&
+    "credits: three reads run in parallel before the server balances read with no welcome-grant SELECT",
+    twoCreditReadRounds(valid) &&
       valid.counts.primaryWrites === 0 &&
       !valid.queries.some((query) => query.includes("SELECT 1 AS issued FROM credit_grants")),
-    valid.counts,
+    { counts: valid.counts, rounds: valid.creditReadRounds },
   );
   check("credits: the route builds no control plane", valid.counts.controlPlaneBuilds === 0, valid.counts);
 
@@ -575,13 +476,13 @@ async function creditCases() {
     creditsAre(first, { balance: 65, welcome: 10, servers: SERVER }) && first.counts.primaryWrites === 3,
     first,
   );
-  const second = record("credits: second visit after the welcome grant", await creditsRequest(first.bookmark));
+  const second = record("credits: second visit after the welcome grant", await measuredCreditsRequest(first.bookmark));
   check(
-    "credits: the next visit with the returned bookmark writes nothing and uses two account round trips",
+    "credits: the next visit with the returned bookmark writes nothing and uses two rounds of reads",
     first.bookmark !== null &&
       creditsAre(second, { balance: 65, welcome: 10, servers: SERVER }) &&
       second.counts.primaryWrites === 0 &&
-      second.counts.accountRoundTrips === 2,
+      twoCreditReadRounds(second),
     second,
   );
   const noBookmark = record("credits: next visit with no bookmark on a stale replica", await creditsRequest());
@@ -880,14 +781,4 @@ try {
   check("scenario", false, { error: error instanceof Error ? (error.stack ?? error.message) : String(error) });
 }
 
-await mkdir(OUT, { recursive: true });
-const report = {
-  passed: checks.length > 0 && checks.every((entry) => entry.passed),
-  stripeCalls,
-  checks,
-  results,
-};
-await writeFile(join(OUT, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
-for (const entry of checks) console.log(`${entry.passed ? "PASS" : "FAIL"} ${entry.name}`);
-console.log(`Report: ${join(OUT, "report.json")}`);
-if (!report.passed) process.exitCode = 1;
+if (!(await reportChecks(OUT, checks, { fields: { stripeCalls, results } }))) process.exitCode = 1;

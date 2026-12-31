@@ -12,7 +12,8 @@ export const messages = defineMessages("server", {
   "server.links.pair": "{first} and {second}",
   "server.links.linking": "Linking…",
   "server.links.linked": "Linked. Agents on each server can use all MCP tools of the other.",
-  "server.links.waiting": "Links when {name} is online",
+  "server.links.unchecked":
+    "Linked on {saved}. {name} cannot be checked now. If this row later shows “Not linked”, link the servers again.",
   "server.links.isAsleep": "{name} is asleep",
   "server.links.notLinked": "Not linked",
   "server.links.switchPair": "Link {first} and {second}",
@@ -21,6 +22,7 @@ export const messages = defineMessages("server", {
   "server.mcp.tasks": "Send tasks and read replies",
   "server.mcp.control": "Stop, close and reopen tasks",
   "server.mcp.files": "Task files",
+  "server.mcp.apps": "Use agents' connected apps",
   "server.mcp.publish": "Publish named tools",
   "server.mcp.delegate": "Delegate work to one more server",
   "server.mcp.routines": "Routines",
@@ -34,6 +36,7 @@ export const messages = defineMessages("server", {
   "server.mcp.admin": "Server administration",
   "server.mcp.tasksShort": "Tasks",
   "server.mcp.controlShort": "Task control",
+  "server.mcp.appsShort": "Apps",
   "server.mcp.publishShort": "Named tools",
   "server.mcp.delegateShort": "Delegate",
   "server.mcp.adminShort": "Administration",
@@ -44,7 +47,11 @@ export const messages = defineMessages("server", {
   "server.mcp.copyUrl": "Copy URL",
   "server.mcp.copyConfig": "Copy stdio configuration",
   "server.mcp.keyHint": "Copy the key now. Use it as the bearer token for this URL. You cannot see it again.",
-  "server.mcp.remoteKey": "Use the public HTTPS address for this key",
+  "server.mcp.place": "Where the app runs",
+  "server.mcp.placeLocal": "On this server's computer",
+  "server.mcp.placeLocalHint": "Uses a local address. Other computers cannot connect.",
+  "server.mcp.placeRemote": "On another computer or in the cloud",
+  "server.mcp.relayHint": "Requests and replies pass through OpenBot. OpenBot does not store them.",
   "server.mcp.config": "App configuration",
   "server.mcp.link": "One-time invitation",
   "server.mcp.private": "Copy this now. Keep it private and share it only with the intended recipient.",
@@ -56,7 +63,7 @@ export const messages = defineMessages("server", {
   "server.mcp.selectAll": "Select all",
   "server.mcp.agentLimit": "Select up to {limit} agents for this key.",
   "server.mcp.permissions": "Permissions",
-  "server.mcp.more": "More options",
+  "server.mcp.more": "Channels, routines and more",
   "server.mcp.less": "Fewer options",
   "server.mcp.resources": "Resource IDs, separated by commas",
   "server.mcp.redirect": "OAuth redirect URI (optional)",
@@ -86,12 +93,24 @@ export const messages = defineMessages("server", {
   "server.connection.planHint": "Open account settings to check the server plan.",
   "server.connection.loadingHint": "You can select another server while this one loads.",
   "server.connection.cachedHint": "Loaded content and drafts are kept. Server actions will resume after reconnection.",
+  "server.connection.waitingMessages": {
+    one: "{count} message will be sent when {name} is back.",
+    other: "{count} messages will be sent when {name} is back.",
+  },
+  "server.connection.editWaiting": "Move to drafts",
+  "server.connection.offlineReason":
+    "The computer is probably asleep or turned off, or OpenBot is closed on it. OpenBot connects again automatically when it is back.",
+  "server.connection.offlineOwnerStep":
+    "If it is a Mac or a Windows computer, turn on “{setting}” in its OpenBot settings. Also make sure that “{publish}” is on.",
+  "server.connection.offlineMemberStep": "If it stays offline, ask its owner to start it.",
+  "server.connection.lastOnline": "Last online: {time}",
   "server.connection.computerOffline":
     "{name} is offline. Make sure that its computer is on, OpenBot is open, and Publish this server is on in Server settings > Members.",
   "server.connection.conversationFailed": "The conversation could not load. Try again.",
   "server.connection.panelsFailed": "Some workspace panels could not load. Try again.",
   "server.connection.retry": "Retry",
   "server.connection.manage": "Open settings",
+  "server.connection.switchAccount": "Switch account",
   "server.connection.restored": "Connection to {name} restored",
   "server.connection.details": "Details",
 
@@ -161,8 +180,8 @@ export const messages = defineMessages("server", {
   "server.add.use.work": "Work",
   "server.add.license.people": "People at work",
   "server.add.license.minimum": {
-    one: "{count} person uses your servers now, so you cannot choose fewer.",
-    other: "{count} people use your servers now, so you cannot choose fewer.",
+    one: "{count} license is assigned now, so you cannot choose fewer.",
+    other: "{count} licenses are assigned now, so you cannot choose fewer.",
   },
   "server.add.license.bundle": "Bundle −{percent}%",
   "server.add.license.included": "Includes {license}",
@@ -191,6 +210,8 @@ export const messages = defineMessages("server", {
     "OpenBot stops the server and moves its agents, chats and files to the trash.",
   "server.local.deleteDefaultDescription":
     "OpenBot restarts. It keeps the database, chats and agent folders for 30 days, then moves them to the system Trash. Shared files, downloads and other servers stay in place.",
+  "server.local.deleteSharedDescription":
+    "OpenBot restarts and removes this server from your account. Another account on this computer still uses it, so the agents, chats and files stay on this computer.",
   "server.local.pairingHost": "Mobile Connect uses {name}.",
   "server.local.pairingUnavailable": "Select a server you own to pair a phone, or sign in on your phone.",
   "server.local.deletedDefault": "Deleted local server",
@@ -198,6 +219,10 @@ export const messages = defineMessages("server", {
   "server.local.restore": "Restore server",
   "server.local.restoreDescription":
     "OpenBot restores the local files and restarts. You may need to invite members again.",
+  "server.local.leftDescription":
+    "Another account on this computer still uses the agents, chats and files of this server. You can add the server to your account again.",
+  "server.local.rejoinDescription":
+    "OpenBot shows this server in your account again and restarts. You may need to invite members again.",
   "server.local.discard": "Move to Trash",
   "server.local.discardDescription":
     "OpenBot will move the files to the system Trash now. You will no longer be able to restore this server in OpenBot.",
@@ -448,6 +473,10 @@ export const messages = defineMessages("server", {
   "server.settings.experimentalCrm": "CRM",
   "server.settings.experimentalCrmDescription":
     "Show the CRM page to owners and admins, let agents read the CRM, and sync Stripe. When you turn it off, the data stays.",
+  "server.settings.appStudio": "App Studio",
+  "server.settings.appStudioDescription":
+    "Show App Studio to all members of this server. They can make apps by chat. When you turn it off, the apps stay. Members on other computers see the change when they connect again.",
+  "server.settings.appStudioLoadFailed": "Could not load the App Studio setting of this server.",
   "server.settings.backgroundCompaction": "Background compaction",
   "server.settings.backgroundCompactionDescription":
     "Claude and Pi agents prepare a compaction while they work, so a long chat does not wait for it. Each prepared compaction is one more model call.",
@@ -577,7 +606,7 @@ export const messages = defineMessages("server", {
   "server.settings.turnLimitsLoadFailed": "Could not load the thread limits of this server.",
   "server.settings.agentTaskLimit": "Parallel threads per agent",
   "server.settings.agentTaskLimitDescription":
-    "How many threads each agent can run at the same time when the agent has no limit of its own.",
+    "How many threads each agent can run at the same time when the agent has no limit of its own. Above 8, an agent can also start more threads by itself.",
   "server.settings.agentTaskLimitDefault": "Default ({count})",
   "server.settings.agentLimit": "Agents on this server",
   "server.settings.agentLimitDescription": {
@@ -602,6 +631,9 @@ export const messages = defineMessages("server", {
   "server.settings.memoryReviewOff": "Off",
   "server.settings.memoryReviewTurns": { one: "Every {count} turn", other: "Every {count} turns" },
   "server.settings.memoryReviewLoadFailed": "Could not load the memory review setting.",
+  "server.settings.skillLimit": "Skills per agent",
+  "server.settings.skillLimitDescription": "How many skills each agent on this server can have.",
+  "server.settings.skillLimitLoadFailed": "Could not load the skill limit of this server.",
   "server.settings.skillLearning": "Skill learning",
   "server.settings.skillLearningDescription": "Whether agents on this server save what they learn as skills.",
   "server.settings.skillLearningAutomatic": "Automatic",
@@ -620,6 +652,7 @@ export const messages = defineMessages("server", {
     "Changes to the members, roles and agent access of this server, newest first. The host keeps the newest 500 changes.",
   "server.settings.remoteOnline": "The host is online. Publication is controlled by its owner.",
   "server.settings.remoteOffline": "The host is offline. Publication is controlled by its owner.",
+  "server.settings.thisComputerPublication": "OpenBot publishes the servers on this computer while you are signed in.",
   "server.settings.reachable": "Reachable online. Only invited people can sign in.",
   "server.settings.notReachable": "Not reachable online. Existing members and invitations remain.",
   "server.settings.notPublished": "Not reachable online.",
@@ -636,14 +669,24 @@ export const messages = defineMessages("server", {
   "server.settings.hostKeyChanged": "Last change",
   "server.settings.hostKeyChangedDescription": "{date}. The previous key and the new key both signed this change.",
   "server.settings.hostKeyOwnerOnly": "Only the owner can change the server key.",
+  "server.settings.newServerTitle": "Make this a new server",
+  "server.settings.newServerDescription":
+    "Use this when this computer was copied from another computer, for example with Migration Assistant, and the two computers do not see each other’s server.",
+  "server.settings.newServerAction": "Make new server",
+  "server.settings.newServerConfirmTitle": "Make this computer a new server?",
+  "server.settings.newServerConfirmDescription":
+    "This computer gets a new server identity. Its agents, chats and files stay here. The old server stays on the other computer with its members, invitations, credits, published sites, webhook links, links to other servers, and Slack, Discord and Telegram connections. On the new server, invite people, publish sites and connect servers and chat apps again.",
+  "server.settings.newServerDone": "This computer is now a new server",
   "server.settings.removeTitle": "Remove server",
   "server.settings.removeDescription":
     "Remove this server from the account service for all members. Use this when its computer is no longer available.",
   "server.settings.removeConfirmTitle": "Remove {name}?",
   "server.settings.removeConfirmDescription":
-    "This removes the server from the account service for all members and ends remote access. Files and chats on its computer stay intact. To use it again, register it from that computer.",
+    "This removes the server from your account on all your devices and for all members, and ends remote access. Files and chats on its computer stay intact. To use it again, turn on Publish this server in Server settings > Members in the OpenBot app on that computer. If that computer has no OpenBot window, run openbot mobile-connect there. Other members need a new invitation.",
   "server.settings.removing": "Removing…",
   "server.settings.removedTitle": "Removed {name}",
+  "server.settings.removedDescription":
+    "To use it again, turn on Publish this server in Server settings > Members in the OpenBot app on its computer. If that computer has no OpenBot window, run openbot mobile-connect there.",
   "server.settings.leaveTitle": "Leave server",
   "server.settings.leaveDescription":
     "Remove this server from your server list. The server and its other members stay.",
@@ -751,6 +794,21 @@ export const messages = defineMessages("server", {
   "server.invite.description":
     "Single-use invitations expire after 24 hours. A permanent link never expires and works for anyone who has it.",
   "server.invite.method": "Invitation method",
+  "server.organization.owner": "This server belongs to {name}",
+  "server.organization.access": "Only people with a license can join.",
+  "server.organization.inviteDescription":
+    "Single-use invitations expire after 24 hours. A permanent link never expires.",
+  "server.organization.emailHint":
+    "Only the owner or an admin of the organization can invite a person with no license. They get an unused license.",
+  "server.organization.linkHint":
+    "Only people who already have a license can join with a link. To give a person a license, invite them by email.",
+  "server.organization.guest": "Guest",
+  "server.organization.guestLicense": "License from another organization",
+  "server.organization.noLicense": "No license",
+  "server.organization.unlicensed":
+    "People with no license keep their access. Give them a license in Settings > Billing.",
+  "server.organization.unlicensedAdmin":
+    "People with no license keep their access. An admin of the organization can give them a license.",
   "server.invite.email": "Email",
   "server.invite.link": "Invite link",
   "server.invite.permaLink": "Perma link",
@@ -772,6 +830,21 @@ export const messages = defineMessages("server", {
   "server.invite.full": {
     one: "This server has the maximum of {count} member. Remove a member to invite a new person.",
     other: "This server has the maximum of {count} members. Remove a member to invite a new person.",
+  },
+  "server.invite.planFull": {
+    one: "This server's plan allows {count} member, including the owner. To invite more people, change the plan in Billing.",
+    other:
+      "This server's plan allows {count} members, including the owner. To invite more people, change the plan in Billing.",
+  },
+  "server.invite.fullLicense": {
+    one: "This server has the maximum of {count} member. To invite more people, get more licenses in Settings > Billing. Your server can then have one person for each license.",
+    other:
+      "This server has the maximum of {count} members. To invite more people, get more licenses in Settings > Billing. Your server can then have one person for each license.",
+  },
+  "server.invite.planFullAskOwner": {
+    one: "This server's plan allows {count} member, including the owner. To invite more people, ask the owner to change the plan.",
+    other:
+      "This server's plan allows {count} members, including the owner. To invite more people, ask the owner to change the plan.",
   },
   "server.invite.qrLabel": "Invitation QR code",
   "server.invite.qrDescription": "Scan this code in OpenBot Mobile to join this server.",
@@ -912,6 +985,7 @@ export const messages = defineMessages("server", {
   "server.update.dialog.downloadPreparing": "Preparing the download…",
   "server.update.dialog.downloadRunning": "{progress} · Agents keep working.",
   "server.update.dialog.downloadDone": "Downloaded.",
+  "server.update.dialog.downloadFailed": "The last download failed. If it fails again, contact the host administrator.",
   "server.update.dialog.restartStep": "Restart {name}",
   "server.update.dialog.restartPending": "Members lose the connection for about a minute.",
   "server.update.dialog.restartWaiting": "Waiting for {reasons} to finish.",
@@ -944,8 +1018,18 @@ export const messages = defineMessages("server", {
   "server.update.reason.fileTransfer": "a file transfer",
   "server.update.reason.browserControl": "browser control by an agent",
   "server.update.reason.updateOperation": "another update step",
+  "server.update.reason.temporarySpace": "free space for temporary files on the server",
   "server.update.reason.initialization": "the start of OpenBot",
   "server.update.reason.openQuestion": "an answer to an agent's question",
+  "server.update.reason.computerInUse": "you to leave the computer",
+  "server.update.reason.unsavedWork": "unsaved text or files",
+  "server.update.reason.openWindow": "an open OpenBot window",
+  "server.update.reason.openTerminal": "an open terminal",
+  "server.update.reason.voiceCall": "a voice call or recording",
+  "server.update.reason.battery": "the power adapter",
+  "server.update.reason.routineDue": "a routine that starts soon",
+  "server.update.reason.releaseCheck": "a check of the release",
+  "server.update.reason.clientUse": "a person who uses this server",
   "server.update.reason.other": "other work",
   "server.restartNotice.waitingTitle": "{name} restarts to install an update",
   "server.restartNotice.waitingVersionTitle": "{name} restarts to install OpenBot {version}",
@@ -1045,7 +1129,7 @@ export const messages = defineMessages("server", {
   "server.computer.approve.computerUse": "Use the mouse, keyboard and screen of this computer: {tool}\n\n{arguments}",
   "server.computer.approve.deny": "Deny",
   "server.computer.approve.allow": "Allow",
-  "server.computer.approve.always": "Always allow this agent",
+  "server.computer.approve.always": "Allow this agent until you stop sharing",
   "server.settings.computerName": "Computer name",
   "server.settings.computerNameDescription":
     "Agents use this name for this computer. All servers that you share it with see the same name. Leave it empty to use the system name.",

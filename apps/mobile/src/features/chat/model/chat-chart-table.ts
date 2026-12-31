@@ -1,9 +1,14 @@
 import {
   type ChatChartCell,
   type ChatChartSpec,
-  chatChartFenceType,
+  chatChartHeading,
+  chatChartReferenceText,
+  chatChartRowNote,
+  chatChartSource,
+  chatChartViewSpec,
   isChatChartLanguage,
   parseChatChart,
+  parseStreamingChatChart,
 } from "@openbot/contracts/chat-chart";
 import type { Token, Tokens } from "marked";
 
@@ -19,6 +24,10 @@ function isCode(token: Token): token is Tokens.Code {
 
 const parsedCharts = new WeakMap<Tokens.Code, ChatChartSpec | null>();
 
+export function isClosedCodeFence(token: Token): boolean {
+  return isCode(token) && CLOSED_FENCE.test(token.raw.trimEnd());
+}
+
 export function closedChatChart(token: Token): ChatChartSpec | null {
   if (!isCode(token) || !isChatChartLanguage(token.lang) || !CLOSED_FENCE.test(token.raw.trimEnd())) return null;
   const known = parsedCharts.get(token);
@@ -28,9 +37,9 @@ export function closedChatChart(token: Token): ChatChartSpec | null {
   return spec;
 }
 
-export function chatChartSource(text: string, language: string | undefined): string {
-  const fenceType = chatChartFenceType(language);
-  return fenceType ? `type: ${fenceType}\n${text}` : text;
+export function streamingChatChart(token: Token): ChatChartSpec | null {
+  if (!isCode(token) || !isChatChartLanguage(token.lang)) return null;
+  return parseStreamingChatChart(chatChartSource(token.text, token.lang));
 }
 
 function cellText(cell: ChatChartCell, formatNumber: FormatNumber): string {
@@ -51,12 +60,59 @@ function titleToken(title: string): Tokens.Paragraph {
   return { type: "paragraph", raw: title, text: title, tokens: [strong] };
 }
 
-export function chatChartTableTokens(spec: ChatChartSpec, raw: string, formatNumber: FormatNumber): Token[] {
-  const table = chatChartTable(spec, raw, formatNumber);
-  return spec.title === "" ? [table] : [titleToken(spec.title), table];
+export function chatChartReferenceToken(spec: ChatChartSpec, formatNumber: FormatNumber): Tokens.Paragraph | undefined {
+  const text = chatChartReferenceText(spec, formatNumber);
+  if (text) return { type: "paragraph", raw: text, text, tokens: [textToken(text)] };
 }
 
-export function chatChartTable(spec: ChatChartSpec, raw: string, formatNumber: FormatNumber): Tokens.Table {
+export function chatChartTableTokens(
+  spec: ChatChartSpec,
+  raw: string,
+  formatNumber: FormatNumber,
+  forecastLabel: string,
+): Token[] {
+  const table = chatChartTable(spec, raw, formatNumber, forecastLabel);
+  const note = chatChartReferenceToken(spec, formatNumber);
+  const title = chatChartHeading(spec);
+  const tokens: Token[] = title ? [titleToken(title)] : [];
+  if (note) tokens.push(note);
+  return [...tokens, table];
+}
+
+export function chatChartTable(
+  spec: ChatChartSpec,
+  raw: string,
+  formatNumber: FormatNumber,
+  forecastLabel: string,
+): Tokens.Table {
+  if (spec.views && spec.views.length > 1) {
+    const allRows = spec.views.flatMap((view) => view.rows);
+    const valueAlign = spec.columns.map(
+      (_, index): CellAlign => (allRows.every((row) => typeof row[index] !== "string") ? "right" : null),
+    );
+    const align: CellAlign[] = [null, ...valueAlign];
+    const columns = [spec.viewColumn ?? "", ...spec.columns];
+    const rows = spec.views.flatMap((view, viewIndex) => {
+      const viewSpec = chatChartViewSpec(spec, viewIndex);
+      return viewSpec.rows.map((row, rowIndex) => {
+        const note = chatChartRowNote(viewSpec, rowIndex, forecastLabel);
+        return [
+          tableCell(view.label, false, null),
+          ...row.map((cell, index) => {
+            const text = cellText(cell, formatNumber);
+            return tableCell(index === 0 && note ? `${text} · ${note}` : text, false, valueAlign[index] ?? null);
+          }),
+        ];
+      });
+    });
+    return {
+      type: "table",
+      raw,
+      align,
+      header: columns.map((name, index) => tableCell(name, true, align[index] ?? null)),
+      rows,
+    };
+  }
   const align = spec.columns.map(
     (_, index): CellAlign => (spec.rows.every((row) => typeof row[index] !== "string") ? "right" : null),
   );
@@ -65,8 +121,12 @@ export function chatChartTable(spec: ChatChartSpec, raw: string, formatNumber: F
     raw,
     align,
     header: spec.columns.map((name, index) => tableCell(name, true, align[index] ?? null)),
-    rows: spec.rows.map((row) =>
-      row.map((cell, index) => tableCell(cellText(cell, formatNumber), false, align[index] ?? null)),
-    ),
+    rows: spec.rows.map((row, rowIndex) => {
+      const note = chatChartRowNote(spec, rowIndex, forecastLabel);
+      return row.map((cell, index) => {
+        const text = cellText(cell, formatNumber);
+        return tableCell(index === 0 && note ? `${text} · ${note}` : text, false, align[index] ?? null);
+      });
+    }),
   };
 }

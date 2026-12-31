@@ -3,15 +3,19 @@ import { BillingService } from "../src/server/billing-service";
 import { CreditMediaService } from "../src/server/credit-media-service";
 import { HostCredentialCache } from "../src/server/host-credential-cache";
 import type { HostTruthSourceStore, SourceSession } from "../src/server/host-truth-source";
+import { primaryD1 } from "../src/server/observed-d1";
 import { RemoteControlPlane } from "../src/server/remote-control-plane";
 import { purgeLockedCurrency, serverWalletCache } from "../src/server/server-wallet-cache";
 import { liveTokenOwners } from "../src/server/token-owner-reads";
+import type { D1Call } from "./host-state-object-worker";
+import { compactSql, outcome } from "./probe-outcome";
 
 export interface ProbeOptions {
   serverWallets: "on" | "off";
   tokenOwners: "on" | "off";
   laggingReplica?: boolean;
-  now?: number;
+  hostPrimary?: boolean;
+  now: number;
 }
 
 export interface ProbeSession {
@@ -25,9 +29,11 @@ export interface ProbeSession {
 export type ProbeRequest =
   | { op: "credits-state"; userId: string; reads: "request" | "replica" }
   | { op: "credits-currency"; userId: string; reads: "request" | "replica" }
-  | { op: "set-license-quietly"; userId: string; currency: string; status: string }
+  | { op: "license-currency"; userId: string; reads: "request" | "replica" }
+  | { op: "set-license-quietly"; userId: string; currency: string }
   | { op: "purge-locked-currency"; userId: string }
   | { op: "revoke-member"; actorUserId: string; hostId: string; membershipId: string }
+  | { op: "join-member"; hostId: string; userId: string }
   | { op: "add-member-quietly"; hostId: string; userId: string }
   | { op: "session-open"; session: ProbeSession }
   | { op: "revoke-token"; tokenHash: string; at: number }
@@ -36,18 +42,12 @@ export type ProbeRequest =
 
 interface ProbeEnv {
   DB: D1Database;
+  HOST_DB: D1Database;
   REMOTE_TICKET_PRIVATE_JWK: string;
   REMOTE_TICKET_PUBLIC_JWKS: string;
   REMOTE_TICKET_KEY_ID: string;
   REMOTE_SIGNAL_URL: string;
 }
-
-interface D1Call {
-  session: string;
-  sql: string;
-}
-
-const compact = (sql: string) => sql.replace(/\s+/gu, " ").trim();
 
 function countedSource(
   source: D1Database | D1DatabaseSession,
@@ -56,7 +56,7 @@ function countedSource(
   lagging: boolean,
 ): (sql: string) => D1PreparedStatement {
   return (sql) => {
-    calls.push({ session, sql: compact(sql) });
+    calls.push({ session, sql: compactSql(sql) });
     return source.prepare(lagging ? `SELECT * FROM (${sql}) WHERE 0` : sql);
   };
 }
@@ -77,13 +77,6 @@ function countedDatabase(database: D1Database, calls: D1Call[], laggingReplica: 
     },
     dump: () => database.dump(),
   };
-}
-
-async function outcome<A>(operation: Effect.Effect<A, object>) {
-  const result = await Effect.runPromise(Effect.result(operation));
-  if (result._tag === "Success") return { ok: true as const, value: result.success };
-  const failure = result.failure;
-  return { ok: false as const, code: "code" in failure ? String(failure.code) : failure.constructor.name };
 }
 
 function sessionSource(session: ProbeSession): HostTruthSourceStore {
@@ -131,7 +124,7 @@ function controlPlane(
     },
     {
       fetch: async () => new Response("{}", { status: 200 }),
-      now: () => options.now ?? Date.now(),
+      now: () => options.now,
       hostState: null,
       hostTruth: null,
       ticketTruth: null,
@@ -141,19 +134,22 @@ function controlPlane(
   );
 }
 
-async function run(request: ProbeRequest, env: ProbeEnv, database: D1Database, options: ProbeOptions) {
-  const now = () => options.now ?? Date.now();
+async function run(request: ProbeRequest, env: ProbeEnv, database: D1Database, options: ProbeOptions, calls: D1Call[]) {
+  const now = () => options.now;
+  const billingService = (hostTruth: D1Database | null = null) =>
+    new BillingService({
+      database,
+      hostTruth,
+      billing: env.DB,
+      serverWallets: serverWalletCache({ SERVER_WALLET_CACHE: options.serverWallets }),
+      secretKey: "sk_test_probe",
+      webhookSecret: null,
+      fetch: async () => Response.json({ object: "list", data: [], has_more: false }),
+      now,
+    });
   switch (request.op) {
     case "credits-state": {
-      const billing = new BillingService({
-        database,
-        billing: env.DB,
-        serverWallets: serverWalletCache({ SERVER_WALLET_CACHE: options.serverWallets }),
-        secretKey: "sk_test_probe",
-        webhookSecret: null,
-        fetch: async () => Response.json({ object: "list", data: [], has_more: false }),
-        now,
-      });
+      const billing = billingService(options.hostPrimary ? primaryD1(countedDatabase(env.HOST_DB, calls, true)) : null);
       return outcome(
         billing.credits
           .getState(request.userId, request.reads)
@@ -161,17 +157,15 @@ async function run(request: ProbeRequest, env: ProbeEnv, database: D1Database, o
       );
     }
     case "credits-currency": {
-      const billing = new BillingService({
-        database,
-        billing: env.DB,
-        serverWallets: serverWalletCache({ SERVER_WALLET_CACHE: options.serverWallets }),
-        secretKey: "sk_test_probe",
-        webhookSecret: null,
-        fetch: async () => Response.json({ object: "list", data: [], has_more: false }),
-        now,
-      });
+      const billing = billingService();
       return outcome(
         billing.credits.getState(request.userId, request.reads).pipe(Effect.map((state) => state.currency)),
+      );
+    }
+    case "license-currency": {
+      const billing = billingService();
+      return outcome(
+        billing.license.getState(request.userId, request.reads).pipe(Effect.map((state) => state.currency)),
       );
     }
     case "set-license-quietly":
@@ -185,7 +179,7 @@ async function run(request: ProbeRequest, env: ProbeEnv, database: D1Database, o
           request.userId,
           `cus-${request.userId}`,
           request.currency,
-          request.status,
+          "active",
           now() + 86_400_000,
           now(),
         )
@@ -201,6 +195,12 @@ async function run(request: ProbeRequest, env: ProbeEnv, database: D1Database, o
           hostId: request.hostId,
           membershipId: request.membershipId,
           revoke: true,
+        }),
+      );
+    case "join-member":
+      return outcome(
+        controlPlane(env, database, options, null).joinByCompanySignIn(request.hostId, request.userId, {
+          restore: true,
         }),
       );
     case "add-member-quietly":
@@ -229,6 +229,7 @@ async function run(request: ProbeRequest, env: ProbeEnv, database: D1Database, o
           sessionTruth: {
             source: "object",
             answer: () => Effect.succeed(request.valid ? {} : null),
+            count: () => undefined,
           },
           hashes: request.hashes,
           now: now(),
@@ -254,7 +255,7 @@ export default {
     const body = await request.json<{ options: ProbeOptions; request: ProbeRequest }>();
     const calls: D1Call[] = [];
     const database = countedDatabase(env.DB, calls, body.options.laggingReplica === true);
-    const result = await run(body.request, env, database, body.options);
+    const result = await run(body.request, env, database, body.options, calls);
     return Response.json({ ...result, d1: calls });
   },
 };

@@ -9,6 +9,7 @@ import {
 import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
 import { BillingError, type BillingOperationError, billingCall } from "./billing-errors";
+import { type CreditHosts, creditServerMember } from "./credit-hosts";
 
 type Failure = BillingError | BillingOperationError;
 
@@ -53,7 +54,6 @@ export interface CreditCodeAttempt {
 }
 
 export interface CreditCodeRedemption {
-  codeId: string;
   credits: number;
   serverId: string | null;
   campaign: string;
@@ -152,10 +152,6 @@ function codeSql(match: "code_hash" | "code_id"): string {
 
 const REDEEMER_ACCOUNT_SQL = "SELECT EXISTS (SELECT 1 FROM users WHERE id = ?) AS known";
 
-const REDEEMER_MEMBER_SQL = `SELECT EXISTS (
-    SELECT 1 FROM remote_memberships WHERE host_id = ? AND user_id = ? AND status = 'active'
-  ) AS member`;
-
 const REDEEM_SQL = `INSERT INTO credit_code_redemptions(code_id, user_id, server_id, grant_id, redeemed_at)
   SELECT c.code_id, ?2, ?3, ?4, ?5 FROM credit_codes c
    WHERE c.code_id = ?1 AND c.disabled_at IS NULL AND c.redemptions < c.max_redemptions
@@ -187,7 +183,7 @@ function codeFacts(row: CodeRow): { campaign: string; multiUse: boolean } {
 }
 
 export const redeemCreditCode = Effect.fn("CreditCodes.redeem")(function* (
-  accounts: { readonly main: D1Database; readonly hosts: D1Database },
+  accounts: { readonly main: D1Database; readonly hosts: CreditHosts },
   database: D1Database,
   now: number,
   input: CreditCodeRedeemInput,
@@ -249,20 +245,14 @@ export const redeemCreditCode = Effect.fn("CreditCodes.redeem")(function* (
   const [account, member] = yield* Effect.all(
     [
       billingCall(() => accounts.main.prepare(REDEEMER_ACCOUNT_SQL).bind(userId).first<{ known: number }>()),
-      serverId === null
-        ? Effect.succeed({ member: 1 })
-        : billingCall(() =>
-            accounts.hosts.prepare(REDEEMER_MEMBER_SQL).bind(serverId, userId).first<{ member: number }>(),
-          ),
+      serverId === null ? Effect.succeed({ member: 1 }) : creditServerMember(accounts.hosts, serverId, userId),
     ],
     { concurrency: "unbounded" },
   );
   const redeemer = { known: account?.known ?? 0, member: member?.member ?? 0 };
-  if (serverId !== null) {
-    if (redeemer.member !== 1) {
-      report({ outcome: "not_member", serverId, ...codeFacts(row) });
-      return yield* new BillingError(403, "credits_server_member", sourceText("error.billing.creditCodeServerMember"));
-    }
+  if (redeemer.member !== 1) {
+    report({ outcome: "not_member", serverId, ...codeFacts(row) });
+    return yield* new BillingError(403, "credits_server_member", sourceText("error.billing.creditCodeServerMember"));
   }
   const networkCode = yield* Effect.promise(() => hexSha256(`credit-code:network-code:${network}:${row.code_id}`));
   const networkCodeCount = yield* billingCall(() => bump(networkCode).first<{ count: number }>());
@@ -285,7 +275,7 @@ export const redeemCreditCode = Effect.fn("CreditCodes.redeem")(function* (
   if (granted) {
     const credits = creditsFromTenths(granted.credits_tenths);
     report({ outcome: "redeemed", serverId, credits, ...codeFacts(row) });
-    return { codeId: row.code_id, credits, serverId, ...codeFacts(row) };
+    return { credits, serverId, ...codeFacts(row) };
   }
   const after = yield* lookup("code_id", row.code_id);
   const lost = refusal(after, now) ?? { outcome: "used_up", error: used() };

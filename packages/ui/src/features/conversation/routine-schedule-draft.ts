@@ -8,10 +8,14 @@ import {
   type RoutineClock,
   type RoutineDraftKind,
   type RoutineHoursWindow,
+  type RoutineIntervalDraft,
   type RoutineScheduleDraft,
   routineDateKey,
   routineHourlyMinute,
+  routineIntervalStarted,
+  routineIntervalStartFormat,
   routineRunsPerDay,
+  routineTimeMinutes,
   sameRoutineDays,
 } from "@openbot/team-client/routine-schedule-draft";
 import { currentText } from "../../text";
@@ -20,7 +24,7 @@ import {
   type RoutineSelectOption,
   type RoutineText,
   routineClockText,
-  routineTimeMinutes,
+  routineScheduleSummary,
   routineWeekdayText,
 } from "./routine-schedule-ui";
 
@@ -28,17 +32,12 @@ export {
   isRoutineDraftKind,
   parseRoutineDateKey,
   ROUTINE_EVERY_DAY,
-  ROUTINE_EVERY_HOURS,
   ROUTINE_WORKDAYS,
   type RoutineClock,
   type RoutineDraftKind,
   type RoutineHoursWindow,
   type RoutineScheduleDraft,
   routineDateKey,
-  routineHourlyCron,
-  routineHourlyMinute,
-  routineRunsPerDay,
-  routineYearlyDaysInMonth,
   switchDraftKind,
   toggleRoutineDay,
 } from "@openbot/team-client/routine-schedule-draft";
@@ -58,6 +57,27 @@ export const ROUTINE_DRAFT_KINDS: RoutineDraftKindOption[] = [
   { value: "custom", label: "routine.kind.custom" },
 ];
 
+const ROUTINE_INTERVAL_KIND: RoutineDraftKindOption = { value: "interval", label: "routine.kind.interval" };
+
+export function routineDraftKindOptions(
+  draft: RoutineScheduleDraft,
+  kinds: RoutineDraftKindOption[],
+): RoutineDraftKindOption[] {
+  return draft.kind === "interval" ? [...kinds, ROUTINE_INTERVAL_KIND] : kinds;
+}
+
+export function routineIntervalStartText(
+  draft: RoutineIntervalDraft,
+  now: Date,
+  timeZone: string | undefined,
+  text: RoutineText = currentText(),
+): string {
+  const start = text.format.date(new Date(draft.anchorAt), routineIntervalStartFormat(timeZone));
+  return routineIntervalStarted(draft, now)
+    ? text.t("routine.picker.intervalStarted", { start })
+    : text.t("routine.picker.intervalFirstRun", { start });
+}
+
 export function routineMonthDayOptions(text: RoutineText = currentText()): RoutineSelectOption[] {
   return Array.from({ length: 31 }, (_, index) => ({
     value: String(index + 1),
@@ -72,14 +92,12 @@ export function routineEveryHoursOptions(text: RoutineText = currentText()): Rou
   }));
 }
 
-const sameDays = sameRoutineDays;
-
 type RoutineNamedDaySet = "everyDay" | "weekdays" | "weekends";
 
 function routineNamedDaySet(days: number[]): RoutineNamedDaySet | null {
-  if (sameDays(days, ROUTINE_EVERY_DAY)) return "everyDay";
-  if (sameDays(days, ROUTINE_WORKDAYS)) return "weekdays";
-  if (sameDays(days, [0, 6])) return "weekends";
+  if (sameRoutineDays(days, ROUTINE_EVERY_DAY)) return "everyDay";
+  if (sameRoutineDays(days, ROUTINE_WORKDAYS)) return "weekdays";
+  if (sameRoutineDays(days, [0, 6])) return "weekends";
   return null;
 }
 
@@ -145,15 +163,9 @@ export function routineHoursLabel(window: RoutineHoursWindow, minute = 0, text: 
       ? t("routine.hours.allDayAt", { minute: String(minute).padStart(2, "0") })
       : t("routine.hours.allDay");
   }
-  if (!text.format.hour12) {
-    return t("routine.hours.window", {
-      start: formatRoutineClock(window.start, text),
-      end: formatRoutineClock(window.end, text),
-    });
-  }
   const start = splitClock(window.start);
   const end = splitClock(window.end);
-  if (start.meridiem === end.meridiem && window.end >= window.start) {
+  if (text.format.hour12 && start.meridiem === end.meridiem && window.end >= window.start) {
     return t("routine.hours.windowSameHalf", {
       start: shortClockDigits(start),
       end: shortClockDigits(end),
@@ -175,9 +187,11 @@ function shortClockDigits(parts: RoutineClockParts): string {
 }
 
 export function formatRoutineClockShort(value: RoutineClock, text: RoutineText = currentText()): string {
-  if (!text.format.hour12) return formatRoutineClock(value, text);
-  const parts = splitClock(value);
-  return routineClockText(shortClockDigits(parts), parts.meridiem === "PM", text);
+  if (text.format.hour12) {
+    const parts = splitClock(value);
+    return routineClockText(shortClockDigits(parts), parts.meridiem === "PM", text);
+  }
+  return formatRoutineClock(value, text);
 }
 
 export function routineRunsPerDayLabel(
@@ -199,22 +213,20 @@ export function routineDateChipLabel(value: string, today: Date, text: RoutineTe
     : text.format.date(date, { month: "short", day: "numeric", year: "numeric" });
 }
 
-const YEARLY_CALENDAR_YEAR = ROUTINE_YEARLY_CALENDAR_YEAR;
-
 export function routineYearlyDateKey(month: number, day: number): string {
-  return routineDateKey(new Date(YEARLY_CALENDAR_YEAR, month - 1, day));
+  return routineDateKey(new Date(ROUTINE_YEARLY_CALENDAR_YEAR, month - 1, day));
 }
 
 export function isRoutineYearlyCalendarYear(date: Date): boolean {
-  return date.getFullYear() === YEARLY_CALENDAR_YEAR;
+  return date.getFullYear() === ROUTINE_YEARLY_CALENDAR_YEAR;
 }
 
 export function routineYearlyCalendarDate(month: number, day: number): Date {
-  return new Date(YEARLY_CALENDAR_YEAR, month, day);
+  return new Date(ROUTINE_YEARLY_CALENDAR_YEAR, month, day);
 }
 
 function monthDate(month: number): Date {
-  return new Date(YEARLY_CALENDAR_YEAR, month >= 1 && month <= 12 ? month - 1 : 0, 1);
+  return new Date(ROUTINE_YEARLY_CALENDAR_YEAR, month >= 1 && month <= 12 ? month - 1 : 0, 1);
 }
 
 export function routineMonthName(month: number, text: RoutineText = currentText()): string {
@@ -281,6 +293,8 @@ export function routineDraftSummary(draft: RoutineScheduleDraft, text: RoutineTe
       });
     case "custom":
       return t("routine.draftSummary.custom", { expression: draft.expression });
+    case "interval":
+      return routineScheduleSummary(draft, false, text);
   }
 }
 
@@ -295,7 +309,7 @@ export interface RoutineClockParts {
 export function splitClock(value: RoutineClock): RoutineClockParts {
   const minutes = routineTimeMinutes(value);
   const hour24 = Math.floor(minutes / 60) % 24;
-  return { hour: hour24 % 12 || 12, minute: minutes % 60, meridiem: hour24 >= 12 ? "PM" : "AM" };
+  return { ...clockHourFrom24(hour24), minute: minutes % 60 };
 }
 
 export function joinClock(parts: RoutineClockParts): RoutineClock {
@@ -306,12 +320,14 @@ export function joinClock(parts: RoutineClockParts): RoutineClock {
 }
 
 export function clockHour24(value: RoutineClock): number {
-  return Math.floor(routineTimeMinutes(value) / 60) % 24;
+  const { hour, meridiem } = splitClock(value);
+  return (hour % 12) + (meridiem === "AM" ? 0 : 12);
 }
 
 export function clockHourFrom24(hour24: number): Pick<RoutineClockParts, "hour" | "meridiem"> {
-  const hour = clamp(Math.trunc(hour24), 0, 23);
-  return { hour: hour % 12 || 12, meridiem: hour >= 12 ? "PM" : "AM" };
+  const value = Math.trunc(clamp(hour24, 0, 23));
+  if (value < 12) return { hour: value || 12, meridiem: "AM" };
+  return { hour: value === 12 ? value : value - 12, meridiem: "PM" };
 }
 
 export function typedClockHour(typed: number, meridiem: RoutineMeridiem): Pick<RoutineClockParts, "hour" | "meridiem"> {

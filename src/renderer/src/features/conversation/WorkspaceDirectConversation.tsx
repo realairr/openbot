@@ -1,7 +1,7 @@
 import type { TeamPresenceMember } from "@openbot/contracts/ipc";
 import { unloadedHistory } from "@openbot/ui/features/conversation/ChatScrollRail";
 import { useText } from "@openbot/ui/text";
-import { Loading } from "solid-js";
+import { LatePage } from "../../LateScreen";
 import { DirectConversation } from "../../lazy-views";
 import { usePlatform } from "../../platform";
 import { deviceSendShortcut } from "../../send-shortcut-preference";
@@ -11,7 +11,8 @@ import { usePresence } from "../team/team-context";
 import { useDirectMessages } from "./direct-messages-context";
 
 export function WorkspaceDirectConversation(props: { member: TeamPresenceMember }) {
-  const platform = usePlatform();
+  const { appInfo } = usePlatform();
+  const shortcut = () => deviceSendShortcut(appInfo()?.platform);
   const scope = useServerScope();
   const { activeServerSupportsCapability } = useServers();
   const { currentTeamMember } = usePresence();
@@ -32,7 +33,7 @@ export function WorkspaceDirectConversation(props: { member: TeamPresenceMember 
   const { t } = useText();
 
   return (
-    <Loading
+    <LatePage
       fallback={
         <main class="direct-conversation" aria-label={t("conversation.direct.loadingLabel")}>
           <div class="direct-conversation-state" role="status">
@@ -61,8 +62,8 @@ export function WorkspaceDirectConversation(props: { member: TeamPresenceMember 
         onLoadOlder={() => void loadOlderDirectMessages(props.member.id)}
         onOpenMessage={(messageId) => openDirectMessage(props.member.id, messageId)}
         onTypingChange={setDirectTyping}
-        sendShortcut={deviceSendShortcut(platform.appInfo()?.platform)}
+        sendShortcut={shortcut()}
       />
-    </Loading>
+    </LatePage>
   );
 }

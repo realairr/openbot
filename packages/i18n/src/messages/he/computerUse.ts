@@ -12,6 +12,8 @@ export const messages = {
   "computerUse.permission.accessibility.stillMissing":
     "אם המתג כבר פועל, יש להסיר את OpenBot מ״נגישות״ עם − ולהוסיף אותו שוב.",
   "computerUse.permission.accessibility.pane": "Accessibility",
+  "computerUse.permission.accessibility.newName":
+    "ב-macOS 27, העמוד „Accessibility” נקרא „עקיפת הגנות המערכת והיישומים”.",
   "computerUse.error.check": "OpenBot לא הצליח לבדוק את שליטה במחשב.",
   "computerUse.error.openSettings": "OpenBot לא הצליח לפתוח את System Settings.",
   "computerUse.error.startDriver": "OpenBot לא הצליח להפעיל את מנהל ההתקן של שליטה במחשב.",
@@ -20,6 +22,9 @@ export const messages = {
   "computerUse.unavailable.title": "שליטה במחשב עדיין אינה זמינה",
   "computerUse.permissions.title": "הרשאות מערכת",
   "computerUse.permissions.description": "ההרשאות מנוהלות על ידי macOS.",
+  "computerUse.browserProfileAccess.title": "שימוש בפרופילי דפדפן מחוברים",
+  "computerUse.browserProfileAccess.description":
+    "כל הסוכנים שמורשים להשתמש במחשב הזה יכולים לגשת לחשבונות שלך ב-Chrome ובדפדפנים נתמכים אחרים באמצעות ניפוי באגים מרחוק. שינוי ההגדרה מפעיל מחדש את השימוש במחשב.",
   "computerUse.ready.title": "שליטה במחשב מוכנה",
   "computerUse.ready.description":
     "OpenBot יכול לראות אפליקציות במחשב הזה ולפעול בהן. המערכת הזו אינה דורשת הרשאה נוספת.",
@@ -38,8 +43,14 @@ export const messages = {
   "computerUse.manageLabel": "ניהול {permission}",
   "computerUse.grantLabel": "מתן הרשאה ל-{permission}",
   "computerUse.help.title": "הפעלת {permission}",
+  "computerUse.help.macos27Title": "לאפשר את {name}",
   "computerUse.help.enabled": "ההרשאה ״{permission}״ פעילה",
   "computerUse.help.enableApp": "יש להפעיל את המתג ליד {name}.",
+  "computerUse.help.macos27Drag": "גררו את {name} אל «עקיפת הגנות המערכת והיישומים».",
+  "computerUse.help.alreadyListed": "כבר ברשימה?",
+  "computerUse.help.resetEntry": "איפוס רשומה",
+  "computerUse.help.resetDone": "הרשומה נוקתה. כעת גררו את {name} לרשימה.",
+  "computerUse.help.resetFailed": "OpenBot לא הצליח לאפס את רשומת ההרשאה.",
   "computerUse.help.ifMissing": "אם היישום חסר, יש לגרור אותו לרשימה.",
   "computerUse.help.select": "לבחירת אזור, יש ללחוץ על {shortcut}.",
   "computerUse.help.reopen": "אם macOS מבקש זאת, יש לסגור את {name} ולפתוח אותו שוב.",

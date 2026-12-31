@@ -12,6 +12,7 @@ export function syncedFollowUps(scope: QueryScope, serverId: string): QueryFilte
 
 type AgentRecordPart =
   | "memories"
+  | "archived-memories"
   | "memory-selection"
   | "routines"
   | "storage"
@@ -21,6 +22,8 @@ type AgentRecordPart =
   | "task-limit"
   | "new-chat"
   | "plan-card"
+  | "auto-continue"
+  | "compaction-size"
   | "email-send"
   | "builtin-memory"
   | "memory-source"
@@ -37,6 +40,8 @@ export const AGENT_SETTINGS_PARTS: readonly string[] = [
   "task-limit",
   "new-chat",
   "plan-card",
+  "auto-continue",
+  "compaction-size",
   "email-send",
   "builtin-memory",
   "memory-source",
@@ -53,6 +58,7 @@ export const queryKeys = {
   hostedServerPlans: (...scope: [QueryScope] | []) => ["hosted-server-plans", ...(scope[0] ?? [])],
   hostedServerCatalog: (...scope: [QueryScope] | []) => ["hosted-server-catalog", ...(scope[0] ?? [])],
   billing: (...scope: [QueryScope] | []) => ["billing", ...(scope[0] ?? [])],
+  license: (...scope: [QueryScope] | []) => ["license", ...(scope[0] ?? [])],
   credits: (...scope: [QueryScope] | []) => ["credits", ...(scope[0] ?? [])],
   creditActivity: (...scope: [QueryScope] | []) => ["credit-activity", ...(scope[0] ?? [])],
   referrals: (...scope: [QueryScope] | []) => ["referrals", ...(scope[0] ?? [])],
@@ -97,6 +103,18 @@ export const queryKeys = {
   agentRoutineCheckScripts: (scope: QueryScope, serverId: string, agentId: string) => [
     ...queryKeys.agentRecord(scope, serverId, agentId, "routines"),
     "check-scripts",
+  ],
+  agentRoutineEndTimes: (scope: QueryScope, serverId: string, agentId: string) => [
+    ...queryKeys.agentRecord(scope, serverId, agentId, "routines"),
+    "end-times",
+  ],
+  agentRoutineFailureHolds: (scope: QueryScope, serverId: string, agentId: string) => [
+    ...queryKeys.agentRecord(scope, serverId, agentId, "routines"),
+    "failure-holds",
+  ],
+  agentRoutineModels: (scope: QueryScope, serverId: string, agentId: string) => [
+    ...queryKeys.agentRecord(scope, serverId, agentId, "routines"),
+    "models",
   ],
   agentRoutineResultDestination: (scope: QueryScope, serverId: string, agentId: string, routineId: string) => [
     ...queryKeys.agentRecord(scope, serverId, agentId, "routines"),
@@ -167,6 +185,8 @@ export const queryKeys = {
   serverSignalHome: (scope: QueryScope, serverId: string) => ["server-signal-home", ...scope, serverId],
   localServers: (scope: QueryScope, serverId: string) => ["local-servers", ...scope, serverId],
   agentMemoryLimit: (scope: QueryScope, serverId: string) => ["agent-memory-limit", ...scope, serverId],
+  agentSkillLimit: (scope: QueryScope, serverId: string) => ["agent-skill-limit", ...scope, serverId],
+  newAgentSkills: (scope: QueryScope, serverId: string) => ["new-agent-skills", ...scope, serverId],
   mediaApprovalCredits: (scope: QueryScope, serverId: string) => ["media-approval-credits", ...scope, serverId],
   googleAppsUsage: (scope: QueryScope, serverId: string) => ["google-apps-usage", ...scope, serverId],
   creditAsksMuted: (scope: QueryScope, serverId: string) => ["credit-asks-muted", ...scope, serverId],
@@ -187,8 +207,24 @@ export const queryKeys = {
   ],
   serverUpdate: (scope: QueryScope, serverId: string) => ["server-update", ...scope, serverId],
   serverStorage: (scope: QueryScope, serverId: string) => ["server-storage", ...scope, serverId],
+  serverLibraryFiles: (scope: QueryScope, serverId: string) => ["server-storage", ...scope, serverId, "library"],
   serverLibraryFolders: (scope: QueryScope, serverId: string) => ["server-library-folders", ...scope, serverId],
+  skillLibrary: (scope: QueryScope, serverId: string) => ["skill-library", ...scope, serverId],
   serverDashboard: (scope: QueryScope, serverId: string) => ["server-dashboard", ...scope, serverId],
+  serverDashboardPages: (scope: QueryScope, serverId: string) => ["server-dashboard-pages", ...scope, serverId],
+  serverDashboardPageList: (scope: QueryScope, serverId: string) => [
+    "server-dashboard-pages",
+    ...scope,
+    serverId,
+    "list",
+  ],
+  serverDashboardPage: (scope: QueryScope, serverId: string, pageId: string) => [
+    "server-dashboard-pages",
+    ...scope,
+    serverId,
+    "page",
+    pageId,
+  ],
   customWidgets: (scope: QueryScope, serverId: string) => ["custom-widgets", ...scope, serverId],
   customWidgetPicture: (scope: QueryScope, serverId: string, widgetId: string, hash: string) => [
     "custom-widget-picture",
@@ -199,16 +235,28 @@ export const queryKeys = {
   ],
   serverDisk: (scope: QueryScope, serverId: string) => ["server-disk", ...scope, serverId],
   serverSites: (scope: QueryScope, serverId: string) => ["server-sites", ...scope, serverId],
+  emailSettings: (scope: QueryScope, serverId: string) => ["email-settings", ...scope, serverId],
+  emailComposeThread: (scope: QueryScope, serverId: string) => ["email-compose-thread", ...scope, serverId],
+  emailOverview: (scope: QueryScope, serverId: string) => ["email-overview", ...scope, serverId],
+  emailTemplates: (scope: QueryScope, serverId: string) => ["email-templates", ...scope, serverId],
+  emailSignatureCards: (scope: QueryScope, serverId: string) => ["email-signature-cards", ...scope, serverId],
   serverVault: (scope: QueryScope, serverId: string) => ["server-vault", ...scope, serverId],
   serverVaultCodes: (scope: QueryScope, serverId: string) => ["server-vault-codes", ...scope, serverId],
   instanceTransferSummary: (scope: QueryScope, serverId: string) => ["instance-transfer-summary", ...scope, serverId],
   serverBrowserProfiles: (scope: QueryScope, serverId: string) => ["server-browser-profiles", ...scope, serverId],
   serverBrowserProxies: (scope: QueryScope, serverId: string) => ["server-browser-proxies", ...scope, serverId],
   providerStatus: (scope: QueryScope, serverId: string) => ["provider-status", ...scope, serverId],
+  providerUse: (scope: QueryScope, serverId: string) => ["provider-use", ...scope, serverId],
   providerRuntimes: (scope: QueryScope, serverId: string) => ["provider-runtimes", ...scope, serverId],
   providerDefault: (scope: QueryScope, serverId: string) => ["provider-default", ...scope, serverId],
   providerKey: (scope: QueryScope, serverId: string, provider: string) => [
     "provider-key",
+    ...scope,
+    serverId,
+    provider,
+  ],
+  providerDownload: (scope: QueryScope, serverId: string, provider: string) => [
+    "provider-download",
     ...scope,
     serverId,
     provider,
@@ -256,8 +304,19 @@ export const queryKeys = {
     serverId,
     edits ? "edit" : "list",
   ],
+  unreadableCustomProviders: (scope: QueryScope, serverId: string) => [
+    "unreadable-custom-providers",
+    ...scope,
+    serverId,
+  ],
   mcpServers: (scope: QueryScope, serverId: string) => ["mcp-servers", ...scope, serverId],
   mcpSignIns: (scope: QueryScope, serverId: string) => ["mcp-sign-ins", ...scope, serverId],
+  mcpSignInApp: (scope: QueryScope, serverId: string, mcpServerId: string) => [
+    "mcp-sign-in-app",
+    ...scope,
+    serverId,
+    mcpServerId,
+  ],
   mcpAccess: (scope: QueryScope, serverId: string) => ["mcp-access", ...scope, serverId],
   serverLogo: (scope: QueryScope, serverId: string, ...logo: [] | [logoKey: string | null]) => [
     "server-logo",
@@ -281,12 +340,15 @@ export const queryKeys = {
     serverId,
     ...range,
   ],
+  widgetRoutines: (scope: QueryScope, serverId: string) => ["widget-routines", ...scope, serverId],
   serverRoutineSearch: (scope: QueryScope, serverId: string, ownerKey: string) => [
     ...queryKeys.serverRoutines(scope, serverId),
     "search",
     ownerKey,
   ],
   serverTasks: (scope: QueryScope, serverId: string) => ["server-tasks", ...scope, serverId],
+  assistance: (scope: QueryScope, serverId: string) => ["proactive-assistance", ...scope, serverId],
+  followUpControls: (scope: QueryScope, serverId: string) => ["follow-up-controls", ...scope, serverId],
   followUps: (scope: QueryScope, serverId: string) => ["follow-ups", ...scope, serverId],
   followUpServer: (scope: QueryScope, serverId: string) => ["follow-ups-server", ...scope, serverId],
   followUpsReady: (scope: QueryScope, serverId: string) => ["follow-ups-ready", ...scope, serverId],
@@ -358,6 +420,7 @@ export const queryKeys = {
     routineId,
     "activity",
   ],
+  geminiLiveStatus: (serverId: string) => ["gemini-live-status", serverId],
   chatQueue: (...target: [] | [serverId: string] | [serverId: string, agentId: string]) => ["chat-queue", ...target],
   chatAttachment: (serverId: string, attachmentId: string) => ["chat-attachment", serverId, attachmentId],
   chatAttachments: (serverId: string) => ["chat-attachment", serverId],

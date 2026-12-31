@@ -2,29 +2,60 @@ import {
   type ChatChartCell,
   type ChatChartRow,
   type ChatChartSpec,
+  chatChartReferences,
+  chatChartViewSpec,
   normalizeChatChartDate,
 } from "@openbot/contracts/chat-chart";
-import { createMemo, Match, Switch } from "solid-js";
-import { AreaChart } from "./AreaChart";
+import type { AppFormat } from "@openbot/i18n";
+import { ChartViewTabs } from "@openbot/ui/chart-view-tabs";
+import { useText } from "@openbot/ui/text";
+import { createMemo, createSignal, Match, Switch } from "solid-js";
 import { BarChart } from "./BarChart";
 import { CandlestickChart } from "./CandlestickChart";
-import { formatValue as defaultFormatValue } from "./chart-format";
-import type { ChartCell, ChartRow, ChartSeries, ChartValueFormat, ChartX } from "./chart-types";
+import { ComposedChart, type ComposedSeries } from "./ComposedChart";
+import { useChartFormat } from "./chart-format";
+import { ExternalChartTable, hasNamedSeries } from "./chart-parts";
+import type {
+  ChartCell,
+  ChartMarker,
+  ChartReferenceArea,
+  ChartReferenceLine,
+  ChartRow,
+  ChartSeries,
+  ChartValueFormat,
+  ChartX,
+} from "./chart-types";
 import { FunnelChart, type FunnelStage } from "./FunnelChart";
 import { GanttChart } from "./GanttChart";
 import { Gauge } from "./Gauge";
 import type { GanttTask } from "./gantt-rows";
 import type { GanttScale } from "./gantt-time";
 import { HeatmapChart } from "./HeatmapChart";
-import { LineChart } from "./LineChart";
+import type { BarInterval } from "./interval-bars";
 import { PieChart } from "./PieChart";
 import { RadarChart } from "./RadarChart";
+import { RadialBarChart } from "./RadialBarChart";
+import { RingChart } from "./RingChart";
 import { SankeyChart, type SankeyData } from "./SankeyChart";
 import { ScatterChart } from "./ScatterChart";
+import { TrendChart } from "./TrendChart";
 
-export type ChatChartFit = Readonly<{ height: number; legend: boolean; narrow: boolean }>;
+export type ChatChartFit = Readonly<{
+  height: number;
+  legend: boolean;
+  narrow: boolean;
+  externalTable?: boolean;
+  spreadLabels?: boolean;
+}>;
 
-export type ChatChartProps = Readonly<{ spec: ChatChartSpec; title: string; fit?: ChatChartFit | undefined }>;
+export type ChatChartProps = Readonly<{
+  spec: ChatChartSpec;
+  title: string;
+  fit?: ChatChartFit | undefined;
+  syncId?: string | undefined;
+  streaming?: boolean | undefined;
+  onSelectPoint?: ((summary: string) => void) | undefined;
+}>;
 
 type ChartSize = { height?: number; legend?: boolean };
 
@@ -32,6 +63,8 @@ const DAY_MS = 86_400_000;
 const LEGEND_ROOM = 40;
 const NARROW_LEGEND_ROOM = 72;
 const MIN_PLOT = 48;
+const BRUSH_ROOM = 52;
+const MIN_BRUSH_HEIGHT = 210;
 const RADAR_LEVELS = 5;
 const NICE_STEPS = [1, 2, 2.5, 5, 10];
 const CURRENCY_CODES = new Set(Intl.supportedValuesOf("currency"));
@@ -47,21 +80,16 @@ function suffixUnit(unit: string): string | undefined {
   return unit;
 }
 
-function unitFormat(unit: string): ChartValueFormat {
-  if (unit === "") return defaultFormatValue;
+function unitFormat(unit: string, formatValue: ChartValueFormat, format: AppFormat): ChartValueFormat {
+  if (unit === "") return formatValue;
   if (CURRENCY_CODES.has(unit)) {
-    const whole = new Intl.NumberFormat(undefined, {
-      style: "currency",
-      currency: unit,
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    });
-    const cents = new Intl.NumberFormat(undefined, { style: "currency", currency: unit, maximumFractionDigits: 2 });
-    return (value) => (Number.isInteger(value) ? whole : cents).format(value);
+    const whole = { style: "currency", currency: unit, minimumFractionDigits: 0, maximumFractionDigits: 0 } as const;
+    const cents = { style: "currency", currency: unit, maximumFractionDigits: 2 } as const;
+    return (value) => format.number(value, Number.isInteger(value) ? whole : cents);
   }
-  if (PERCENT_UNIT.test(unit)) return (value) => `${defaultFormatValue(value)}%`;
-  if (PREFIX_SYMBOL.test(unit)) return (value) => `${unit}${defaultFormatValue(value)}`;
-  return (value) => `${defaultFormatValue(value)} ${unit}`;
+  if (PERCENT_UNIT.test(unit)) return (value) => `${formatValue(value)}%`;
+  if (PREFIX_SYMBOL.test(unit)) return (value) => `${unit}${formatValue(value)}`;
+  return (value) => `${formatValue(value)} ${unit}`;
 }
 
 function isDateColumn(rows: readonly ChatChartRow[], index: number): boolean {
@@ -91,6 +119,45 @@ function chartRows(spec: ChatChartSpec, datesInFirstColumn: boolean): ChartRow[]
 
 function valueSeries(spec: ChatChartSpec): ChartSeries[] {
   return spec.columns.slice(1).map((label, index) => ({ key: columnKey(index + 1), label }));
+}
+
+function barIntervals(spec: ChatChartSpec): readonly BarInterval[] | undefined {
+  const plot = spec.plot;
+  if (plot?.kind === "boxplot") {
+    return plot.intervals.map(({ from, to, low, median, high }) => ({ from, to, whiskers: { low, median, high } }));
+  }
+  if (plot?.kind !== "waterfall") return undefined;
+  return plot.intervals.map(({ from, to, total }) => ({
+    from,
+    to,
+    ...(!total && { endLabel: spec.columns[2] }),
+    color: total ? "var(--chart-1)" : to >= from ? "var(--chart-positive)" : "var(--chart-negative)",
+  }));
+}
+
+function referenceLines(spec: ChatChartSpec, label: string): ChartReferenceLine[] {
+  const target = spec.target;
+  if (!target) return [];
+  return [{ axis: "value", at: target.value, label }];
+}
+
+function referenceAreas(spec: ChatChartSpec, label: string): ChartReferenceArea[] {
+  const range = spec.range;
+  if (!range) return [];
+  return [{ axis: "value", from: range.from, to: range.to, label }];
+}
+
+function chartMarkers(spec: ChatChartSpec, rows: readonly ChartRow[]): ChartMarker[] {
+  return (spec.markers ?? []).flatMap(({ row, label }) => {
+    const x = rows[row]?.[columnKey(0)];
+    return x == null ? [] : [{ x, label }];
+  });
+}
+
+function chartForecast(spec: ChatChartSpec, rows: readonly ChartRow[]) {
+  if (spec.forecastAfter === undefined) return undefined;
+  const from = rows[spec.forecastAfter]?.[columnKey(0)];
+  return from == null ? undefined : { from };
 }
 
 function text(cell: ChatChartCell | undefined): string {
@@ -184,44 +251,172 @@ function gaugeMax(spec: ChatChartSpec): number {
   return Math.max(100, amount(spec.rows[0]?.[0]));
 }
 
+function pointSummary(
+  spec: ChatChartSpec,
+  title: string,
+  viewLabel: string | undefined,
+  index: number,
+  format: ChartValueFormat,
+): string | null {
+  const row = spec.rows[index];
+  if (!row) return null;
+  const x = text(row[0]);
+  const parts = spec.columns.slice(1).flatMap((name, offset) => {
+    const cell = row[offset + 1];
+    if (cell === null || cell === undefined) return [];
+    const formatted = typeof cell === "number" ? format(cell) : String(cell);
+    return [name ? `${name} ${formatted}` : formatted];
+  });
+  if (parts.length === 0) return null;
+  const heading = [title || spec.title, viewLabel ? `(${viewLabel})` : ""].filter(Boolean).join(" ");
+  return heading ? `${heading} — ${x}: ${parts.join(", ")}` : `${x}: ${parts.join(", ")}`;
+}
+
 export function ChatChart(props: ChatChartProps) {
-  const format = createMemo(() => unitFormat(props.spec.unit));
-  const datedRows = createMemo(() => chartRows(props.spec, true));
-  const rows = createMemo(() => chartRows(props.spec, false));
-  const series = createMemo(() => valueSeries(props.spec));
-  const funnel = createMemo(() => funnelStages(props.spec));
-  const sankey = createMemo(() => sankeyData(props.spec));
-  const scatterSeries = createMemo(() =>
-    props.spec.columns.length > 2
-      ? distinctGroups(props.spec, 2)
-      : [{ key: columnKey(1), label: props.spec.columns[1] ?? "" }],
+  const [selectedView, setSelectedView] = createSignal(0);
+  const views = () => props.spec.views;
+  const activeViewIndex = () => {
+    const list = views();
+    if (!list || list.length === 0) return 0;
+    return Math.min(selectedView(), list.length - 1);
+  };
+  const activeView = () => views()?.[activeViewIndex()];
+  const activeSpec = createMemo(() => chatChartViewSpec(props.spec, activeViewIndex()));
+  return (
+    <ExternalChartTable value={() => props.fit?.externalTable === true}>
+      <ChartViewTabs views={views()} selected={activeViewIndex()} label={props.title} onSelect={setSelectedView} />
+      <ChartDrawing {...props} spec={activeSpec()} viewLabel={activeView()?.label} />
+    </ExternalChartTable>
   );
-  const ganttGroups = createMemo(() => distinctGroups(props.spec, 3));
-  const tasks = createMemo(() => ganttTasks(props.spec));
+}
+
+function ChartDrawing(props: ChatChartProps & Readonly<{ viewLabel?: string | undefined }>) {
+  const text = useText();
+  const { formatValue } = useChartFormat();
+  const format = createMemo(() => unitFormat(props.spec.unit, formatValue, text.format));
+  const effectiveSyncId = () => props.spec.sync ?? props.syncId;
+  const animate = () => (props.streaming ? false : undefined);
+  const selectRow = () => {
+    const onSelect = props.onSelectPoint;
+    if (!onSelect) return undefined;
+    return (index: number) => {
+      const summary = pointSummary(props.spec, props.title, props.viewLabel, index, format());
+      if (summary) onSelect(summary);
+    };
+  };
+  const datedRows = createMemo(() => chartRows(props.spec, true), { lazy: true });
+  const rows = createMemo(() => chartRows(props.spec, false), { lazy: true });
+  const series = createMemo(() => valueSeries(props.spec));
+  const funnel = createMemo(() => funnelStages(props.spec), { lazy: true });
+  const sankey = createMemo(() => sankeyData(props.spec), { lazy: true });
+  const scatterSeries = createMemo(
+    () =>
+      props.spec.columns.length > 2
+        ? distinctGroups(props.spec, 2)
+        : [{ key: columnKey(1), label: props.spec.columns[1] ?? "" }],
+    { lazy: true },
+  );
+  const ganttGroups = createMemo(() => distinctGroups(props.spec, 3), { lazy: true });
+  const tasks = createMemo(() => ganttTasks(props.spec), { lazy: true });
   const column = (index: number) => props.spec.columns[index] ?? "";
   const xLabel = () => column(0);
-  const seriesSize = () => plotSize(props.fit, series().length > 1);
+  const seriesSize = () => plotSize(props.fit, hasNamedSeries(series()));
+  const references = createMemo(() => chatChartReferences(props.spec, format()));
+  const lines = createMemo(() => referenceLines(props.spec, references().target));
+  const areas = createMemo(() => referenceAreas(props.spec, references().range));
+  const markers = createMemo(() => chartMarkers(props.spec, datedRows()), { lazy: true });
+  const forecast = createMemo(() => chartForecast(props.spec, datedRows()), { lazy: true });
+  const intervals = createMemo(() => barIntervals(props.spec), { lazy: true });
+  const profitLoss = () => props.spec.plot?.kind === "profit-loss";
+  const brush = () => props.spec.brush && (!props.fit || props.fit.height >= MIN_BRUSH_HEIGHT);
+  const trendSize = () => {
+    const fit = props.fit;
+    const sized = plotSize(fit, profitLoss() || hasNamedSeries(series()));
+    if (!fit || !brush()) return sized;
+    return {
+      ...sized,
+      height: Math.max(MIN_PLOT, (sized.height ?? fit.height) - BRUSH_ROOM - (sized.legend ? 0 : LEGEND_ROOM)),
+    };
+  };
+  const band = createMemo(() =>
+    props.spec.plot?.kind === "band" ? { lower: columnKey(1), upper: columnKey(2) } : undefined,
+  );
+  const mixed = createMemo((): ComposedSeries[] => {
+    const plot = props.spec.plot;
+    if (plot?.kind !== "composed") return [];
+    return series().map((entry, index) => ({ ...entry, kind: plot.marks[index] ?? "bar" }));
+  });
+  const trendVariant = () => (props.spec.type === "area" ? "area" : "line");
+  const endMarker = () => (props.spec.labels ? "value" : undefined);
+  const barVariant = () => (props.spec.plot?.kind === "lollipop" ? "lollipop" : "bar");
+  const barSize = () => (intervals() ? { ...fullSize(props.fit), legend: false } : seriesSize());
   return (
     <Switch>
-      <Match when={props.spec.type === "line"}>
-        <LineChart
+      <Match when={props.spec.type === "line" || props.spec.type === "area"}>
+        <TrendChart
+          variant={trendVariant()}
           title={props.title}
           data={datedRows()}
           x={columnKey(0)}
           xLabel={xLabel()}
           series={series()}
+          {...trendSize()}
+          formatValue={format()}
+          curve={props.spec.curve}
+          endMarker={endMarker()}
+          fadeEdges={false}
+          referenceLines={lines()}
+          referenceAreas={areas()}
+          markers={markers()}
+          forecast={forecast()}
+          band={band()}
+          profitLoss={profitLoss()}
+          trendLine={props.spec.trend}
+          brush={brush()}
+          syncId={effectiveSyncId()}
+          animate={animate()}
+          onSelectPoint={selectRow()}
+        />
+      </Match>
+      <Match when={props.spec.plot?.kind === "composed"}>
+        <ComposedChart
+          title={props.title}
+          data={rows()}
+          x={columnKey(0)}
+          xLabel={xLabel()}
+          series={mixed()}
           {...seriesSize()}
+          curve={props.spec.curve}
+          referenceLines={lines()}
+          referenceAreas={areas()}
+          formatValue={format()}
+          syncId={effectiveSyncId()}
+          animate={animate()}
+          onSelectPoint={selectRow()}
+        />
+      </Match>
+      <Match when={props.spec.plot?.kind === "rings"}>
+        <RingChart
+          title={props.title}
+          data={rows()}
+          label={columnKey(0)}
+          value={columnKey(1)}
+          max={columnKey(2)}
+          labelHeader={xLabel()}
+          valueLabel={column(1)}
+          maxLabel={column(2)}
+          {...sideLegendSize(props.fit)}
           formatValue={format()}
         />
       </Match>
-      <Match when={props.spec.type === "area"}>
-        <AreaChart
+      <Match when={props.spec.plot?.kind === "radial"}>
+        <RadialBarChart
           title={props.title}
-          data={datedRows()}
+          data={rows()}
           x={columnKey(0)}
           xLabel={xLabel()}
           series={series()}
-          {...seriesSize()}
+          {...fullSize(props.fit)}
           formatValue={format()}
         />
       </Match>
@@ -234,8 +429,17 @@ export function ChatChart(props: ChatChartProps) {
           series={series()}
           stacked={props.spec.stacked}
           orientation={props.spec.horizontal ? "horizontal" : "vertical"}
-          {...seriesSize()}
+          {...barSize()}
+          variant={barVariant()}
+          intervals={intervals()}
+          valueLabels={props.spec.labels}
+          referenceLines={lines()}
+          referenceAreas={areas()}
+          trendLine={props.spec.trend}
           formatValue={format()}
+          syncId={effectiveSyncId()}
+          animate={animate()}
+          onSelectPoint={selectRow()}
         />
       </Match>
       <Match when={props.spec.type === "radar"}>
@@ -259,7 +463,7 @@ export function ChatChart(props: ChatChartProps) {
           value={columnKey(1)}
           labelHeader={xLabel()}
           valueLabel={column(1)}
-          innerRadius={0.62}
+          innerRadius={0.7}
           {...sideLegendSize(props.fit)}
           formatValue={format()}
           centerUnit={suffixUnit(props.spec.unit)}
@@ -304,6 +508,7 @@ export function ChatChart(props: ChatChartProps) {
           title={props.title}
           data={sankey()}
           valueLabel={column(2)}
+          spreadLabels={props.fit?.spreadLabels === true}
           {...fullSize(props.fit)}
           formatValue={format()}
         />
@@ -330,7 +535,7 @@ export function ChatChart(props: ChatChartProps) {
           low={columnKey(3)}
           close={columnKey(4)}
           {...(props.spec.columns.length > 5 ? { volume: columnKey(5) } : {})}
-          {...(props.fit ? { ...fullSize(props.fit), legend: false } : {})}
+          {...fullSize(props.fit)}
           formatValue={format()}
         />
       </Match>

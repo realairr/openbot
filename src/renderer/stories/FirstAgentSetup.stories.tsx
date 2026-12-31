@@ -105,7 +105,7 @@ export const Submitting: Story = {
 };
 
 export const SmallWindow: Story = {
-  parameters: { viewport: { defaultViewport: "firstAgentSmall" } },
+  globals: { viewport: { value: "firstAgentSmall", isRotated: false } },
 };
 
 export const LongPrompt: Story = {
@@ -118,5 +118,5 @@ export const LongPrompt: Story = {
       ).join("\n"),
     },
   },
-  parameters: { viewport: { defaultViewport: "firstAgentSmall" } },
+  globals: { viewport: { value: "firstAgentSmall", isRotated: false } },
 };

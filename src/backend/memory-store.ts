@@ -16,13 +16,13 @@ export interface MemoryTables {
   limit: () => number;
   limitMessage: (limit: number) => string;
   siteColumn?: boolean;
+  archiveColumn?: boolean;
 }
 
 export interface SaveAutomaticMemory {
   memoryId?: string;
   text: string;
   sourceTurnId: string;
-  expectedUpdatedAt?: string | null;
   commandId?: string;
   site?: string;
 }
@@ -39,21 +39,31 @@ export interface SaveMemoryInput {
 
 export class MemoryStore {
   readonly #columns: string;
+  readonly #active: string;
 
   constructor(
     readonly database: OpenBotDatabase,
     protected readonly tables: MemoryTables,
   ) {
     this.#columns = `memory_id, text, origin, source_turn_id, created_at, updated_at${tables.siteColumn ? ", site" : ""}`;
+    this.#active = tables.archiveColumn ? " AND archived_at IS NULL" : "";
   }
 
   list(ownerId: string): MemoryEntry[] {
+    return this.#listWhere(ownerId, this.#active);
+  }
+
+  protected listAll(ownerId: string): MemoryEntry[] {
+    return this.#listWhere(ownerId, "");
+  }
+
+  #listWhere(ownerId: string, filter: string): MemoryEntry[] {
     return databaseRows(
       cachedStatement(
         this.database.connection,
         `SELECT ${this.#columns}
            FROM ${this.tables.table}
-           WHERE ${this.tables.ownerColumn} = ?
+           WHERE ${this.tables.ownerColumn} = ?${filter}
            ORDER BY updated_at DESC, memory_id`,
       ).all(ownerId),
     ).map(memoryFromRow);
@@ -75,7 +85,7 @@ export class MemoryStore {
     const row = databaseRow(
       cachedStatement(
         this.database.connection,
-        `SELECT COUNT(*) AS count FROM ${this.tables.table} WHERE ${this.tables.ownerColumn} = ?`,
+        `SELECT COUNT(*) AS count FROM ${this.tables.table} WHERE ${this.tables.ownerColumn} = ?${this.#active}`,
       ).get(ownerId),
     );
     return Number(row?.count ?? 0);
@@ -85,8 +95,8 @@ export class MemoryStore {
     return this.tables.limit();
   }
 
-  createManual(ownerId: string, text: string): MemoryEntry {
-    return this.save(ownerId, { text, origin: "manual", sourceTurnId: null });
+  createManual(ownerId: string, text: string, site?: string): MemoryEntry {
+    return this.save(ownerId, { text, origin: "manual", sourceTurnId: null, ...(site ? { site } : {}) });
   }
 
   duplicate(sourceOwnerId: string, targetOwnerId: string): MemoryEntry[] {
@@ -105,11 +115,7 @@ export class MemoryStore {
     return this.save(ownerId, { memoryId, text, origin: "manual", sourceTurnId: null });
   }
 
-  protected saveAutomaticEntry(ownerId: string, input: SaveAutomaticMemory): MemoryEntry | null {
-    if (input.memoryId && input.expectedUpdatedAt !== undefined) {
-      const current = this.get(ownerId, input.memoryId);
-      if (!current || current.updatedAt !== input.expectedUpdatedAt) return null;
-    }
+  protected saveAutomaticEntry(ownerId: string, input: SaveAutomaticMemory): MemoryEntry {
     return this.save(ownerId, {
       ...(input.memoryId === undefined ? {} : { memoryId: input.memoryId }),
       text: input.text,
@@ -145,7 +151,7 @@ export class MemoryStore {
   }
 
   clear(ownerId: string): number {
-    const memories = this.list(ownerId);
+    const memories = this.listAll(ownerId);
     if (memories.length === 0) return 0;
     const { aggregateType, table, ownerColumn, ownerKey } = this.tables;
     return this.database.dispatch(
@@ -167,8 +173,7 @@ export class MemoryStore {
 
   protected save(ownerId: string, input: SaveMemoryInput): MemoryEntry {
     const text = validateMemoryText(input.text);
-    const normalizedText = normalizeMemoryText(text);
-    const duplicate = this.findByNormalizedText(ownerId, normalizedText);
+    const duplicate = this.findByNormalizedText(ownerId, text);
     if (duplicate && duplicate.id !== input.memoryId) {
       if (input.memoryId) this.delete(ownerId, input.memoryId);
       if (this.tables.siteColumn && input.site !== undefined && (input.site ?? undefined) !== duplicate.site)
@@ -232,7 +237,7 @@ export class MemoryStore {
           memory.id,
           ownerId,
           memory.text,
-          normalizedText,
+          memory.text,
           memory.origin,
           memory.sourceTurnId,
           memory.createdAt,
@@ -309,10 +314,6 @@ export function memoryPromptLine(text: string, block: string): string {
     .replace(/\s+/g, " ")
     .replace(new RegExp(`<\\s*/\\s*${block}`, "gi"), `< /${block}`)
     .trim();
-}
-
-export function normalizeMemoryText(value: string): string {
-  return value;
 }
 
 export function memoryFromRow(row: DynamicRecord): MemoryEntry {

@@ -33,6 +33,6 @@ test("expands a research command into source-checking instructions for a direct 
 });
 
 test("preserves slash-prefixed text from an external chat", () => {
-  const input = deliveryPromptInput({ delivery, managedAttachments: [] }, { ...sources, externalChat: true });
+  const input = deliveryPromptInput({ delivery, managedAttachments: [] }, { ...sources, externalChat: "owner" });
   expect(input).toEqual([{ type: "text", text: delivery.text }]);
 });

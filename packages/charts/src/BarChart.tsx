@@ -1,16 +1,12 @@
 import type { JSX } from "@solidjs/web";
 import { scaleBand } from "d3-scale";
 import { createMemo, For, Show } from "solid-js";
-import {
-  axisValueFormat,
-  formatValue as defaultFormatValue,
-  formatX as defaultFormatX,
-  numericCell,
-} from "./chart-format";
+import { type ChartFormat, numericCell, useChartFormat } from "./chart-format";
 import { createChartHover } from "./chart-hover";
 import { createIntro, createMorph, createSpring } from "./chart-motion";
 import {
   ariaFlag,
+  barCategoryLabels,
   ChartDataTable,
   ChartHeader,
   ChartSkeleton,
@@ -42,13 +38,16 @@ import type {
   ChartReferenceLine,
   ChartTrendLine,
 } from "./chart-types";
+import { type BarInterval, IntervalBars, intervalValues } from "./interval-bars";
 import {
   type BarGeometry,
   type BarShape,
   bandTotal,
+  barGroup,
   barPath,
   groupSegments,
   mixBars,
+  SINGLE_BAR_MAX,
   stackSegments,
   stackTotals,
 } from "./trend-bars";
@@ -73,12 +72,8 @@ const BARE_MARGIN = 8;
 const LABEL_GAP = 12;
 const X_LABEL_OFFSET = 10;
 const CATEGORY_LABEL_MAX = 160;
-const CATEGORY_LABEL_SPACING = 12;
 const PADDING_INNER = 0.32;
 const PADDING_OUTER = 0.16;
-const GROUP_GAP = 4;
-const GROUPED_BAR_MAX = 28;
-const STACKED_BAR_MAX = 40;
 const STACK_GAP = 2;
 const GROW_STAGGER = 35;
 const GROW_STAGGER_MAX = 400;
@@ -90,17 +85,20 @@ const LOLLIPOP_ACTIVE_RADIUS = 7.5;
 const LOLLIPOP_HALO = 12;
 const LOLLIPOP_GAP = 3;
 
-export type BarOrientation = "vertical" | "horizontal";
+type BarOrientation = "vertical" | "horizontal";
 
 export type BarChartProps = ChartFrameProps &
   Readonly<{
     stacked?: boolean;
     orientation?: BarOrientation;
-    valueLabels?: boolean;
+    valueLabels?: boolean | undefined;
     variant?: ChartBarVariant;
+    intervals?: readonly BarInterval[] | undefined;
     referenceLines?: readonly ChartReferenceLine[];
     referenceAreas?: readonly ChartReferenceArea[];
-    trendLine?: ChartTrendLine;
+    trendLine?: ChartTrendLine | undefined;
+    syncId?: string | undefined;
+    onSelectPoint?: ((index: number) => void) | undefined;
   }>;
 
 type Bar = Readonly<{ band: number; key: string; color: string; d: string; style: JSX.CSSProperties }>;
@@ -133,10 +131,16 @@ export function BarChart(props: BarChartProps) {
   const stacked = () => props.stacked === true && !lollipop();
   const labelGap = () => VALUE_LABEL_GAP + (lollipop() ? LOLLIPOP_RADIUS : 0);
   const showValueAxis = () => props.valueAxis !== false;
+  const { axisValueFormat, formatValue: defaultFormatValue, formatX: defaultFormatX } = useChartFormat();
   const formatValue = (value: number) => (props.formatValue ?? defaultFormatValue)(value);
   const formatRowX = createRowTitle(props);
+  const includeZero = () => !props.intervals?.[0]?.whiskers;
   const values = createMemo(() => [
-    ...(stacked() ? stackTotals(props.data, series.visible()) : seriesValues(props.data, series.visible())),
+    ...(props.intervals
+      ? intervalValues(props.intervals)
+      : stacked()
+        ? stackTotals(props.data, series.visible())
+        : seriesValues(props.data, series.visible())),
     ...referenceValues(props.referenceLines, props.referenceAreas),
   ]);
   const endTexts = createMemo(() =>
@@ -154,14 +158,13 @@ export function BarChart(props: BarChartProps) {
       : 0;
     const top = MARGIN_TOP + Math.max(isHorizontal ? 0 : labelRoom, standingRoom);
     const bottom = Math.max(top, height - (isHorizontal && !showValueAxis() ? BARE_MARGIN : MARGIN_BOTTOM));
-    const categoryWidth = Math.min(estimateLabelWidth(categories), CATEGORY_LABEL_MAX);
     const left = isHorizontal
-      ? Math.ceil(categoryWidth) + LABEL_GAP
+      ? Math.ceil(Math.min(estimateLabelWidth(categories), CATEGORY_LABEL_MAX)) + LABEL_GAP
       : showValueAxis()
-        ? valueLabelRoom(values(), [bottom, top])
+        ? valueLabelRoom(axisValueFormat, values(), [bottom, top], includeZero())
         : BARE_MARGIN;
     const right = Math.max(left, width - MARGIN_RIGHT - (isHorizontal ? endRoom : 0));
-    const valueAxis = buildValueAxis(values(), isHorizontal ? [left, right] : [bottom, top], true);
+    const valueAxis = buildValueAxis(values(), isHorizontal ? [left, right] : [bottom, top], includeZero());
     const tickLabel = axisValueFormat(valueAxis.ticks);
     const band = scaleBand<number>()
       .domain(props.data.map((_, index) => index))
@@ -191,19 +194,15 @@ export function BarChart(props: BarChartProps) {
   });
 
   const targetShape = createMemo((): BarShape => {
+    if (props.intervals) return { bars: [] };
     const frame = layout();
     const visible = series.visible();
-    const count = visible.length;
-    const thickness =
-      stacked() || count === 1
-        ? Math.min(frame.bandwidth, STACKED_BAR_MAX)
-        : Math.min(Math.max(0, (frame.bandwidth - GROUP_GAP * (count - 1)) / Math.max(1, count)), GROUPED_BAR_MAX);
-    const groupWidth = stacked() ? thickness : thickness * count + GROUP_GAP * (count - 1);
+    const group = barGroup(frame.bandwidth, stacked() ? 1 : visible.length);
     const segments = stacked() ? stackSegments(props.data, visible) : groupSegments(props.data, visible);
     return {
       bars: segments.map((segment) => {
         const center = frame.centers[segment.band] ?? 0;
-        const offset = stacked() ? 0 : segment.slot * (thickness + GROUP_GAP);
+        const offset = stacked() ? 0 : segment.slot * (group.thickness + group.gap);
         let from = frame.value(segment.from);
         const to = frame.value(segment.to);
         if (segment.inner) from += Math.sign(to - from) * STACK_GAP;
@@ -212,8 +211,8 @@ export function BarChart(props: BarChartProps) {
           band: segment.band,
           key: segment.series.key,
           color: segment.series.color,
-          crossStart: center - groupWidth / 2 + offset,
-          thickness,
+          crossStart: center - group.width / 2 + offset,
+          thickness: group.thickness,
           from,
           to,
           outer: segment.outer,
@@ -391,36 +390,17 @@ export function BarChart(props: BarChartProps) {
         },
       }));
     }
-    const room = estimateLabelWidth(frame.categories) + CATEGORY_LABEL_SPACING;
-    const fits = Math.max(1, Math.floor((frame.right - frame.left) / room));
-    const stride = Math.ceil(frame.categories.length / fits);
-    return frame.categories
-      .flatMap((_, band) => (band % stride === 0 ? [band] : []))
-      .map((band) => {
-        const center = frame.centers[band] ?? 0;
-        return {
-          text: frame.categories[band] ?? "",
-          band,
-          style: {
-            left: `${center}px`,
-            top: `${frame.bottom + X_LABEL_OFFSET}px`,
-            transform: xLabelTransform(center, frame.width - center),
-          },
-        };
-      });
+    return barCategoryLabels(frame);
   });
 
-  const rowKeys = createMemo(() => props.data.map((row) => xKey(xCell(row, props.x))));
+  const syncKeys = createMemo(() => props.data.map((row) => xKey(xCell(row, props.x))));
   const followed = createChartSync(
     () => props.syncId,
-    rowKeys,
+    syncKeys,
     () => hover.hover.index,
   );
-  const activeIndex = () => hover.hover.index ?? followed();
-  const ownHover = () => hover.hover.index !== null;
-
   const active = createMemo((): ActiveState | undefined => {
-    const band = activeIndex();
+    const band = hover.hover.index ?? followed();
     const row = band === null ? undefined : props.data[band];
     if (band === null || !row) return undefined;
     const frame = layout();
@@ -440,6 +420,7 @@ export function BarChart(props: BarChartProps) {
       title: formatRowX(row),
     };
   });
+  const ownHover = () => hover.hover.index !== null;
 
   const shown = createMemo<ActiveState | undefined>((previous) => active() ?? previous);
   const isActive = () => active() !== undefined;
@@ -463,6 +444,15 @@ export function BarChart(props: BarChartProps) {
   const tooltip = createMemo((): TooltipState => {
     const state = shown();
     const row = state === undefined ? undefined : props.data[state.band];
+    const interval = state === undefined ? undefined : props.intervals?.[state.band];
+    const rows = series.visible().flatMap((entry) => {
+      const value = numericCell(row?.[entry.key]);
+      if (value === null) return [];
+      const color = interval ? (interval.color ?? "var(--chart-1)") : entry.color;
+      return [{ key: entry.key, label: entry.label, color, value: formatValue(value) }];
+    });
+    if (interval?.endLabel)
+      rows.push({ key: "end", label: interval.endLabel, color: "var(--chart-1)", value: formatValue(interval.to) });
     return {
       visible: ownHover() && isActive(),
       x: tooltipX(),
@@ -470,11 +460,7 @@ export function BarChart(props: BarChartProps) {
       width: layout().width,
       placement: state?.placement ?? "right",
       title: state?.title ?? "",
-      rows: series.visible().flatMap((entry) => {
-        const value = numericCell(row?.[entry.key]);
-        if (value === null) return [];
-        return [{ key: entry.key, label: entry.label, color: entry.color, value: formatValue(value) }];
-      }),
+      rows,
     };
   });
 
@@ -485,25 +471,43 @@ export function BarChart(props: BarChartProps) {
   const dotRadius = (band: number) => (band === activeBand() ? LOLLIPOP_ACTIVE_RADIUS : LOLLIPOP_RADIUS);
   const skeletonKind = () => (horizontal() ? "bars-horizontal" : "bars-vertical");
 
+  const pointerPosition = (event: PointerEvent & { currentTarget: HTMLDivElement }) => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - bounds.left;
+    const y = event.clientY - bounds.top;
+    const frame = layout();
+    return {
+      band: nearestIndex(frame.centers, frame.horizontal ? y : x),
+      offset: frame.horizontal ? x : y,
+    };
+  };
+
+  const overBar = (target: EventTarget | null) =>
+    target instanceof Element && target.closest(".openbot-chart-bar, .openbot-chart-lollipop") !== null;
+
   return (
     <figure class="openbot-chart" aria-busy={ariaFlag(props.loading === true)}>
-      <ChartHeader legend={showLegend(props)} series={series} />
+      <ChartHeader legend={!props.intervals && showLegend(props)} series={series} />
       <div
         ref={measure}
         class="openbot-chart-plot"
         style={plotStyle(props)}
         role="img"
         aria-label={props.title}
+        data-interactive={props.onSelectPoint ? "" : undefined}
         tabindex="0"
+        onClick={() => {
+          const band = hover.hover.index;
+          if (band !== null) props.onSelectPoint?.(band);
+        }}
+        onPointerDown={(event) => {
+          if (event.button !== 0 || event.pointerType === "touch" || overBar(event.target)) return;
+          hover.dismiss(pointerPosition(event).band);
+        }}
         onPointerMove={(event) => {
-          const bounds = event.currentTarget.getBoundingClientRect();
-          const pointerX = event.clientX - bounds.left;
-          const pointerY = event.clientY - bounds.top;
-          const frame = layout();
-          hover.select(
-            nearestIndex(frame.centers, frame.horizontal ? pointerY : pointerX),
-            frame.horizontal ? pointerX : pointerY,
-          );
+          const { band, offset } = pointerPosition(event);
+          if (hover.isDismissed(band) && !overBar(event.target)) return;
+          hover.select(band, offset);
         }}
         onPointerLeave={() => hover.clear()}
         onBlur={() => hover.clear()}
@@ -526,7 +530,18 @@ export function BarChart(props: BarChartProps) {
                 )}
               </For>
               <ReferenceMarks shapes={referenceAreas()} />
-              <Show when={!lollipop()}>
+              <Show when={props.intervals}>
+                {(intervals) => (
+                  <IntervalBars
+                    intervals={intervals()}
+                    frame={layout()}
+                    maxWidth={SINGLE_BAR_MAX}
+                    active={activeBand()}
+                    reveal={grows()}
+                  />
+                )}
+              </Show>
+              <Show when={!lollipop() && !props.intervals}>
                 <For each={bars()} keyed={false}>
                   {(bar) => (
                     <path
@@ -541,13 +556,15 @@ export function BarChart(props: BarChartProps) {
                   )}
                 </For>
               </Show>
-              <line
-                class="openbot-chart-baseline"
-                x1={baselineLine().x1}
-                x2={baselineLine().x2}
-                y1={baselineLine().y1}
-                y2={baselineLine().y2}
-              />
+              <Show when={includeZero()}>
+                <line
+                  class="openbot-chart-baseline"
+                  x1={baselineLine().x1}
+                  x2={baselineLine().x2}
+                  y1={baselineLine().y1}
+                  y2={baselineLine().y2}
+                />
+              </Show>
               <For each={lollipops()} keyed={false}>
                 {(item) => (
                   <g
@@ -648,8 +665,13 @@ export function BarChart(props: BarChartProps) {
   );
 }
 
-function valueLabelRoom(values: readonly number[], range: readonly [number, number]): number {
-  const ticks = buildValueAxis(values, range, true).ticks;
+function valueLabelRoom(
+  axisValueFormat: ChartFormat["axisValueFormat"],
+  values: readonly number[],
+  range: readonly [number, number],
+  includeZero: boolean,
+): number {
+  const ticks = buildValueAxis(values, range, includeZero).ticks;
   return Math.ceil(estimateLabelWidth(ticks.map(axisValueFormat(ticks)))) + LABEL_GAP;
 }
 

@@ -1,6 +1,7 @@
 import type { AppTranslate } from "@openbot/i18n";
 import type { MarketplaceAgentView, MarketplaceSkillView } from "../../lib/marketplace";
 import type { MarketplaceTab } from "../../lib/marketplace-routes";
+import type { PageText } from "../../lib/page-text";
 
 export interface MarketplaceHeadText {
   title: string;
@@ -33,8 +34,8 @@ const DESCRIPTION_LENGTH = 200;
 export function marketplaceAgentText(t: AppTranslate, agent: MarketplaceAgentView): MarketplaceListingHeadText {
   return {
     title: t("sitePage.marketplace.agentTitle", { name: agent.name }),
-    description: (agent.title || agent.description).slice(0, DESCRIPTION_LENGTH),
-    imageAlt: t("sitePage.marketplace.agentImageAlt", { name: agent.name, creator: agent.creatorName }),
+    description: agent.title.slice(0, DESCRIPTION_LENGTH) || t("sitePage.marketplace.agents.description"),
+    imageAlt: t("sitePage.marketplace.agentImageAlt", { name: agent.name }),
   };
 }
 
@@ -58,4 +59,22 @@ export function marketplaceMissingText(t: AppTranslate): MarketplaceMissingText 
     body: t("sitePage.marketplace.missing.body"),
     open: t("sitePage.marketplace.missing.open"),
   };
+}
+
+type MarketplaceMissingData = Pick<PageText<MarketplaceMissingText>, "lang" | "text">;
+
+export function isMarketplaceMissingData(value: unknown): value is MarketplaceMissingData {
+  if (typeof value !== "object" || value === null || !("text" in value) || !("lang" in value)) return false;
+  const text = value.text;
+  return (
+    typeof value.lang === "string" &&
+    typeof text === "object" &&
+    text !== null &&
+    "title" in text &&
+    "body" in text &&
+    "open" in text &&
+    typeof text.title === "string" &&
+    typeof text.body === "string" &&
+    typeof text.open === "string"
+  );
 }

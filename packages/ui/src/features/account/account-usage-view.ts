@@ -1,39 +1,50 @@
 import {
   type AccountUsage,
   type AccountUsageLimit,
+  type AccountUsageMoneyKind,
+  type AccountUsageReadFailedCause,
   type AccountUsageWindow,
   type AgentProviderId,
   agentProviderDescriptor,
   agentProviderName,
   DEFAULT_PROVIDER_ACCOUNT_ID,
   isAgentProvider,
-  type OpenRouterBalance,
   type ProviderAccountPool,
   type ProviderAccountStatus,
+  showsAccountUsage,
 } from "@openbot/contracts/ipc";
+import type { AppTextKey } from "@openbot/i18n";
 import {
+  joinSharedLoginRows,
   type PlanLimitTone,
   planLimitWindowKind,
   reportedUsageWindows,
+  sharedLoginAccountId,
+  USAGE_READ_FAILED_CAUSE_TEXT,
+  type UsageReadingAge,
+  usageLimitAccounts,
   usageRemainingPercent,
   usageTone,
 } from "@openbot/team-client/plan-limits";
-import { isApiKeyAccount, providerAccountName } from "../../components/provider-accounts";
+import { isPlanlessAccount, providerAccountName } from "../../components/provider-accounts";
 import { currentText, type TextValue } from "../../text";
 
 type UsageText = Pick<TextValue, "t" | "format">;
-
-export type AccountUsageTone = PlanLimitTone;
 
 export interface AccountUsageWindowRow {
   label: string;
   group?: { name: string; window: string };
   remainingPercent: number;
   usedPercent: number;
-  tone: AccountUsageTone;
+  tone: PlanLimitTone;
   durationMins: number | null;
   resetsAt: number | null;
   resetsAtLabel: string | null;
+}
+
+export interface AccountUsageMoneyRow {
+  label: string;
+  amount: string;
 }
 
 export interface AccountUsageProviderRow {
@@ -43,7 +54,7 @@ export interface AccountUsageProviderRow {
   accountName?: string | undefined;
   pool?: "active" | "member" | "excluded" | undefined;
   remainingPercent: number | null;
-  tone: AccountUsageTone;
+  tone: PlanLimitTone;
   windows: AccountUsageWindowRow[];
   /**
    * The windows that the rail ring draws, outermost first: the reading's own, or for a provider that
@@ -51,12 +62,13 @@ export interface AccountUsageProviderRow {
    * near limits only. Every weekly window stays in the hover card.
    */
   ringWindows: AccountUsageWindowRow[];
+  money: AccountUsageMoneyRow[];
   reportsUsage: boolean;
   sharedQuotaWith: AgentProviderId | null;
+  sameAccountAs: string | null;
   readFailed: boolean;
+  readFailedCause: AccountUsageReadFailedCause | null;
   verifyAccount: boolean;
-  /** Fork, OpenRouter only: what the account has left of its bought credits. */
-  balance: OpenRouterBalance | null;
 }
 
 interface UsageProvider {
@@ -71,7 +83,12 @@ export function accountUsageProviderRows(
   providers?: readonly UsageProvider[],
   text: UsageText = currentText(),
 ): AccountUsageProviderRow[] {
-  const providerInfo = (provider: AgentProviderId) => providers?.find((candidate) => candidate.id === provider);
+  const limitAccounts = usageLimitAccounts(usage);
+  const providerInfo = (provider: AgentProviderId): UsageProvider | undefined => {
+    const info = providers?.find((candidate) => candidate.id === provider);
+    const accounts = info?.accounts ?? limitAccounts.find((row) => row.provider === provider)?.accounts;
+    return accounts ? { id: provider, state: "available", ...info, accounts } : info;
+  };
   const rows = new Map<string, AccountUsageProviderRow>();
   for (const limit of usage?.limits ?? []) {
     if (!isAgentProvider(limit.id)) continue;
@@ -87,14 +104,17 @@ export function accountUsageProviderRows(
         ? accounts.flatMap((account) =>
             account.id === DEFAULT_PROVIDER_ACCOUNT_ID
               ? [null]
-              : account.state === "connected" && !isApiKeyAccount(account.id, provider.id)
+              : account.state === "connected" && !isPlanlessAccount(account.id, provider.id)
                 ? [account.id]
                 : [],
           )
         : [null];
     for (const accountId of ids) {
       if (!rows.has(usageRowKey(provider.id, accountId)))
-        rows.set(usageRowKey(provider.id, accountId), usageRow(provider.id, accountId, provider, null, text));
+        rows.set(
+          usageRowKey(provider.id, accountId),
+          usageRow(provider.id, accountId, providerInfo(provider.id), null, text),
+        );
     }
   }
   const accountOrder = (row: AccountUsageProviderRow) =>
@@ -105,6 +125,33 @@ export function accountUsageProviderRows(
     (left, right) =>
       agentProviderDescriptor(left.provider).pickerOrder - agentProviderDescriptor(right.provider).pickerOrder ||
       accountOrder(left) - accountOrder(right),
+  );
+}
+
+const POOL_ORDER = ["active", "member", "excluded"] as const;
+
+function poolRank({ pool }: AccountUsageProviderRow): number {
+  return pool ? POOL_ORDER.indexOf(pool) : POOL_ORDER.length;
+}
+
+export function joinSharedAccountRows(
+  rows: readonly AccountUsageProviderRow[],
+  age: UsageReadingAge,
+): AccountUsageProviderRow[] {
+  return joinSharedLoginRows(
+    rows,
+    age,
+    (provider) => rows.find((row) => row.provider === provider && row.sameAccountAs !== null)?.accountId ?? null,
+    (reading, own, added) => {
+      const [named, other] = poolRank(added) < poolRank(own) ? [added, own] : [own, added];
+      return {
+        ...reading,
+        name: named.name,
+        accountName: named.accountName,
+        pool: named.pool,
+        sameAccountAs: other.accountName ?? null,
+      };
+    },
   );
 }
 
@@ -119,6 +166,15 @@ export function accountUsageRowKey(row: AccountUsageProviderRow): string {
 export interface AccountUsagePaceChoice {
   shown: readonly string[];
   onChange: (key: string, shown: boolean) => void;
+}
+
+const MONEY_LABELS = {
+  balance: "account.usage.money.balance",
+  spentThisMonth: "account.usage.money.spentThisMonth",
+} as const satisfies Record<AccountUsageMoneyKind, AppTextKey>;
+
+export function accountUsageRowHasReading(row: AccountUsageProviderRow): boolean {
+  return row.windows.length > 0 || row.money.length > 0;
 }
 
 function usageRow(
@@ -143,19 +199,25 @@ function usageRow(
       resetsAtLabel: formatUsageReset(window.resetsAt, text),
     };
   };
-  const reported = limit ? reportedUsageWindows(limit) : [];
+  const cursorTotal = provider === "cursor" ? limit?.tertiary : undefined;
+  const reported = limit
+    ? cursorTotal
+      ? [cursorTotal, ...reportedUsageWindows({ primary: limit.primary, secondary: limit.secondary })]
+      : reportedUsageWindows(limit)
+    : [];
   const ownWindows = reported.map((window) =>
     windowRow(
       window,
-      // One window alone is the whole plan.
-      provider === "cursor" && limit?.primary && limit?.secondary && window !== limit.tertiary
-        ? text.t(window === limit?.primary ? "account.usage.window.cursorModels" : "account.usage.window.otherModels")
-        : limit?.freeRequests
-          ? text.t("account.usage.window.freeRequestsUsed", {
-              used: limit.freeRequests.used,
-              limit: limit.freeRequests.limit,
-            })
-          : usageWindowLabel(window.windowDurationMins, text),
+      window === cursorTotal
+        ? text.t("account.usage.window.total")
+        : provider === "cursor" && (cursorTotal || (limit?.primary && limit.secondary))
+          ? text.t(window === limit?.primary ? "account.usage.window.cursorModels" : "account.usage.window.otherModels")
+          : limit?.freeRequests && window === limit.primary
+            ? text.t("account.usage.window.freeRequestsUsed", {
+                used: limit.freeRequests.used,
+                limit: limit.freeRequests.limit,
+              })
+            : usageWindowLabel(window.windowDurationMins, text),
     ),
   );
   const groups = limit?.groups ?? [];
@@ -207,8 +269,14 @@ function usageRow(
   // 5-hour window, in the provider's order: Antigravity's own Gemini window outside, the Claude and
   // GPT window inside, so the two 5-hour limits are the rings and every weekly window stays in the
   // hover card. One group keeps the longest window outside, as before.
-  const ringWindows =
-    groupFiveHourWindows.length > 1
+  const cursorSpent = ownWindows.filter(
+    (_, index) => cursorTotal && reported[index] !== cursorTotal && (reported[index]?.usedPercent ?? 0) >= 100,
+  );
+  const ringWindows = cursorTotal
+    ? cursorSpent.length
+      ? cursorSpent
+      : ownWindows.filter((_, index) => reported[index] === cursorTotal)
+    : groupFiveHourWindows.length > 1
       ? groupFiveHourWindows
       : ownWindows.filter((_, index) => reported[index] !== limit?.tertiary).reverse();
   // The window that stops work first, and on a tie the group that comes first, so its ring and chip
@@ -223,7 +291,7 @@ function usageRow(
   const account = accounts.find((item) => item.id === id);
   const accountName = account ? providerAccountName(text.t, accounts, id) : undefined;
   const pool = info?.accountPool;
-  const excluded = pool && (pool.leftOut.includes(id) || account?.usesApiKey || isApiKeyAccount(id, provider));
+  const excluded = pool && (pool.leftOut.includes(id) || account?.usesApiKey || isPlanlessAccount(id, provider));
   return {
     provider,
     accountId,
@@ -237,13 +305,30 @@ function usageRow(
     tone: usageTone(remainingPercent),
     windows,
     ringWindows,
-    // Fork: OpenRouter reports only its free-model allowance, read apart from Pi.
-    reportsUsage: agentProviderDescriptor(provider).reportsUsage || limit !== null,
+    money: (limit?.money ?? []).map((money) => ({
+      label: text.t(MONEY_LABELS[money.kind]),
+      amount: text.format.number(money.amount, { style: "currency", currency: money.currency }),
+    })),
+    reportsUsage: showsAccountUsage(provider),
     sharedQuotaWith: limit?.sharedQuotaWith ?? null,
+    sameAccountAs:
+      accountId !== null && sharedLoginAccountId(accounts) === accountId
+        ? providerAccountName(text.t, accounts, DEFAULT_PROVIDER_ACCOUNT_ID)
+        : null,
     readFailed: limit?.readFailed === true && windows.length === 0,
+    readFailedCause: (windows.length === 0 && limit?.readFailedCause) || null,
     verifyAccount: limit?.readFailedReason === "accountVerification" && windows.length === 0,
-    balance: limit?.balance ?? null,
   };
+}
+
+export function accountUsageUnreadText(
+  row: Pick<AccountUsageProviderRow, "provider" | "readFailed" | "readFailedCause" | "verifyAccount">,
+  t: UsageText["t"],
+): string {
+  if (row.verifyAccount) return t("account.usage.verifyAccount");
+  if (row.readFailedCause)
+    return t(USAGE_READ_FAILED_CAUSE_TEXT[row.readFailedCause], { provider: agentProviderName(row.provider) });
+  return t(row.readFailed ? "account.usage.readFailed" : "account.usage.notReported");
 }
 
 export function usageWindowLabel(durationMins: number | null, text: UsageText = currentText()): string {
@@ -298,13 +383,15 @@ export function formatUsageResetIn(
 
 export function accountUsageRowLabel(row: AccountUsageProviderRow, text: UsageText = currentText()): string {
   const { t } = text;
+  const note = row.sameAccountAs === null ? [] : [t("account.usage.sameAccount", { name: row.sameAccountAs })];
   if (!row.reportsUsage) return t("account.usage.row.notReported", { name: row.name });
-  if (row.remainingPercent === null && row.windows.length === 0)
-    return t("account.usage.row.unavailable", { name: row.name });
-  const parts = [row.name];
+  if (row.remainingPercent === null && !accountUsageRowHasReading(row))
+    return [t("account.usage.row.unavailable", { name: row.name }), ...note].join(", ");
+  const parts = [row.name, ...note];
   for (const window of row.windows) {
     parts.push(t("account.usage.row.windowUsed", { window: window.label, percent: window.usedPercent }));
     if (window.resetsAtLabel) parts.push(t("account.usage.row.resets", { time: window.resetsAtLabel }));
   }
+  for (const money of row.money) parts.push(t("account.usage.row.money", { ...money }));
   return parts.join(", ");
 }

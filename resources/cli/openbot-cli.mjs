@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // @ts-check
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { text as consumeText } from "node:stream/consumers";
+import { setTimeout as delay } from "node:timers/promises";
 
 const USAGE = `Usage:
   openbot-cli list [--json]
@@ -15,6 +17,7 @@ const USAGE = `Usage:
   openbot-cli agent create <agent> <name> --description <text> --task <text|-> [--title <text>]
                            [--model <model>] [--provider <provider>] [--effort <effort>] [--id <key>] [--json]
   openbot-cli agent profile <agent> [--name <name>] [--title <text>] [--description <text>] [--json]
+  openbot-cli agent avatar <agent> [--out <file|->] [--size <px>] [--state <state>] [--frames <n>] [--json]
   openbot-cli agent instructions <agent> [--set <file|->] [--json]
   openbot-cli routine list <agent> [--json]
   openbot-cli routine create <agent> <name> --instruction <text|-> --schedule <json> [--timezone <zone>] [--paused] [--json]
@@ -22,7 +25,8 @@ const USAGE = `Usage:
                              [--pause | --resume] [--json]
   openbot-cli routine delete <agent> <routineId> [--json]
 
-<agent> is an agent ID or an agent name. Only agents with Local scripts on are found.
+<agent> is an agent ID or an agent name. Agents with Local scripts set to View only or Full are listed.
+View only allows "list" and "agent avatar"; all other commands require Full.
 A task or an instruction of "-" is read from standard input.
 "agent create" makes a teammate of <agent>: it gets the agent's model, account and access limits.
 A schedule is JSON, for example '{"kind":"daily","time":"09:00"}' or '{"kind":"custom","expression":"0 9 * * 1-5"}'.
@@ -34,309 +38,349 @@ or the agent was not found.
 When OpenBot restarts during a wait, the CLI reads the new URL and token and continues.`;
 
 const EXIT = { done: 0, failed: 1, usage: 2, needsPerson: 3, timedOut: 4, unreachable: 5 };
-const POLL_MS = 2000;
 const CREATE_TIMEOUT_MS = 120_000;
-const ENDED = new Set(["completed", "failed", "interrupted", "cancelled"]);
+
+/** @typedef {{id:string, name:string}} Agent */
+/** @typedef {Agent & {access?:"view"|"full", avatarVersion?:string, status?:string, turnStartedAt?:string|null, queuedMessages?:number, server?:string}} ListedAgent */
+/** @typedef {{token:string,url:string,folder:string,addedServer?:string}} Connection */
+/** @typedef {Map<string, true|string>} Options */
+/** @typedef {{status:string,id:string,error?:string|null,answer?:string|null,earlierAnswers?:string[],state?:string}} Delivery */
 
 class CliError extends Error {
   /** @param {string} message @param {number} exitCode @param {boolean} [stale] */
-  constructor(message, exitCode, stale = false) {
+  constructor(message, exitCode, stale) {
     super(message);
     this.exitCode = exitCode;
-    this.stale = stale;
+    this.stale = stale === true;
   }
 }
 
-function automationDir() {
-  const override = process.env.OPENBOT_AUTOMATION_DIR;
-  if (override) return override;
-  if (process.platform === "darwin") return join(homedir(), "Library", "Application Support", "OpenBot", "automation");
-  if (process.platform === "win32")
-    return join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "OpenBot", "automation");
-  return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "OpenBot", "automation");
+function settingsDirectory() {
+  switch (process.platform) {
+    case "win32":
+      return process.env.APPDATA ?? join(homedir(), "AppData", "Roaming");
+    case "darwin":
+      return join(homedir(), "Library", "Application Support");
+    default:
+      return process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config");
+  }
 }
 
-/** @returns {Promise<{ url: string, token: string }>} */
-async function connection() {
-  const dir = automationDir();
+/** @param {string} folder @param {string} [addedServer] @returns {Promise<Connection | null>} */
+async function readConnection(folder, addedServer) {
   try {
-    const [url, token] = await Promise.all([readFile(join(dir, "url"), "utf8"), readFile(join(dir, "token"), "utf8")]);
-    return { url: url.trim(), token: token.trim() };
+    const url = await readFile(join(folder, "url"), "utf8");
+    const token = await readFile(join(folder, "token"), "utf8");
+    return { token: token.trim(), url: url.trim(), folder, addedServer };
   } catch {
+    return null;
+  }
+}
+
+async function connections() {
+  const override = process.env.OPENBOT_AUTOMATION_DIR;
+  const root = join(settingsDirectory(), "OpenBot");
+  const folder = override || join(root, "automation");
+  const added = join(root, "local-servers");
+  const ids = override ? [] : await readdir(added).catch(() => []);
+  const found = await Promise.all([
+    readConnection(folder),
+    ...ids.sort().map((id) => readConnection(join(added, id, "automation"), id)),
+  ]);
+  const targets = found.filter((target) => target !== null);
+  if (targets.length) return targets;
+  const searched = override ? folder : `${folder} or ${added}`;
+  throw new CliError(
+    `OpenBot is not running, or no agent has Local scripts on (no files in ${searched}).`,
+    EXIT.unreachable,
+  );
+}
+
+/** @param {Connection} target @param {"GET"|"POST"} method @param {string} path @param {unknown} [body] @param {number} [timeout] */
+async function sendRequest(target, method, path, body, timeout = 30000) {
+  const payload = JSON.stringify(body);
+  for (let attempt = 0; ; attempt++) {
+    const headers = new Headers();
+    headers.set("Authorization", `Bearer ${target.token}`);
+    if (payload !== undefined) headers.set("Content-Type", "application/json");
+    const reply = await fetch(target.url + path, {
+      method,
+      headers,
+      body: payload,
+      signal: AbortSignal.timeout(timeout),
+    }).catch(() => undefined);
+    if (reply?.ok) return reply;
+    const data = await reply?.json().catch((cause) => {
+      if (cause instanceof SyntaxError) return null;
+      throw cause;
+    });
+    const message = reply
+      ? typeof data?.error === "string"
+        ? data.error
+        : `HTTP ${reply.status}`
+      : `OpenBot does not answer at ${target.url}.`;
+    if (reply && reply.status !== 401) {
+      throw new CliError(message, reply.status === 403 ? EXIT.unreachable : EXIT.failed);
+    }
+    const next = attempt === 0 ? await readConnection(target.folder) : null;
+    if (!next || (next.token === target.token && next.url === target.url)) {
+      throw new CliError(message, EXIT.unreachable, true);
+    }
+    target.token = next.token;
+    target.url = next.url;
+  }
+}
+
+/** @param {Connection} target @param {"GET"|"POST"} method @param {string} path @param {unknown} [body] @param {number} [timeout] */
+async function request(target, method, path, body, timeout = 30000) {
+  const reply = await sendRequest(target, method, path, body, timeout);
+  return reply.json().catch((cause) => {
+    if (cause instanceof SyntaxError) return null;
+    throw cause;
+  });
+}
+
+/** @param {Connection} target @param {string} path @param {number} [timeout] */
+async function requestBinary(target, path, timeout = 30000) {
+  const reply = await sendRequest(target, "GET", path, undefined, timeout);
+  return {
+    bytes: Buffer.from(await reply.arrayBuffer()),
+    etag: reply.headers.get("etag"),
+    frames: reply.headers.get("x-avatar-frames"),
+    fps: reply.headers.get("x-avatar-fps"),
+  };
+}
+
+/** @param {Connection} target @returns {Promise<{target: Connection, agents: ListedAgent[], error?: unknown}>} */
+async function readAgents(target) {
+  try {
+    const reply = await sendRequest(target, "GET", "/v1/agents");
+    /** @type {ListedAgent[]} */
+    const agents = await reply.json();
+    if (target.addedServer === undefined) return { target, agents };
+    const server = decodeURIComponent(reply.headers.get("x-openbot-server-name") ?? target.addedServer);
+    return { target, agents: agents.map((agent) => ({ ...agent, server })) };
+  } catch (error) {
+    return { target, agents: [], error };
+  }
+}
+
+/** @param {unknown[]} failures */
+function warnAboutMissingAgents(failures) {
+  for (const failure of failures) {
+    console.error(`Some agents can be missing. ${failure instanceof Error ? failure.message : failure}`);
+  }
+}
+
+async function listAgents() {
+  const answers = await Promise.all((await connections()).map(readAgents));
+  const failures = answers.flatMap(({ error }) => (error ? [error] : []));
+  if (failures.length === answers.length) throw failures[0];
+  warnAboutMissingAgents(failures);
+  return answers.flatMap(({ agents }) => agents);
+}
+
+/** @param {string} reference */
+async function selectAgent(reference) {
+  const key = reference.trim().toLocaleLowerCase();
+  const isId = /^(agent|bot)-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(reference);
+  const targets = await connections();
+  const main = targets.filter(({ addedServer }) => addedServer === undefined);
+  const added = targets.filter(({ addedServer }) => addedServer !== undefined);
+  /** @type {{agent: Agent, target: Connection}[]} */
+  let named = [];
+  /** @type {unknown[]} */
+  const failures = [];
+  let mainFailed = false;
+  for (const group of [main, added]) {
+    const answers = await Promise.all(group.map(readAgents));
+    const found = answers.flatMap(({ target, agents }) =>
+      agents.map(({ access, avatarVersion, status, turnStartedAt, queuedMessages, server, ...agent }) => ({
+        agent,
+        target,
+      })),
+    );
+    const exact = found.find(({ agent }) => agent.id === reference);
+    if (exact) return exact;
+    if (!named.length) named = found.filter(({ agent }) => agent.name.trim().toLocaleLowerCase() === key);
+    failures.push(...answers.flatMap(({ error }) => (error ? [error] : [])));
+    if (group === main) mainFailed = failures.length > 0;
+    if (group === main && !isId && (named.length || mainFailed)) break;
+  }
+  if (named.length === 1 && named[0]) {
+    if (!failures.length) return named[0];
+    const cause = failures[0] instanceof Error ? failures[0].message : failures[0];
     throw new CliError(
-      `OpenBot is not running, or no agent has Local scripts on (no files in ${dir}).`,
+      `${cause} That server can also have an agent "${reference}". Use the agent ID.`,
       EXIT.unreachable,
     );
   }
-}
-
-/**
- * One request. When the URL or the token is old, it reads the automation folder again and tries one
- * more time. Each POST that the CLI sends can be repeated: a message has its retry key.
- * @param {{ url: string, token: string }} target
- * @param {"GET" | "POST"} method
- * @param {string} path
- * @param {unknown} [body]
- * @param {number} [timeoutMs]
- * @returns {Promise<any>}
- */
-async function request(target, method, path, body, timeoutMs = 30_000) {
-  try {
-    return await requestOnce(target, method, path, body, timeoutMs);
-  } catch (error) {
-    if (!(error instanceof CliError) || !error.stale) throw error;
-    const fresh = await connection().catch(() => null);
-    if (!fresh || (fresh.url === target.url && fresh.token === target.token)) throw error;
-    Object.assign(target, fresh);
-    return requestOnce(target, method, path, body, timeoutMs);
+  if (!named.length) {
+    if (mainFailed || failures.length === targets.length) throw failures[0];
+    warnAboutMissingAgents(failures);
   }
+  const reason = named.length
+    ? `${named.length} agents are named "${reference}". Use the agent ID.`
+    : `No agent "${reference}" with Local scripts on. Run "openbot-cli list".`;
+  throw new CliError(reason, named.length ? EXIT.usage : EXIT.unreachable);
 }
 
-/**
- * @param {{ url: string, token: string }} target
- * @param {"GET" | "POST"} method
- * @param {string} path
- * @param {unknown} [body]
- * @param {number} [timeoutMs]
- * @returns {Promise<any>}
- */
-async function requestOnce(target, method, path, body, timeoutMs = 30_000) {
-  /** @type {Response} */
-  let response;
-  try {
-    response = await fetch(target.url + path, {
-      method,
-      headers: {
-        authorization: `Bearer ${target.token}`,
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch {
-    throw new CliError(`OpenBot does not answer at ${target.url}.`, EXIT.unreachable, true);
-  }
-  const text = await response.text();
-  let value = null;
-  try {
-    value = text ? JSON.parse(text) : null;
-  } catch {}
-  if (response.ok) return value;
-  const reason = value && typeof value.error === "string" ? value.error : `HTTP ${response.status}`;
-  if (response.status === 401) throw new CliError(reason, EXIT.unreachable, true);
-  throw new CliError(reason, response.status === 403 ? EXIT.unreachable : EXIT.failed);
+/** @param {string} input */
+function waitLimit(input) {
+  const parts = /^(\d+)([hms]?)$/u.exec(input.trim());
+  if (!parts) throw new CliError(`"${input}" is not a duration such as 90s, 5m or 2h.`, EXIT.usage);
+  return Number(parts[1]) * 1000 * (parts[2] === "h" ? 3600 : parts[2] === "m" ? 60 : 1);
 }
 
-/**
- * The agent with this ID, or the one agent with this name (case is ignored).
- * @param {{ url: string, token: string }} target
- * @param {string} reference
- * @returns {Promise<{ id: string, name: string }>}
- */
-async function findAgent(target, reference) {
-  /** @type {Array<{ id: string, name: string }>} */
-  const agents = await request(target, "GET", "/v1/agents");
-  const byId = agents.find((agent) => agent.id === reference);
-  if (byId) return byId;
-  const wanted = reference.trim().toLocaleLowerCase();
-  const named = agents.filter((agent) => agent.name.trim().toLocaleLowerCase() === wanted);
-  if (named.length === 1 && named[0]) return named[0];
-  if (named.length > 1)
-    throw new CliError(`${named.length} agents are named "${reference}". Use the agent ID.`, EXIT.usage);
-  throw new CliError(`No agent "${reference}" with Local scripts on. Run "openbot-cli list".`, EXIT.unreachable);
-}
+const switches = new Set("json wait help paused pause resume".split(" "));
+const argumentsWithValues = new Set(
+  "timeout id effort provider model name title description task set out size state frames instruction schedule timezone".split(
+    " ",
+  ),
+);
 
-/** "90", "90s", "5m" or "2h" in milliseconds. @param {string} value */
-function duration(value) {
-  const match = /^(\d+)(s|m|h)?$/u.exec(value.trim());
-  if (!match) throw new CliError(`"${value}" is not a duration such as 90s, 5m or 2h.`, EXIT.usage);
-  const unit = match[2] === "h" ? 3_600_000 : match[2] === "m" ? 60_000 : 1000;
-  return Number(match[1]) * unit;
-}
-
-/**
- * @param {string[]} argv
- * @returns {{ positional: string[], flags: Map<string, string | true> }}
- */
-function parse(argv) {
-  const valued = new Set([
-    "--timeout",
-    "--id",
-    "--effort",
-    "--provider",
-    "--model",
-    "--name",
-    "--title",
-    "--description",
-    "--task",
-    "--set",
-    "--instruction",
-    "--schedule",
-    "--timezone",
-  ]);
-  const known = new Set([...valued, "--json", "--wait", "--help", "--paused", "--pause", "--resume"]);
-  /** @type {string[]} */
-  const positional = [];
-  /** @type {Map<string, string | true>} */
+/** @param {string[]} input */
+function argumentsOf(input) {
+  /** @type {Options} */
   const flags = new Map();
-  for (let index = 0; index < argv.length; index++) {
-    const arg = argv[index] ?? "";
-    if (arg === "--") {
-      positional.push(...argv.slice(index + 1));
+  const words = [];
+  const args = input.values();
+  for (const part of args) {
+    if (part === "--") {
+      words.push(...args);
       break;
     }
-    if (!arg.startsWith("--") || arg === "-") {
-      positional.push(arg);
+    if (!part.startsWith("--")) {
+      words.push(part);
       continue;
     }
-    if (!known.has(arg)) throw new CliError(`Unknown option ${arg}.`, EXIT.usage);
-    if (!valued.has(arg)) {
-      flags.set(arg, true);
-      continue;
-    }
-    const value = argv[++index];
-    if (value === undefined) throw new CliError(`${arg} needs a value.`, EXIT.usage);
-    flags.set(arg, value);
+    const option = part.slice(2);
+    if (switches.has(option)) flags.set(part, true);
+    else if (argumentsWithValues.has(option)) {
+      const arg = args.next();
+      if (arg.done) throw new CliError(`${part} needs a value.`, EXIT.usage);
+      flags.set(part, arg.value);
+    } else throw new CliError(`Unknown option ${part}.`, EXIT.usage);
   }
-  return { positional, flags };
+  return { words, flags };
 }
 
-async function readStdin() {
-  /** @type {Buffer[]} */
-  const chunks = [];
-  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
-  return Buffer.concat(chunks).toString("utf8");
+function readStdin() {
+  return consumeText(process.stdin);
 }
 
-/** @param {number} ms */
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** @param {string} status */
+function finished(status) {
+  return ["failed", "cancelled", "interrupted", "completed"].includes(status);
+}
 
-/**
- * Polls the delivery until it ends, a person must answer, or the time is up.
- * @param {{ url: string, token: string }} target
- * @param {{ id: string, name: string }} agent
- * @param {string} deliveryId
- * @param {number} timeoutMs
- */
-async function waitForDelivery(target, agent, deliveryId, timeoutMs) {
-  const base = `/v1/agents/${encodeURIComponent(agent.id)}`;
-  const deadline = Date.now() + timeoutMs;
+/** @param {Connection} target @param {Agent} agent @param {string} id @param {number | undefined} wait */
+async function deliveryState(target, agent, id, wait) {
+  const path = agentPath(agent);
+  const deadline = Date.now() + (wait ?? 0);
   for (;;) {
-    let delivery;
+    let current;
     try {
-      delivery = await request(target, "GET", `${base}/deliveries/${encodeURIComponent(deliveryId)}`);
-      if (ENDED.has(delivery.status)) {
-        return { result: delivery, exitCode: delivery.status === "completed" ? EXIT.done : EXIT.failed };
+      current = await request(target, "GET", `${path}/deliveries/${encodeURIComponent(id)}`);
+      if (finished(current.status))
+        return { data: current, code: current.status === "completed" ? EXIT.done : EXIT.failed };
+      if (wait === undefined) return { data: current, code: EXIT.done };
+      if (["queued", "running"].includes(current.status)) {
+        const pending = await request(target, "GET", `${path}/pending`);
+        const holdsTurn = pending.prompts.some((/** @type {{ detached?: true }} */ prompt) => !prompt.detached);
+        if (pending.approvals.length || holdsTurn || pending.browserTakeovers.length) {
+          return { data: { ...current, pending, state: "needs-person" }, code: EXIT.needsPerson };
+        }
       }
-      if (delivery.status === "running" || delivery.status === "queued") {
-        const pending = await request(target, "GET", `${base}/pending`);
-        const waiting = pending.prompts.length + pending.approvals.length + pending.browserTakeovers.length;
-        if (waiting > 0) return { result: { ...delivery, state: "needs-person", pending }, exitCode: EXIT.needsPerson };
-      }
-    } catch (error) {
-      if (!(error instanceof CliError) || !error.stale || Date.now() >= deadline) throw error;
+    } catch (issue) {
+      if (!(issue instanceof CliError && issue.stale && wait !== undefined && deadline > Date.now())) throw issue;
     }
-    if (Date.now() >= deadline) return { result: { ...delivery, state: "timed-out" }, exitCode: EXIT.timedOut };
-    await sleep(Math.min(POLL_MS, Math.max(0, deadline - Date.now())));
+    const left = deadline - Date.now();
+    if (left <= 0) return { data: { ...current, state: "timed-out" }, code: EXIT.timedOut };
+    await delay(Math.min(left, 2000));
   }
 }
 
-/**
- * @param {string[]} positional
- * @param {Map<string, string | true>} flags
- * @returns {Promise<{ result: any, exitCode: number, text: string }>}
- */
-async function main(positional, flags) {
-  const [command, ...rest] = positional;
-  if (!command || flags.has("--help")) throw new CliError(USAGE, command ? EXIT.done : EXIT.usage);
-  const timeout = flags.get("--timeout");
-  const timeoutMs = duration(typeof timeout === "string" ? timeout : "30m");
-  if (command === "list") {
-    if (rest.length > 0) throw new CliError(USAGE, EXIT.usage);
-    const target = await connection();
-    const agents = await request(target, "GET", "/v1/agents");
+/** @param {string[]} args @param {Options} flags @param {number} limit */
+async function submit(args, flags, limit) {
+  const [name, input] = args;
+  if (args.length !== 2 || !name || input === undefined) throw new CliError(USAGE, EXIT.usage);
+  const task = await textOrStdin(input);
+  if (!task.trim()) throw new CliError("The task is empty.", EXIT.usage);
+  const { agent, target } = await selectAgent(name);
+  const receipt = await request(target, "POST", `${agentPath(agent)}/messages`, {
+    clientMessageId: flagText(flags, "--id") ?? `cli-${randomUUID()}`,
+    text: task,
+  });
+  const queued = receipt.deliveries.find(
+    (/** @type {{recipientAgentId:string}} */ delivery) => delivery.recipientAgentId === agent.id,
+  );
+  if (!queued) throw new CliError("OpenBot did not queue the message.", EXIT.failed);
+  const result = { messageId: receipt.messageId, agent, deliveryId: queued.id };
+  if (flags.has("--wait")) {
+    const { data, code } = await deliveryState(target, agent, queued.id, limit);
+    return { exitCode: code, text: describeDelivery(agent, data), result: { ...result, ...data } };
+  }
+  return {
+    exitCode: EXIT.done,
+    result: { ...result, status: queued.status },
+    text: `Queued for ${agent.name}: delivery ${queued.id} (${queued.status}).`,
+  };
+}
+
+/** @param {string[]} args @param {Options} flags */
+async function updateAgent(args, flags) {
+  const [action, name, value] = args;
+  if (["profile", "create", "instructions", "avatar"].includes(action)) return agentSetupCommand(args, flags);
+  if (!name) throw new CliError(USAGE, EXIT.usage);
+  if (action === "new-chat" && args.length === 2) {
+    const { target, agent } = await selectAgent(name);
+    await request(target, "POST", `${agentPath(agent)}/context/clear`);
     return {
-      result: { agents },
+      result: { cleared: true, agent },
+      text: `${agent.name}: new chat started. The agent forgets the chat above; its setup stays.`,
       exitCode: EXIT.done,
-      text: agents.map((/** @type {{ id: string, name: string }} */ agent) => `${agent.id}\t${agent.name}`).join("\n"),
     };
   }
-  if (command === "run") {
-    const [reference, task] = rest;
-    if (!reference || task === undefined || rest.length > 2) throw new CliError(USAGE, EXIT.usage);
-    const text = task === "-" ? await readStdin() : task;
-    if (!text.trim()) throw new CliError("The task is empty.", EXIT.usage);
-    const target = await connection();
-    const agent = await findAgent(target, reference);
-    const id = flags.get("--id");
-    const receipt = await request(target, "POST", `/v1/agents/${encodeURIComponent(agent.id)}/messages`, {
-      text,
-      clientMessageId: typeof id === "string" ? id : `cli-${randomUUID()}`,
-    });
-    const delivery = receipt.deliveries.find((/** @type {{ recipientAgentId: string }} */ item) => {
-      return item.recipientAgentId === agent.id;
-    });
-    if (!delivery) throw new CliError("OpenBot did not queue the message.", EXIT.failed);
-    if (!flags.has("--wait")) {
-      return {
-        result: { agent, messageId: receipt.messageId, deliveryId: delivery.id, status: delivery.status },
-        exitCode: EXIT.done,
-        text: `Queued for ${agent.name}: delivery ${delivery.id} (${delivery.status}).`,
-      };
+  if (!value || args.length !== 3 || !["set-account", "set-model"].includes(action))
+    throw new CliError(USAGE, EXIT.usage);
+  const settings =
+    action === "set-account"
+      ? { providerAccountId: value }
+      : { model: value, reasoningEffort: flagText(flags, "--effort"), provider: flagText(flags, "--provider") };
+  const { target, agent } = await selectAgent(name);
+  const saved = await request(target, "POST", `${agentPath(agent)}/settings`, settings);
+  const { provider, model, reasoningEffort, providerAccountId } = saved;
+  const account = providerAccountId ?? "default";
+  const text = `${saved.name}: ${provider} ${model} (${reasoningEffort}), account ${account}.`;
+  return { text, result: { agent: saved }, exitCode: EXIT.done };
+}
+
+/** @param {string[]} words @param {Options} flags */
+async function execute(words, flags) {
+  const [verb, ...args] = words;
+  if (flags.has("--help") || !verb) throw new CliError(USAGE, verb ? EXIT.done : EXIT.usage);
+  const limit = waitLimit(flagText(flags, "--timeout") ?? "30m");
+  switch (verb) {
+    case "routine":
+      return routineCommand(args, flags);
+    case "agent":
+      return updateAgent(args, flags);
+    case "run":
+      return submit(args, flags, limit);
+    case "list": {
+      if (args.length) break;
+      const agents = await listAgents();
+      const lines = agents.map(({ id, name, server }) => [id, name, ...(server ? [server] : [])].join("\t"));
+      return { text: lines.join("\n"), result: { agents }, exitCode: EXIT.done };
     }
-    const waited = await waitForDelivery(target, agent, delivery.id, timeoutMs);
-    return {
-      result: { agent, messageId: receipt.messageId, deliveryId: delivery.id, ...waited.result },
-      exitCode: waited.exitCode,
-      text: describeDelivery(agent, waited.result),
-    };
-  }
-  if (command === "status") {
-    const [reference, deliveryId] = rest;
-    if (!reference || !deliveryId || rest.length > 2) throw new CliError(USAGE, EXIT.usage);
-    const target = await connection();
-    const agent = await findAgent(target, reference);
-    const path = `/v1/agents/${encodeURIComponent(agent.id)}/deliveries/${encodeURIComponent(deliveryId)}`;
-    const delivery = await request(target, "GET", path);
-    const exitCode = !ENDED.has(delivery.status) || delivery.status === "completed" ? EXIT.done : EXIT.failed;
-    return { result: { agent, ...delivery }, exitCode, text: describeDelivery(agent, delivery) };
-  }
-  if (command === "routine") return routineCommand(rest, flags);
-  if (command === "agent") {
-    const [action, reference, value] = rest;
-    if (action === "create" || action === "profile" || action === "instructions") return agentSetupCommand(rest, flags);
-    if (action === "new-chat") {
-      if (!reference || rest.length > 2) throw new CliError(USAGE, EXIT.usage);
-      const target = await connection();
-      const agent = await findAgent(target, reference);
-      await request(target, "POST", `/v1/agents/${encodeURIComponent(agent.id)}/context/clear`);
-      return {
-        result: { agent, cleared: true },
-        exitCode: EXIT.done,
-        text: `${agent.name}: new chat started. The agent forgets the chat above; its setup stays.`,
-      };
+    case "status": {
+      const [reference, id] = args;
+      if (!id || !reference || args.length !== 2) break;
+      const { target, agent } = await selectAgent(reference);
+      const { data, code } = await deliveryState(target, agent, id, undefined);
+      return { text: describeDelivery(agent, data), result: { agent, ...data }, exitCode: code };
     }
-    if (!reference || !value || rest.length > 3) throw new CliError(USAGE, EXIT.usage);
-    /** @type {Record<string, string>} */
-    let body;
-    if (action === "set-account") body = { providerAccountId: value };
-    else if (action === "set-model") {
-      const effort = flags.get("--effort");
-      const provider = flags.get("--provider");
-      body = {
-        model: value,
-        ...(typeof effort === "string" ? { reasoningEffort: effort } : {}),
-        ...(typeof provider === "string" ? { provider } : {}),
-      };
-    } else throw new CliError(USAGE, EXIT.usage);
-    const target = await connection();
-    const agent = await findAgent(target, reference);
-    const updated = await request(target, "POST", `/v1/agents/${encodeURIComponent(agent.id)}/settings`, body);
-    return {
-      result: { agent: updated },
-      exitCode: EXIT.done,
-      text: `${updated.name}: ${updated.provider} ${updated.model} (${updated.reasoningEffort}), account ${updated.providerAccountId ?? "default"}.`,
-    };
   }
   throw new CliError(USAGE, EXIT.usage);
 }
@@ -368,10 +412,36 @@ function schedule(value) {
 /** @param {{ id: string, name: string }} agent */
 const agentPath = (agent) => `/v1/agents/${encodeURIComponent(agent.id)}`;
 
+/** @param {string | undefined} raw @param {string} flag @param {number} fallback @param {number} min @param {number} max */
+function avatarIntOption(raw, flag, fallback, min, max) {
+  if (raw === undefined) return fallback;
+  if (!/^\d+$/u.test(raw.trim())) throw new CliError(`${flag} must be an integer from ${min} to ${max}.`, EXIT.usage);
+  const value = Number(raw.trim());
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new CliError(`${flag} must be an integer from ${min} to ${max}.`, EXIT.usage);
+  }
+  return value;
+}
+
+/** @param {string | undefined} raw */
+function avatarStateOption(raw) {
+  if (raw === undefined) return "idle";
+  const value = raw.trim();
+  if (value === "idle" || value === "ready" || value === "queued") return "idle";
+  if (value === "working" || value === "needs-person") return value;
+  throw new CliError("--state must be idle, ready, queued, working or needs-person.", EXIT.usage);
+}
+
+/** @param {string | null} etag */
+function avatarVersionFromEtag(etag) {
+  const match = /^"([^-"]+)-/u.exec(etag ?? "");
+  return match ? match[1] : undefined;
+}
+
 /**
  * @param {string[]} rest
  * @param {Map<string, string | true>} flags
- * @returns {Promise<{ result: any, exitCode: number, text: string }>}
+ * @returns {Promise<{ result: any, exitCode: number, text: string, binary?: Buffer }>}
  */
 async function agentSetupCommand(rest, flags) {
   const [action, reference, name] = rest;
@@ -386,8 +456,7 @@ async function agentSetupCommand(rest, flags) {
     const model = flagText(flags, "--model");
     const provider = flagText(flags, "--provider");
     const effort = flagText(flags, "--effort");
-    const target = await connection();
-    const parent = await findAgent(target, reference);
+    const { target, agent: parent } = await selectAgent(reference);
     const operationId = flagText(flags, "--id") ?? `cli-${randomUUID()}`;
     const body = {
       name,
@@ -418,8 +487,63 @@ async function agentSetupCommand(rest, flags) {
     };
   }
   if (rest.length > 2) throw new CliError(USAGE, EXIT.usage);
-  const target = await connection();
-  const agent = await findAgent(target, reference);
+  if (action === "avatar") {
+    const out = flagText(flags, "--out");
+    const sizeText = flagText(flags, "--size");
+    const stateText = flagText(flags, "--state");
+    const framesText = flagText(flags, "--frames");
+    const size = avatarIntOption(sizeText, "--size", 256, 32, 512);
+    const state = avatarStateOption(stateText);
+    const frames = avatarIntOption(framesText, "--frames", 1, 1, 16);
+    if (size * frames > 4096) throw new CliError("size * frames must be at most 4096.", EXIT.usage);
+    const structured = flags.has("--json");
+    if (out === "-" && structured) throw new CliError("Do not combine --out - with --json.", EXIT.usage);
+    if (out === undefined && !structured) throw new CliError("Specify --out <file|-> or --json.", EXIT.usage);
+    const { target, agent } = await selectAgent(reference);
+    const query = new URLSearchParams();
+    if (sizeText !== undefined) query.set("size", String(size));
+    if (stateText !== undefined) query.set("state", stateText.trim());
+    if (framesText !== undefined) query.set("frames", String(frames));
+    const suffix = query.size > 0 ? `?${query}` : "";
+    const {
+      bytes,
+      etag,
+      frames: headerFrames,
+      fps: headerFps,
+    } = await requestBinary(target, `${agentPath(agent)}/avatar${suffix}`);
+    const avatarVersion = avatarVersionFromEtag(etag);
+    const frameCount = headerFrames ? Number(headerFrames) : frames;
+    const fps = headerFps ? Number(headerFps) : 0;
+    if (out === "-") return { result: {}, exitCode: EXIT.done, text: "", binary: bytes };
+    const metadata = {
+      agent,
+      bytes: bytes.length,
+      mimeType: "image/png",
+      size,
+      state,
+      frames: frameCount,
+      fps,
+      ...(avatarVersion ? { avatarVersion } : {}),
+    };
+    if (out !== undefined) {
+      try {
+        await writeFile(out, bytes);
+      } catch {
+        throw new CliError(`Cannot write ${out}.`, EXIT.failed);
+      }
+      return {
+        result: { ...metadata, path: out },
+        exitCode: EXIT.done,
+        text: `${agent.name}: saved avatar to ${out} (${bytes.length} bytes).`,
+      };
+    }
+    return {
+      result: { ...metadata, pngBase64: bytes.toString("base64") },
+      exitCode: EXIT.done,
+      text: "",
+    };
+  }
+  const { target, agent } = await selectAgent(reference);
   if (action === "profile") {
     const body = Object.fromEntries(
       ["name", "title", "description"].flatMap((key) => {
@@ -451,6 +575,14 @@ async function agentSetupCommand(rest, flags) {
 }
 
 /**
+ * @param {{ id: string, name: string, active: boolean, hiddenFields?: string[] }} routine
+ */
+function routineLine({ id, name, active, hiddenFields }) {
+  const line = `${id}\t${active ? "on" : "paused"}\t${name}`;
+  return hiddenFields ? `${line}\thas hidden text` : line;
+}
+
+/**
  * @param {string[]} rest
  * @param {Map<string, string | true>} flags
  * @returns {Promise<{ result: any, exitCode: number, text: string }>}
@@ -460,20 +592,18 @@ async function routineCommand(rest, flags) {
   if (!reference) throw new CliError(USAGE, EXIT.usage);
   if (action === "list") {
     if (rest.length > 2) throw new CliError(USAGE, EXIT.usage);
-    const target = await connection();
-    const agent = await findAgent(target, reference);
-    /** @type {Array<{ id: string, name: string, active: boolean }>} */
+    const { target, agent } = await selectAgent(reference);
+    /** @type {Array<{ id: string, name: string, active: boolean, hiddenFields?: string[] }>} */
     const routines = await request(target, "GET", `${agentPath(agent)}/routines`);
     return {
       result: { agent, routines },
       exitCode: EXIT.done,
-      text: routines.map((routine) => `${routine.id}\t${routine.active ? "on" : "paused"}\t${routine.name}`).join("\n"),
+      text: routines.map(routineLine).join("\n"),
     };
   }
   if (!second || rest.length > 3) throw new CliError(USAGE, EXIT.usage);
   if (action === "delete") {
-    const target = await connection();
-    const agent = await findAgent(target, reference);
+    const { target, agent } = await selectAgent(reference);
     await request(target, "POST", `${agentPath(agent)}/routines/${encodeURIComponent(second)}/delete`);
     return {
       result: { agent, deleted: second },
@@ -486,7 +616,8 @@ async function routineCommand(rest, flags) {
   if (action !== "create" && action !== "update") throw new CliError(USAGE, EXIT.usage);
   if (action === "create" && (instruction === undefined || scheduleText === undefined))
     throw new CliError(USAGE, EXIT.usage);
-  if (flags.has("--pause") && flags.has("--resume")) throw new CliError(USAGE, EXIT.usage);
+  const paused = flags.has("--pause") || flags.has("--paused");
+  if (paused && flags.has("--resume")) throw new CliError(USAGE, EXIT.usage);
   /** @type {Record<string, unknown>} */
   const body = {
     ...(instruction === undefined ? {} : { instruction: await textOrStdin(instruction) }),
@@ -497,7 +628,7 @@ async function routineCommand(rest, flags) {
     const timezone = flagText(flags, "--timezone");
     Object.assign(body, {
       name: second,
-      active: !flags.has("--paused"),
+      active: !paused,
       ...(timezone === undefined ? {} : { timezone }),
     });
     path = "routines";
@@ -505,13 +636,12 @@ async function routineCommand(rest, flags) {
     const name = flagText(flags, "--name");
     Object.assign(body, {
       ...(name === undefined ? {} : { name }),
-      ...(flags.has("--pause") ? { active: false } : flags.has("--resume") ? { active: true } : {}),
+      ...(paused ? { active: false } : flags.has("--resume") ? { active: true } : {}),
     });
     if (Object.keys(body).length === 0) throw new CliError(USAGE, EXIT.usage);
     path = `routines/${encodeURIComponent(second)}`;
   }
-  const target = await connection();
-  const agent = await findAgent(target, reference);
+  const { target, agent } = await selectAgent(reference);
   const routine = await request(target, "POST", `${agentPath(agent)}/${path}`, body);
   return {
     result: { agent, routine },
@@ -520,32 +650,42 @@ async function routineCommand(rest, flags) {
   };
 }
 
-/**
- * @param {{ id: string, name: string }} agent
- * @param {{ id: string, status: string, state?: string, error?: string | null, answer?: string | null }} delivery
- */
+/** @param {Agent} agent @param {Delivery} delivery */
 function describeDelivery(agent, delivery) {
-  if (delivery.state === "needs-person")
-    return `${agent.name} waits for a person: answer in OpenBot, then run "openbot-cli status ${agent.id} ${delivery.id}".`;
-  if (delivery.state === "timed-out")
-    return `Timed out while ${agent.name} works (${delivery.status}). Delivery ${delivery.id} continues.`;
-  if (delivery.status === "completed") return delivery.answer ?? `${agent.name} finished with no answer.`;
-  if (ENDED.has(delivery.status))
-    return `${agent.name}: ${delivery.status}${delivery.error ? `: ${delivery.error}` : ""}${delivery.answer ? `\n${delivery.answer}` : ""}`;
-  return `${agent.name}: ${delivery.status}.`;
+  const { name, id } = agent;
+  const { status, state, answer, earlierAnswers = [], error } = delivery;
+  if (state === "timed-out") return `Timed out while ${name} works (${status}). Delivery ${delivery.id} continues.`;
+  if (state === "needs-person")
+    return `${name} waits for a person: answer in OpenBot, then run "openbot-cli status ${id} ${delivery.id}".`;
+  if (!finished(status)) return `${name}: ${status}.`;
+  const answers = [...earlierAnswers, answer].filter(Boolean).join("\n\n");
+  if (status === "completed") return answers || `${name} finished with no answer.`;
+  const summary = error ? `${status}: ${error}` : status;
+  return [`${name}: ${summary}`, answers].filter(Boolean).join("\n");
 }
 
-let json = false;
-try {
-  const { positional, flags } = parse(process.argv.slice(2));
-  json = flags.has("--json");
-  const { result, exitCode, text } = await main(positional, flags);
-  process.stdout.write(json ? `${JSON.stringify({ ok: exitCode === EXIT.done, exitCode, ...result })}\n` : `${text}\n`);
-  process.exitCode = exitCode;
-} catch (error) {
-  const exitCode = error instanceof CliError ? error.exitCode : EXIT.failed;
-  const message = error instanceof Error ? error.message : String(error);
-  if (json) process.stdout.write(`${JSON.stringify({ ok: exitCode === EXIT.done, exitCode, error: message })}\n`);
-  else (exitCode === EXIT.done ? process.stdout : process.stderr).write(`${message}\n`);
-  process.exitCode = exitCode;
+async function runCli() {
+  let structured = false;
+  try {
+    const { words, flags } = argumentsOf(process.argv.slice(2));
+    structured = flags.has("--json");
+    const output = await execute(words, flags);
+    if ("binary" in output && output.binary instanceof Uint8Array) process.stdout.write(output.binary);
+    else
+      console.log(
+        structured
+          ? JSON.stringify({ ok: output.exitCode === 0, exitCode: output.exitCode, ...output.result })
+          : output.text,
+      );
+    return output.exitCode;
+  } catch (cause) {
+    const exitCode = cause instanceof CliError ? cause.exitCode : EXIT.failed;
+    const error = cause instanceof Error ? cause.message : String(cause);
+    if (structured) console.log(JSON.stringify({ ok: exitCode === 0, exitCode, error }));
+    else if (exitCode) console.error(error);
+    else console.log(error);
+    return exitCode;
+  }
 }
+
+process.exitCode = await runCli();

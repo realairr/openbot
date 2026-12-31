@@ -1,13 +1,14 @@
 import { agentProviderDescriptor, isKnownAgentProvider } from "@openbot/contracts/agent-providers";
 import { DEFAULT_AGENT_ACCESS } from "@openbot/contracts/ipc";
 import { ConfirmDialog } from "@openbot/ui";
-import { sidePanelCoversChat } from "@openbot/ui/components/SettingsPanel";
 import { AgentFolderDropOverlay, createAgentFolders } from "@openbot/ui/features/conversation/AgentFolders";
+import { CardAgent } from "@openbot/ui/features/conversation/CardAgent";
 import { MessageSelectionActions } from "@openbot/ui/features/conversation/SelectionActions";
 import { CoveredVoiceRecording } from "@openbot/ui/features/conversation/VoiceRecordingMorph";
 import { useText } from "@openbot/ui/text";
 import { Portal } from "@solidjs/web";
-import { createEffect, createSignal, onSettled, Show } from "solid-js";
+import { createEffect, Show } from "solid-js";
+import { actionToast } from "../../action-toast";
 import { deviceQuoteShortcut } from "../../send-shortcut-preference";
 import { agentFolderCalls } from "./agent-folders-port";
 import { ConversationComposer } from "./ConversationComposer";
@@ -17,6 +18,7 @@ import { ConversationThread } from "./ConversationThread";
 import { ConversationTimeline } from "./ConversationTimeline";
 import { ConversationViewScopeContext, createConversationViewScope } from "./conversation-scope";
 import type { ConversationProps } from "./conversation-types";
+import { dropFocusesComposer, splitDroppedItems } from "./dropped-files";
 import { lowerSplitShare, sideSplitShare } from "./side-split-layout";
 import { conversationOwnerId } from "./stores/composer-store";
 
@@ -37,10 +39,11 @@ export function ConversationView(props: ConversationProps) {
     sideSplits,
     sendMessageSelection,
     quoteSelection,
-    conversationPanelElement,
+    narrowSidePanel,
+    fixedSidePanelWidth,
+    shownSidePanelWidth,
     setConversationPanelElement,
     setDropActive,
-    sidePanelWidth,
     toggleSidePanel,
     focusComposer,
     submitting,
@@ -65,15 +68,6 @@ export function ConversationView(props: ConversationProps) {
     if (mode === "file-preview") return filePreviewOpen();
     return sidePanelOpen();
   };
-  const [conversationWidth, setConversationWidth] = createSignal(0);
-  onSettled(() => {
-    const element = conversationPanelElement();
-    if (!element) return;
-    const observer = new ResizeObserver(() => setConversationWidth(element.clientWidth));
-    observer.observe(element);
-    return () => observer.disconnect();
-  });
-  const narrowSidePanel = () => sidePanelOpen() && sidePanelCoversChat(conversationWidth());
   const sidePanelOverlays = () => narrowSidePanel() && !sidePanelMaximized();
   const closeOverlaidSidePanel = () => {
     toggleSidePanel();
@@ -120,11 +114,12 @@ export function ConversationView(props: ConversationProps) {
             "side-panel-docked": sidePanelOpen(),
             "side-panel-maximized": sidePanelMaximized(),
             "side-panel-narrow": narrowSidePanel(),
+            "side-panel-fixed-width": fixedSidePanelWidth(),
             "side-panel-overlay": sidePanelOverlays(),
             "side-panel-split": sideSplitsShown(),
           },
         ]}
-        style={`--settings-panel-width: ${sidePanelWidth()}px; --browser-panel-width: ${sidePanelWidth()}px; --side-panel-width: ${sidePanelWidth()}px${sideSplitStyle()}`}
+        style={`--settings-panel-width: ${shownSidePanelWidth()}px; --browser-panel-width: ${shownSidePanelWidth()}px; --side-panel-width: ${shownSidePanelWidth()}px${sideSplitStyle()}`}
         onDragEnter={(event) => {
           if (!props.globalOverlayOpen && event.dataTransfer?.types.includes("Files")) setDropActive(true);
         }}
@@ -136,7 +131,12 @@ export function ConversationView(props: ConversationProps) {
         }}
         onDrop={(event) => {
           event.preventDefault();
-          if (props.runtime?.importFiles) void props.runtime.importFiles([...(event.dataTransfer?.files ?? [])]);
+          const { files, folderNames } = splitDroppedItems(event.dataTransfer);
+          if (folderNames.length > 0)
+            actionToast.warning(t("composer.error.folderNotAttached", { name: folderNames.join(", ") }));
+          const filesAccepted = files.length > 0 && (!sideThreadOpen() || props.threads?.acceptsFiles);
+          if (filesAccepted && !props.globalOverlayOpen && dropFocusesComposer(event.currentTarget)) focusComposer();
+          if (props.runtime?.importFiles) void props.runtime.importFiles(files);
         }}
       >
         <MessageSelectionActions
@@ -162,11 +162,13 @@ export function ConversationView(props: ConversationProps) {
         <ConversationHeader />
         {props.notice}
 
-        <ConversationTimeline />
-        <ConversationComposer />
-        <Show when={sideThreadOpen()}>
-          <ConversationThread />
-        </Show>
+        <CardAgent agent={props.agent}>
+          <ConversationTimeline />
+          <ConversationComposer />
+          <Show when={sideThreadOpen()}>
+            <ConversationThread />
+          </Show>
+        </CardAgent>
 
         <Show when={sidePanelOverlays()}>
           <div class="side-panel-scrim" aria-hidden="true" onClick={closeOverlaidSidePanel} />

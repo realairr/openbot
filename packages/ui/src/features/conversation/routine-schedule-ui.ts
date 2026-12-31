@@ -2,8 +2,6 @@ import type { RoutineSchedule } from "@openbot/contracts/ipc";
 import type { AppMessages } from "@openbot/i18n";
 import { currentText, type TextValue } from "../../text";
 
-export { routineTimeMinutes } from "@openbot/team-client/routine-schedule-draft";
-
 export interface RoutineSelectOption {
   value: string;
   label: string;
@@ -69,7 +67,7 @@ export function routineScheduleSummary(
       return sentence ? t("routine.summary.monthlySentence", params) : t("routine.summary.monthly", params);
     }
     case "interval":
-      return t(INTERVAL_SUMMARY[schedule.unit], { amount: schedule.amount });
+      return t(INTERVAL_SUMMARY[schedule.unit], { count: schedule.amount });
     case "advanced":
       return t("routine.summary.advanced");
     case "custom":
@@ -81,18 +79,20 @@ export function formatRoutineClock(value: string, text: RoutineText = currentTex
   const [hourText = "0", minuteText = "0"] = value.split(":");
   const hour = Number(hourText);
   const minute = Number(minuteText);
-  if (!text.format.hour12) return routineClock24Text(hour, minute, text);
-  return routineClockText(`${hour % 12 || 12}:${String(minute).padStart(2, "0")}`, hour >= 12, text);
+  if (text.format.hour12) {
+    return routineClockText(`${hour % 12 || 12}:${String(minute).padStart(2, "0")}`, hour >= 12, text);
+  }
+  const clock = new Date(0);
+  clock.setUTCHours(hour, minute);
+  return text.format.date(clock, CLOCK_OPTIONS);
 }
 
-function routineClock24Text(hour: number, minute: number, text: RoutineText): string {
-  return text.format.date(Date.UTC(2024, 0, 1, hour, minute), {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZone: "UTC",
-  });
-}
+const CLOCK_OPTIONS: Intl.DateTimeFormatOptions = {
+  timeZone: "UTC",
+  hourCycle: "h23",
+  hour: "2-digit",
+  minute: "2-digit",
+};
 
 export function routineClockText(time: string, pm: boolean, text: RoutineText = currentText()): string {
   const meridiem = pm ? text.t("routine.clock.pm") : text.t("routine.clock.am");

@@ -1,7 +1,7 @@
 import { SCREEN_ASK_MAX_PIXELS, type ScreenAskImage } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
-import { Effect } from "effect";
+import { Effect, Semaphore } from "effect";
 import {
   ScreenCaptureFailed,
   type ScreenCaptureHost,
@@ -16,8 +16,11 @@ const logger = createOpenBotLogger("screen-capture");
 
 const MAX_CAPTURE_PIXELS = 4_194_304;
 const MAX_LISTED_WINDOWS = 100;
+const LIVE_LONG_SIDE = 1_440;
+const SOURCES_LIMIT_MS = 10_000;
 const WINDOW_THUMBNAIL_SIZE = { width: 1920, height: 1920 };
 const PORTAL_SCALE_TOLERANCE = 0.01;
+const SHAPE_TOLERANCE = 0.01;
 
 export interface CaptureImage {
   isEmpty(): boolean;
@@ -47,12 +50,14 @@ export interface ScreenCapturerOptions {
   screenAccess: () => string;
   displays: () => CaptureDisplay[];
   primaryDisplayId: () => number;
+  waylandSession: boolean;
   getSources: (options: {
     types: Array<"screen" | "window">;
     thumbnailSize: { width: number; height: number };
   }) => Promise<CaptureSource[]>;
   desktopScreenshot?: () => Effect.Effect<CaptureImage, PortalScreenshotUnavailable | PortalScreenshotRefused>;
-  displayImage?: (display: CaptureDisplay) => CaptureImage | undefined;
+  displayPixels?: (display: CaptureDisplay) => ScreenAskImage | undefined;
+  liveImage?: (display: CaptureDisplay, fullRes?: boolean) => Effect.Effect<ScreenAskImage | undefined>;
 }
 
 function failure(reason: string) {
@@ -99,6 +104,16 @@ function regionPixels(
   };
 }
 
+function unidentifiedSource(sources: CaptureSource[]): CaptureSource | undefined {
+  const [source] = sources;
+  return sources.length === 1 && source?.display_id === "" ? source : undefined;
+}
+
+function sameShape(image: { width: number; height: number }, display: CaptureDisplay): boolean {
+  const expected = display.bounds.width / display.bounds.height;
+  return Math.abs(image.width / image.height - expected) <= expected * SHAPE_TOLERANCE;
+}
+
 function desktopCrop(
   display: CaptureDisplay,
   displays: CaptureDisplay[],
@@ -130,6 +145,17 @@ function bounded(image: CaptureImage, maxPixels = MAX_CAPTURE_PIXELS): CaptureIm
   return image.resize({
     width: Math.max(1, Math.floor(size.width * scale)),
     height: Math.max(1, Math.floor(size.height * scale)),
+    quality: "good",
+  });
+}
+
+function liveSized(image: CaptureImage): CaptureImage {
+  const { width, height } = image.getSize();
+  const scale = LIVE_LONG_SIDE / Math.max(width, height);
+  if (scale >= 1) return image;
+  return image.resize({
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
     quality: "good",
   });
 }
@@ -230,15 +256,25 @@ export class ScreenCapturer implements ScreenCaptureHost {
   readonly captureBitmap = Effect.fn("ScreenCapturer.captureBitmap")(function* (
     this: ScreenCapturer,
     displayId: string,
+    live = false,
+    fullRes = false,
   ): Effect.fn.Return<ScreenAskImage, ScreenCaptureFailed> {
     yield* this.#requirePermission(true);
     const displays = this.#options.displays();
     const display = displays.find(({ id }) => String(id) === displayId);
     if (!display) return yield* failure(sourceText("error.agent.screenCaptureDisplayMissing"));
-    const { image } = yield* this.#displayImage(display, displays, true);
+    if (live && this.#options.liveImage) {
+      const pixels = yield* this.#options.liveImage(display, fullRes);
+      if (pixels) return pixels;
+    }
+    if (!live || !this.#options.liveImage) {
+      const directPixels = this.#directPixels(display);
+      if (directPixels) return directPixels;
+    }
+    const { image } = yield* this.#displayImage(display, displays, !live || !this.#options.liveImage);
     return yield* Effect.try({
       try: (): ScreenAskImage => {
-        const result = bounded(image, SCREEN_ASK_MAX_PIXELS);
+        const result = live && !fullRes ? liveSized(image) : bounded(image, SCREEN_ASK_MAX_PIXELS);
         const { width, height } = result.getSize();
         return { bgra: result.toBitmap(), width, height };
       },
@@ -250,23 +286,26 @@ export class ScreenCapturer implements ScreenCaptureHost {
     this: ScreenCapturer,
     display: CaptureDisplay,
     displays: CaptureDisplay[],
-    allowDirect: boolean,
+    selection: boolean,
   ) {
-    const direct = allowDirect ? this.#directImage(display) : undefined;
-    if (direct) return { image: direct, name: display.label || String(display.id) };
     const desktop = yield* this.#desktopImage(display, displays);
     if (desktop && desktop !== "refused") return { image: desktop, name: display.label || String(display.id) };
-    const sourceImage = this.#sourceImage(display, displays.length);
+    const sourceImage = this.#sourceImage(display, displays, selection);
     if (desktop !== "refused") return yield* sourceImage;
     return yield* sourceImage.pipe(Effect.mapError(() => failure(sourceText("error.agent.screenCaptureDenied"))));
   });
 
-  #directImage(display: CaptureDisplay): CaptureImage | undefined {
-    const { displayImage } = this.#options;
-    if (!displayImage) return undefined;
+  #directPixels(display: CaptureDisplay): ScreenAskImage | undefined {
+    const { displayPixels } = this.#options;
+    if (!displayPixels) return undefined;
     try {
-      const image = displayImage(display);
-      return image && !image.isEmpty() ? image : undefined;
+      const pixels = displayPixels(display);
+      return pixels &&
+        pixels.width > 0 &&
+        pixels.height > 0 &&
+        pixels.bgra.byteLength === pixels.width * pixels.height * 4
+        ? pixels
+        : undefined;
     } catch (error) {
       logger.warn("A direct display capture failed.", { cause: toLogValue(error) });
       return undefined;
@@ -276,10 +315,13 @@ export class ScreenCapturer implements ScreenCaptureHost {
   readonly #sourceImage = Effect.fn("ScreenCapturer.sourceImage")(function* (
     this: ScreenCapturer,
     display: CaptureDisplay,
-    displayCount: number,
+    displays: CaptureDisplay[],
+    selection: boolean,
   ) {
     const sources = yield* this.#sources(["screen"], nativeSize(display));
-    const source = this.#screenSource(display, displayCount, sources);
+    const source =
+      this.#screenSource(display, displays.length, sources) ??
+      (selection ? yield* this.#selectionSource(display, displays, sources) : undefined);
     if (!source) return yield* this.#noScreenSource(display, sources);
     return { image: yield* this.#nonEmpty(source.thumbnail), name: display.label || source.name };
   });
@@ -330,11 +372,20 @@ export class ScreenCapturer implements ScreenCaptureHost {
     return yield* failure(sourceText("error.agent.screenCapturePermissionMissing"));
   });
 
+  readonly #sourcesGate = Semaphore.makeUnsafe(1);
+
   #sources(types: Array<"screen" | "window">, thumbnailSize: { width: number; height: number }) {
-    return Effect.tryPromise({
-      try: () => this.#options.getSources({ types, thumbnailSize }),
-      catch: captureFailed("sources"),
-    });
+    return this.#sourcesGate.withPermits(1)(
+      Effect.tryPromise({
+        try: () => this.#options.getSources({ types, thumbnailSize }),
+        catch: captureFailed("sources"),
+      }).pipe(
+        Effect.timeoutOrElse({
+          duration: SOURCES_LIMIT_MS,
+          orElse: () => Effect.fail(captureFailed("sources")("timeout")),
+        }),
+      ),
+    );
   }
 
   #screenSource(display: CaptureDisplay, displayCount: number, sources: CaptureSource[]) {
@@ -345,6 +396,27 @@ export class ScreenCapturer implements ScreenCaptureHost {
       if (truncated.length === 1) return truncated[0];
     }
     return displayCount === 1 && sources.length === 1 ? sources[0] : undefined;
+  }
+
+  #selectionSource(
+    display: CaptureDisplay,
+    displays: CaptureDisplay[],
+    sources: CaptureSource[],
+  ): Effect.Effect<CaptureSource | undefined, ScreenCaptureFailed> {
+    const source = unidentifiedSource(sources);
+    if (this.#options.platform !== "linux" || !this.#options.waylandSession || !source || source.thumbnail.isEmpty()) {
+      return Effect.succeed(undefined);
+    }
+    const size = source.thumbnail.getSize();
+    const matches = displays.filter((candidate) => sameShape(size, candidate));
+    if (matches.length === 1 && matches[0]?.id === display.id) return Effect.succeed(source);
+    logger.warn("The screen source has no display id, and its shape does not identify the display.", {
+      displayId: String(display.id),
+      displayIds: displays.map(({ id }) => String(id)),
+      matchingDisplayIds: matches.map(({ id }) => String(id)),
+      sourceSize: size,
+    });
+    return Effect.fail(failure(sourceText("error.agent.screenCaptureMonitorUnknown")));
   }
 
   #noScreenSource(display: CaptureDisplay, sources: CaptureSource[]): Effect.Effect<never, ScreenCaptureFailed> {

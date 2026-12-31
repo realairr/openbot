@@ -14,10 +14,23 @@ export function phoneLanguages(): string[] {
   }
 }
 
+export function phoneLanguageCodes(): string[] {
+  const codes = phoneLanguages().map((tag) => tag.split(/[-_]/)[0]?.toLowerCase() ?? "");
+  return [...new Set(codes.map((code) => (code === "nn" || code === "no" ? "nb" : code)))];
+}
+
 export function phoneCalendar(): string | null {
   if (Platform.OS !== "ios") return null;
   try {
     return localization?.getCalendars()[0]?.calendar ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function phoneUses24HourClock(): boolean | null {
+  try {
+    return localization?.getCalendars()[0]?.uses24hourClock ?? null;
   } catch {
     return null;
   }

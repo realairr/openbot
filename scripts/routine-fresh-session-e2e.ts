@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   AGENT_PROVIDERS,
   type AgentEvent,
@@ -25,7 +27,11 @@ import {
 } from "../apps/mobile/src/features/chat/model/chat-messages";
 import type { AgentBrowserHost } from "../src/backend/agent/turn-lifecycle";
 import { getRecord, getString } from "../src/backend/protocol";
-import { completeLines } from "./complete-lines";
+import { readJsonLines } from "./complete-lines";
+import { makePass } from "./e2e-report";
+import { mcpServerConfig } from "./mcp-e2e-support";
+import { fakeCodexProgram } from "./provider-fakes/codex-app-server";
+import { waitFor } from "./wait-for";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/routine-fresh-session-e2e");
 const root = await mkdtemp(join(tmpdir(), "openbot-routine-session-"));
@@ -50,6 +56,7 @@ const { AgentService } = await import("../src/backend/agent-service");
 const { SteerUnsupportedError } = await import("../src/backend/agent/queue-controls");
 const { CURRENT_MESSAGE_SEPARATOR, HANDOFF_START } = await import("../src/backend/agent/delivery-content");
 const { AgentStore } = await import("../src/backend/agent-store");
+const { AgentThreadStore } = await import("../src/backend/agent-threads/agent-thread-store");
 const { runCauseEffect } = await import("../src/backend/effect-boundary");
 const { MailboxStore } = await import("../src/backend/mailbox-store");
 const { OpenBotDatabase } = await import("../src/backend/openbot-database");
@@ -63,18 +70,56 @@ const CARD_MARK = "CARD-CHECK";
 const SIDE_MARK = "SIDE-WORK";
 const QUIET_MARK = "QUIET-CHECK";
 const SUBAGENT_MARK = "SUBAGENT-RUN";
-const VAULT_ORIGIN = "https://routine.openbot.test";
-const VAULT_LOGIN = "routine-login";
-const PASSWORD = "fixture-routine-password";
-const CODE = "739182";
-
-const FAKE_CODEX = `#!/usr/bin/env node
-const { appendFileSync, existsSync, readFileSync, watch, writeFileSync } = require("node:fs");
-if (process.argv.includes("--version")) {
-  process.stdout.write("codex-cli 0.160.1\\n");
-  process.exit(0);
+const TASK_START_MARK = "START-LOG-TASK";
+const TASK_BRIEF_MARK = "LOG-TASK-BRIEF";
+const TAKEOVER_MARK = "TAKEOVER-CHECK";
+const CHANNEL_REQUEST_MARK = "CHANNEL-REQUEST";
+const CHANNEL_ROUTINE_MARK = "CHANNEL-MAIL-CHECK";
+const vaultFixture = {
+  origin: "https://routine.openbot.test",
+  login: "routine-login",
+  password: "fixture-routine-password",
+  authenticator: "739182",
+  tabId: "routine-tab",
+};
+const browserStep = <T extends object>(
+  tool: "open" | "list_logins" | "submit_secret" | "request_takeover",
+  args: T,
+) => ({
+  tool: "tool_call",
+  arguments: { name: `openbot_browser.${tool}`, arguments: args },
+});
+function submitLogin(method: "password" | "authenticator", ...selectors: string[]) {
+  const target = (selector: string) => ({ kind: "css", selector });
+  return browserStep("submit_secret", {
+    method,
+    loginId: vaultFixture.login,
+    tabId: vaultFixture.tabId,
+    targets: selectors.map(target),
+    digits: 6,
+    submission: "click",
+    submitTarget: target("#submit"),
+  });
 }
-const LOG = ${JSON.stringify(fakeLog)};
+const vaultSteps = [
+  { tool: "tool_describe", arguments: { names: ["openbot_browser.list_logins"] } },
+  browserStep("open", { url: vaultFixture.origin }),
+  browserStep("list_logins", { tabId: vaultFixture.tabId }),
+  submitLogin("password", "#secret"),
+  submitLogin("authenticator", "#secret"),
+  submitLogin("password", "#secret", "#code"),
+];
+
+const takeoverSteps = [
+  browserStep("open", { url: vaultFixture.origin }),
+  browserStep("request_takeover", { tabId: vaultFixture.tabId }),
+  browserStep("request_takeover", { tabId: vaultFixture.tabId }),
+];
+
+const FAKE_CODEX = fakeCodexProgram({
+  logPath: fakeLog,
+  setup: `
+const { existsSync, readFileSync, watch, writeFileSync } = require("node:fs");
 const HOLD = ${JSON.stringify(fakeHold)};
 const MISSING = ${JSON.stringify(fakeMissing)};
 const COMPACT = ${JSON.stringify(fakeCompact)};
@@ -83,62 +128,59 @@ const START_HOLD = ${JSON.stringify(fakeStartHold)};
 const HISTORY = ${JSON.stringify(fakeHistory)};
 const CONTEXT = ${JSON.stringify(join(root, "sessions.json"))};
 const BASE = ${BASE_TOKENS};
-const config = { config: { mcp_servers: {} }, layers: [{ name: { type: "user", file: "/fake/.codex/config.toml", profile: null }, version: "1", config: { mcp_servers: {} } }] };
-let buffer = "";
-let threads = 0;
-let turns = 0;
 let reports = 0;
 let overflowCount = 0;
-const waiting = new Map();
+const responses = new Map();
 const interrupted = new Set();
 const manualRuns = new Set();
-const callNext = (turn) => {
-  const call = turn.calls.shift();
-  if (!call) return turn.finish();
-  const id = "tool-" + turn.turnId + "-" + turn.calls.length;
-  waiting.set(id, { turn, tool: call.arguments.name ?? call.tool });
-  write({ id, method: "item/tool/call", params: {
-    threadId: turn.threadId, turnId: turn.turnId, callId: id,
-    namespace: "openbot", tool: call.tool, arguments: call.arguments,
-  } });
-};
-const context = new Map(existsSync(CONTEXT) ? JSON.parse(readFileSync(CONTEXT, "utf8")) : []);
-process.stdout.on("error", (error) => {
-  if (error.code === "EPIPE") process.exit(0);
-  throw error;
-});
-const log = (entry) => appendFileSync(LOG, JSON.stringify(entry) + "\\n");
-const write = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
-const breakdown = (input, cached, output) => ({ totalTokens: input + output, inputTokens: input, cachedInputTokens: cached, cacheWriteInputTokens: 0, outputTokens: output, reasoningOutputTokens: 0 });
-const answer = (message) => {
-  const params = message.params || {};
-  if (["turn/start", "thread/resume"].includes(message.method) && existsSync(MISSING) && readFileSync(MISSING, "utf8") === params.threadId) {
-    log({ method: "missing/" + message.method, threadId: params.threadId });
-    return write({ id: message.id, error: { code: -32600, message: "thread not found: " + params.threadId } });
+function receive(id, threadId, turnId, tool, next) {
+  responses.set(id, ({ result, error }) => {
+    responses.delete(id);
+    log({ method: "tool-result", threadId, turnId, tool, result, error });
+    next();
+  });
+}
+function callNext({ threadId, turnId, calls, finish }) {
+  let index = 0;
+  function send() {
+    const step = calls[index++];
+    if (!step) return finish();
+    const callId = ["tool", turnId, calls.length - index].join("-");
+    receive(callId, threadId, turnId, step.arguments.name ?? step.tool, send);
+    const params = { ...step, namespace: "openbot", threadId, turnId, callId };
+    write({ method: "item/tool/call", id: callId, params });
   }
-  switch (message.method) {
-    case "initialize": return write({ id: message.id, result: {} });
-    case "account/read": return write({ id: message.id, result: { account: { type: "chatgpt", email: "codex@example.com" } } });
-    case "account/rateLimits/read": return write({ id: message.id, result: { rateLimits: { limitId: "codex", primary: null, secondary: null }, rateLimitsByLimitId: null } });
-    case "model/list": return write({ id: message.id, result: { data: [{ model: "gpt-6-luna", displayName: "GPT-6 Luna" }] } });
-    case "plugin/list": return write({ id: message.id, result: { marketplaces: [] } });
-    case "config/read": return write({ id: message.id, result: config });
-    case "config/batchWrite": return write({ id: message.id, result: {} });
+  send();
+}
+const context = new Map(existsSync(CONTEXT) ? JSON.parse(readFileSync(CONTEXT, "utf8")) : []);
+const breakdown = (input, cached, output) => ({ totalTokens: input + output, inputTokens: input, cachedInputTokens: cached, cacheWriteInputTokens: 0, outputTokens: output, reasoningOutputTokens: 0 });
+const missing = ({ id, method, params }) => {
+  if (!existsSync(MISSING) || readFileSync(MISSING, "utf8") !== params.threadId) return false;
+  log({ method: "missing/" + method, threadId: params.threadId });
+  write({ id, error: { code: -32600, message: "thread not found: " + params.threadId } });
+  return true;
+};
+`,
+  cases: `
     case "thread/start": {
       const id = "thread-" + process.pid + "-" + (++threads);
       log({ method: "thread/start", threadId: id, ephemeral: params.ephemeral ?? null, persistSession: params.persistSession ?? null, instructions: params.developerInstructions, mcpServers: Object.entries((params.config && params.config.mcp_servers) || {}).filter(([, server]) => server.enabled !== false).map(([name]) => name) });
       return write({ id: message.id, result: { thread: { id, turns: [] } } });
     }
     case "thread/resume":
+      if (missing(message)) return;
       log({ method: "thread/resume", threadId: params.threadId });
       return write({ id: message.id, result: { thread: { id: params.threadId, turns: [] } } });
-    case "thread/name/set": return write({ id: message.id, result: {} });
+    case "app/installed":
+      log({ method: "app/installed", threadId: params.threadId, forceRefresh: params.forceRefresh });
+      return write({ id: message.id, result: { data: [] } });
+    case "thread/name/set": return reply(message, {});
     case "thread/unsubscribe":
       log({ method: "thread/unsubscribe", threadId: params.threadId });
       return write({ id: message.id, result: { status: "Unsubscribed" } });
     case "thread/archive":
       log({ method: "thread/archive", threadId: params.threadId });
-      return write({ id: message.id, result: {} });
+      return reply(message, {});
     case "thread/turns/list":
     case "thread/items/list": {
       const history = existsSync(HISTORY) ? JSON.parse(readFileSync(HISTORY, "utf8")) : null;
@@ -148,8 +190,8 @@ const answer = (message) => {
       if (turn && message.method === "thread/items/list") log({ method: "recovery/history", threadId: params.threadId });
       return write({ id: message.id, result: { data, nextCursor: null } });
     }
-    case "thread/read": return write({ id: message.id, result: { thread: { id: params.threadId, turns: [] } } });
     case "turn/start": {
+      if (missing(message)) return;
       if (existsSync(START_HOLD)) {
         const start = () => {
           if (existsSync(START_HOLD)) return;
@@ -161,16 +203,15 @@ const answer = (message) => {
         return;
       }
       const turnId = "turn-" + process.pid + "-" + (++turns);
-      const text = (params.input || []).map((item) => item.text || "").join("\\n");
+      const text = inputText(message);
       const state = context.get(params.threadId) ?? { characters: 0, prompt: 0, input: 0, cached: 0, output: 0 };
       state.characters += text.length;
       const prompt = BASE + Math.ceil(state.characters / 4);
       const cached = Math.min(state.prompt, prompt);
       Object.assign(state, { prompt, input: state.input + prompt, cached: state.cached + cached, output: state.output + 100 });
       context.set(params.threadId, state);
-      log({ method: "turn/start", threadId: params.threadId, turnId, characters: text.length, prompt, text, previousAnswer: state.answer });
-      write({ id: message.id, result: { turn: { id: turnId, status: "inProgress", items: [] } } });
-      write({ method: "turn/started", params: { threadId: params.threadId, turn: { id: turnId } } });
+      log({ method: "turn/start", threadId: params.threadId, turnId, characters: text.length, text, previousAnswer: state.answer });
+      startTurn(message, turnId);
       const tokenUsage = { total: breakdown(state.input, state.cached, state.output), last: breakdown(prompt, cached, 100), modelContextWindow: 1000000 };
       write({ method: "thread/tokenUsage/updated", params: { threadId: params.threadId, turnId, tokenUsage } });
       const current = text.split(${JSON.stringify(CURRENT_MESSAGE_SEPARATOR)}).at(-1);
@@ -193,6 +234,8 @@ const answer = (message) => {
       const second = current.includes(${JSON.stringify(SECOND_MARK)});
       const subagent = current.includes(${JSON.stringify(SUBAGENT_MARK)});
       const routine = !second && current.includes(${JSON.stringify(ROUTINE_MARK)});
+      const startsTask = current.includes(${JSON.stringify(TASK_START_MARK)});
+      const briefed = !startsTask && current.includes(${JSON.stringify(TASK_BRIEF_MARK)});
       const file = current.match(/FILE-CHECK: <([^>]+)>/);
       const reply = file ? "Report ready. [Report](" + file[1] + ")" : quiet ? "[[no-update]]" : side ? "The side result is amber." : card ? "Card result: 42." : second ? "Second routine report: the docs are current." : routine ? "Routine report " + (++reports) + ": the build is green." : "Done.";
       const answerTurn = () => {
@@ -220,13 +263,6 @@ const answer = (message) => {
         write({ method: "item/completed", params: { threadId: params.threadId, turnId, item } });
         write({ method: "turn/completed", params: { threadId: params.threadId, turn: { id: turnId, status: "completed" } } });
       };
-      const browserCall = (tool, args) => ({ tool: "tool_call", arguments: { name: "openbot_browser." + tool, arguments: args } });
-      const secret = (method, withCode = false) => browserCall("submit_secret", {
-        tabId: "routine-tab", loginId: ${JSON.stringify(VAULT_LOGIN)}, method, digits: 6,
-        targets: [{ kind: "css", selector: "#secret" }, ...(withCode ? [{ kind: "css", selector: "#code" }] : [])],
-        submission: "click",
-        submitTarget: { kind: "css", selector: "#submit" },
-      });
       let held = false;
       const finish = () => {
         if (interrupted.has(turnId)) return;
@@ -237,7 +273,7 @@ const answer = (message) => {
       };
       if (current.includes("REVIEW-CHECK")) {
         const id = "review-" + turnId;
-        waiting.set(id, { turn: { threadId: params.threadId, turnId, calls: [], finish }, tool: "review" });
+        receive(id, params.threadId, turnId, "review", finish);
         write({ id, method: "item/commandExecution/requestApproval", params: {
           threadId: params.threadId, turnId, itemId: id, command: "printf build", reason: "Check the build output.",
         } });
@@ -248,17 +284,19 @@ const answer = (message) => {
         manualRuns.add(launch[1]);
         return callNext({ threadId: params.threadId, turnId, calls: [{ tool: "test_routine", arguments: { routineId: launch[1] } }], finish });
       }
-      const calls = routine ? [
-        { tool: "tool_describe", arguments: { names: ["openbot_browser.list_logins"] } },
-        browserCall("open", { url: ${JSON.stringify(VAULT_ORIGIN)} }),
-        browserCall("list_logins", { tabId: "routine-tab" }),
-        secret("password"), secret("authenticator"),
-        secret("password", true),
-      ] : second ? [
+      const wokenWait = current.match(/Wait ID: (\\S+)/)?.[1];
+      const awaited = current.match(/AWAIT-BUILD <([^>]+)> THEN <([^>]+)>/);
+      const calls = awaited ? wokenWait
+        ? awaited[2].split(",").map((tool) => ({ tool, arguments: tool === "close_wait" ? { waitId: wokenWait } : {} }))
+        : [{ tool: "await_event", arguments: { note: "Build runs.", routineId: awaited[1] } }]
+      : routine ? ${JSON.stringify(vaultSteps)} : second ? [
         { tool: "await_event", arguments: { note: "Report when the docs change." } },
-      ] : [];
-      callNext({ threadId: params.threadId, turnId, calls, finish });
-      return;
+      ] : startsTask ? [
+        { tool: "start_task", arguments: { title: "Check the logs", brief: ${JSON.stringify(TASK_BRIEF_MARK)} + ": check the logs after the alert and report." } },
+      ] : briefed ? [
+        { tool: "await_event", arguments: { note: "Log check runs." } },
+      ] : current.includes(${JSON.stringify(TAKEOVER_MARK)}) ? ${JSON.stringify(takeoverSteps)} : [];
+      return callNext({ calls, finish, threadId: params.threadId, turnId });
     }
     case "turn/interrupt": {
       if (existsSync(${JSON.stringify(fakeInterruptFailure)})) {
@@ -267,34 +305,17 @@ const answer = (message) => {
       }
       interrupted.add(params.turnId);
       log({ method: "turn/interrupt", threadId: params.threadId, turnId: params.turnId });
-      write({ id: message.id, result: {} });
+      reply(message, {});
       return write({ method: "turn/completed", params: { threadId: params.threadId, turn: { id: params.turnId, status: "interrupted" } } });
     }
-    default:
-      return write({ id: message.id, error: { code: -32601, message: "Method not found: " + message.method } });
-  }
-};
-process.stdin.setEncoding("utf8");
-process.stdin.on("data", (chunk) => {
-  buffer += chunk;
-  let newline = buffer.indexOf("\\n");
-  while (newline >= 0) {
-    const line = buffer.slice(0, newline);
-    buffer = buffer.slice(newline + 1);
-    if (line) {
-      const message = JSON.parse(line);
-      if (message.method && message.id !== undefined) answer(message);
-      else if (!message.method && waiting.has(message.id)) {
-        const { turn, tool } = waiting.get(message.id);
-        waiting.delete(message.id);
-        log({ method: "tool-result", threadId: turn.threadId, turnId: turn.turnId, tool, result: message.result, error: message.error });
-        callNext(turn);
-      }
+`,
+  onMessage: `
+    if (!message.method) {
+      responses.get(message.id)?.(message);
+      continue;
     }
-    newline = buffer.indexOf("\\n");
-  }
+`,
 });
-`;
 
 interface LogEntry {
   method: string;
@@ -302,8 +323,8 @@ interface LogEntry {
   turnId?: string;
   ephemeral?: boolean | null;
   persistSession?: boolean | null;
+  forceRefresh?: boolean;
   characters?: number;
-  prompt?: number;
   previousAnswer?: string;
   text?: string;
   instructions?: string;
@@ -332,11 +353,13 @@ const report: {
   turns: TurnReport[];
   routineAnswersInChat: string[];
   routineThreads: { routine: string; taskId: string; threadId: string; title: string; answers: string[] }[];
-  whileHeld?: { chatTurn: string; secondRoutineRun: string; heldRunStatus: string };
+  whileHeld?: { heldRunStatus: string };
   runStatuses?: string[];
   runMarkersInChat?: string[];
   waitInRoutineThread?: unknown[];
+  waitInStartedTask?: unknown;
   digestInNextTurn?: { marker: boolean; answers: string[] };
+  repeatedResult?: { firstTurn: number; nextTurn: number };
   chatRoutine?: { threads: number; answersInChat: number; runStatus: string };
   checks: { name: string; passed: boolean }[];
   passed: boolean;
@@ -353,63 +376,73 @@ const report: {
 };
 
 const unused = () => Effect.die(new Error("Not used by this check."));
-let tab: BrowserTab | undefined;
+const tabs = new Map<string, BrowserTab>();
 const fills: string[] = [];
 let takeoverRequests = 0;
+let browserChanged: Parameters<AgentBrowserHost["onChanged"]>[0] = () => {};
 const browser: AgentBrowserHost = {
-  listTabs: () => (tab ? [tab] : []),
-  toolCanUseTab: (params, tabId) =>
-    (tab ? [tab] : []).some(
-      (candidate) =>
-        candidate.id === tabId &&
-        candidate.ownerAgentId === params.ownerAgentId &&
-        candidate.ownerThreadId === params.threadId,
-    ),
-  prepareSecret: (params) =>
-    Effect.sync(() => {
-      assert.equal(params.ownerAgentId, tab?.ownerAgentId);
-      assert.equal(params.threadId, tab?.ownerThreadId);
+  listTabs: () => Array.from(tabs.values()),
+  toolCanUseTab(params, tabId) {
+    const owner = tabs.get(tabId);
+    return Boolean(owner && owner.ownerThreadId === params.threadId && owner.ownerAgentId === params.ownerAgentId);
+  },
+  prepareSecret(params) {
+    return Effect.sync(() => {
+      const owner = tabs.get(vaultFixture.tabId);
+      assert.ok(owner);
+      assert.deepEqual([params.threadId, params.ownerAgentId], [owner.ownerThreadId, owner.ownerAgentId]);
       const args = getRecord(params, "arguments");
       const method = getString(args, "method");
-      assert.ok(method === "password" || method === "authenticator");
+      if (method !== "password" && method !== "authenticator") assert.fail("Unexpected vault operation.");
       const targets = args?.targets;
       const withCode = method === "password" && Array.isArray(targets) && targets.length > 1;
+      const expectedCode = withCode ? vaultFixture.authenticator : undefined;
+      const request = { origin: vaultFixture.origin, digits: 6, method } as const;
       return {
-        request: { method, origin: VAULT_ORIGIN, digits: 6 },
+        request,
         agentScriptedOrigin: false,
         agentScriptTabs: [],
         vaultFillable: true,
+        newPassword: false,
         withCode,
         submit: (value, vault, code) =>
           Effect.sync(() => {
-            assert.equal(value, method === "password" ? PASSWORD : CODE);
+            assert.ok(value === vaultFixture[method], "The saved value must match the requested field.");
             assert.equal(vault, true);
-            assert.equal(code, withCode ? CODE : undefined);
+            assert.ok(code === expectedCode, "The additional code must match the requested fields.");
             fills.push(withCode ? "password+code" : method);
             return "submitted" as const;
           }),
-        cancel: () => {},
+        pageAlert: () => undefined,
+        cancel() {},
       };
-    }),
-  beginTakeover: unused,
+    });
+  },
+  beginTakeover: () => Effect.succeed(false),
   endTakeover: () => {},
   resolveUploadTarget: unused,
-  handleDynamicTool: (params) =>
-    Effect.sync(() => {
+  handleDynamicTool(params) {
+    return Effect.sync(() => {
       assert.equal(params.tool, "open");
-      tab = {
-        id: "routine-tab",
-        title: "Sign in",
-        url: VAULT_ORIGIN,
-        loading: false,
-        ownerThreadId: params.threadId,
+      const opened: BrowserTab = {
         ownerAgentId: params.ownerAgentId ?? null,
+        ownerThreadId: params.threadId,
+        id: vaultFixture.tabId,
+        title: "Sign in",
+        loading: false,
+        url: vaultFixture.origin,
       };
-      return { success: true, contentItems: [{ type: "inputText" as const, text: JSON.stringify(tab) }] };
-    }),
+      tabs.set(opened.id, opened);
+      const content = { type: "inputText", text: JSON.stringify(opened) } as const;
+      return { success: true, contentItems: [content] };
+    });
+  },
   userControlTabFor: () => null,
   awaitUserControlRelease: unused,
-  onChanged: () => () => {},
+  onChanged: (listener) => {
+    browserChanged = listener;
+    return () => {};
+  },
   onControlChanged: () => () => {},
   onDocumentChanged: () => () => {},
   clearControls: () => {},
@@ -421,35 +454,113 @@ const browser: AgentBrowserHost = {
   agentTab: () => null,
 };
 
-async function waitFor<T>(label: string, read: () => T | null | undefined | false, timeoutMs = 20_000): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const value = read();
-    if (value) return value;
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${label}.`);
-    await new Promise((done) => setTimeout(done, 25));
-  }
-}
+const fakeEntries = () => readJsonLines<LogEntry>(fakeLog);
 
-function fakeEntries(): LogEntry[] {
-  let text = "";
+const pass = makePass(report.checks);
+
+async function checkLateBrowserSteps(): Promise<void> {
+  const profile = join(root, "late-browser-steps");
+  const host = openHost(profile, 200);
+  const cards: AgentEvent[] = [];
+  const errors: string[] = [];
+  host.agents.on("event", (event: AgentEvent) => {
+    if (event.type === "browser-takeover-requested" || event.type === "browser-takeover-resolved") cards.push(event);
+    if (event.type === "error") errors.push(event.code);
+  });
+  const waiting = () => host.agents.getRuntimeSnapshot().pendingBrowserTakeovers;
   try {
-    text = readFileSync(fakeLog, "utf8");
-  } catch {
-    return [];
-  }
-  return completeLines(text)
-    .filter(Boolean)
-    .map((line) => JSON.parse(line));
-}
+    await runCauseEffect(host.agents.initialize());
+    const agent = await runCauseEffect(
+      host.agents.createAgent({
+        name: "Night",
+        description: "Checks a site at night.",
+        avatarSeed: "night",
+        avatarHue: null,
+        initialMessage: "Hello.",
+      }),
+    );
+    const startRun = async (name: string) => {
+      const routine = host.agents.createRoutine({
+        agentId: agent.id,
+        name,
+        instruction: `${TAKEOVER_MARK} ${name}`,
+        runIn: "chat",
+        active: false,
+        timezone: "UTC",
+        schedule: { kind: "daily", time: "00:00" },
+      });
+      const again = async () => {
+        const run = await runCauseEffect(host.agents.testRoutine({ agentId: agent.id, routineId: routine.id }));
+        await waitFor(
+          `the run of ${name}`,
+          () =>
+            host.agents
+              .listRoutineRuns({ agentId: agent.id, routineId: routine.id })
+              .find((entry) => entry.id === run.id)?.status === "succeeded",
+        );
+      };
+      await again();
+      const thread = () => host.agents.listTasks(agent.id).tasks.find((task) => task.routineId === routine.id);
+      return { again, thread };
+    };
 
-function pass(name: string, condition: boolean, detail?: string) {
-  report.checks.push({ name, passed: condition });
-  assert.ok(condition, detail ? `${name}: ${detail}` : name);
+    const answered = await startRun("Answered in the morning");
+    pass(
+      "The browser card of a finished routine run stays open with its thread",
+      waiting().length === 1 && cards.length === 1 && answered.thread()?.state !== "closed",
+    );
+    await answered.again();
+    pass(
+      "The next run closes the old browser card and asks again",
+      waiting().length === 1 &&
+        cards.map((event) => event.type).join() ===
+          "browser-takeover-requested,browser-takeover-resolved,browser-takeover-requested",
+    );
+    const threadId = answered.thread()?.threadId;
+    const requestId = waiting()[0]?.requestId;
+    assert.ok(threadId && requestId !== undefined);
+    const turnsBefore = fakeEntries().filter((entry) => entry.method === "turn/start").length;
+    const chatReplies = async () =>
+      (await runCauseEffect(host.agents.readConversation(agent.id))).messages.filter(
+        (message) => message.author === "assistant" && message.text === "Done.",
+      ).length;
+    const chatRepliesReach = async (count: number) => {
+      const deadline = Date.now() + 20_000;
+      while ((await chatReplies()) < count && Date.now() < deadline) await new Promise((done) => setTimeout(done, 25));
+      return (await chatReplies()) === count;
+    };
+    const welcomeAndTwoReports = 3;
+    pass("Each run reports to the main chat", await chatRepliesReach(welcomeAndTwoReports));
+    await runCauseEffect(host.agents.respondToBrowserTakeover({ requestId, decision: "complete" }));
+    const lateTurn = await waitFor(
+      "the turn of the late answer",
+      () => fakeEntries().filter((entry) => entry.method === "turn/start")[turnsBefore],
+    );
+    pass(
+      "A late I'm done continues the work in the routine thread",
+      host.agents.listTasks(agent.id).tasks.find((task) => task.threadId === threadId)?.state !== "closed" &&
+        Boolean(lateTurn.text?.includes(vaultFixture.tabId)) &&
+        !errors.includes("late_answer_failed"),
+    );
+    pass(
+      "The reply to the late I'm done also comes to the main chat",
+      await chatRepliesReach(welcomeAndTwoReports + 1),
+    );
+
+    const ignored = await startRun("Never answered");
+    pass("An unopened routine thread waits for its browser card", ignored.thread()?.state !== "closed");
+    tabs.clear();
+    browserChanged([], null);
+    await waitFor("the archive after the card closed", () => ignored.thread()?.state === "closed");
+    pass("The unopened routine thread is archived after its card closes", waiting().length === 0);
+  } finally {
+    await runCauseEffect(host.agents.stop()).catch(() => {});
+    host.database.close();
+  }
 }
 
 await writeFile(fakeCodex, FAKE_CODEX, { mode: 0o755 });
-function openHost(profile = userData) {
+function openHost(profile = userData, userAnswerLimitMs?: number) {
   const database = new OpenBotDatabase(profile);
   const store = new AgentStore(profile, home, database);
   const mailbox = new MailboxStore(profile, store.sharedRoot, store.database);
@@ -458,34 +569,29 @@ function openHost(profile = userData) {
     mailbox,
     browser,
     preferredProvider: "codex",
+    ...(userAnswerLimitMs === undefined ? {} : { userAnswerLimitMs }),
     passwordVault: {
       connected: () => true,
       loginsFor: (origin) => {
-        assert.equal(origin, VAULT_ORIGIN);
+        assert.equal(origin, vaultFixture.origin);
         return Effect.succeed([
-          { id: VAULT_LOGIN, title: "Routine", username: "routine@example.test", hasOneTimePassword: true },
+          { id: vaultFixture.login, title: "Routine", username: "routine@example.test", hasOneTimePassword: true },
         ]);
       },
       secretFor: (id, origin, kind) => {
-        assert.equal(id, VAULT_LOGIN);
-        assert.equal(origin, VAULT_ORIGIN);
-        return Effect.succeed(kind === "password" ? PASSWORD : CODE);
+        assert.equal(id, vaultFixture.login);
+        assert.equal(origin, vaultFixture.origin);
+        return Effect.succeed(kind === "password" ? vaultFixture.password : vaultFixture.authenticator);
       },
     },
     offProviders: AGENT_PROVIDERS.filter((provider) => provider !== "codex"),
-    computerUseMcpServer: () => ({
-      id: COMPUTER_USE_MCP_SERVER_ID,
-      name: COMPUTER_USE_MCP_SERVER_NAME,
-      transport: "stdio",
-      enabled: true,
-      command: fakeCodex,
-      args: [],
-      env: [],
-      envPassthrough: [],
-      workingDirectory: "",
-      url: "",
-      headers: [],
-    }),
+    computerUseMcpServer: () =>
+      mcpServerConfig({
+        id: COMPUTER_USE_MCP_SERVER_ID,
+        name: COMPUTER_USE_MCP_SERVER_NAME,
+        transport: "stdio",
+        command: fakeCodex,
+      }),
   });
   agents.on("event", (event: AgentEvent) => {
     if (event.type === "browser-takeover-requested") takeoverRequests += 1;
@@ -657,8 +763,6 @@ try {
       assert.ok(other.deliveryId, "second routine: no delivery");
       await settled(other.deliveryId, "second routine run while the first runs", 10_000);
       report.whileHeld = {
-        chatTurn: "completed",
-        secondRoutineRun: "completed",
         heldRunStatus: mailbox.getDelivery(runDeliveryId)?.delivery.status ?? "missing",
       };
       pass("The held routine run still runs", report.whileHeld.heldRunStatus === "running");
@@ -705,52 +809,52 @@ try {
       waitResults[0].turnId ===
         entries.find((entry) => entry.method === "turn/start" && entry.text?.includes(SECOND_MARK))?.turnId,
   );
-  pass(
-    "Routine Vault tool calls succeed",
-    results.length === 12 && results.every((entry) => entry.result?.success && !entry.error),
-  );
+  const completedTools = results.filter(({ result, error }) => result?.success && !error);
+  pass("Routine Vault tool calls succeed", results.length === 12 && completedTools.length === results.length);
+  const fields = ["password", "authenticator", "password+code"];
+  const expectedFills = fields.concat(fields);
   pass(
     "Each routine fills its saved password and authenticator code, also together in one form",
-    fills.join() === "password,authenticator,password+code,password,authenticator,password+code",
+    fills.length === expectedFills.length && expectedFills.every((field, index) => field === fills[index]),
   );
-  const listed = results.filter((entry) => entry.tool === "openbot_browser.list_logins");
+  const toolTexts = (name: string) => results.flatMap(({ tool, result }) => (tool === name ? [result] : []));
+  const logins = toolTexts("openbot_browser.list_logins");
+  const loginFields = [vaultFixture.login, "routine@example.test", '"connected":true'];
   pass(
     "Each routine can discover its saved login",
-    listed.length === 2 &&
-      listed.every((entry) => {
-        const text = entry.result?.contentItems[0]?.text ?? "";
-        return text.includes(VAULT_LOGIN) && text.includes("routine@example.test") && text.includes('"connected":true');
-      }),
+    logins.length === 2 &&
+      logins.every((result) => loginFields.every((part) => result?.contentItems[0]?.text?.includes(part))),
   );
-  pass("Saved logins need no user takeover", takeoverRequests === 0);
+  pass("Saved logins need no user takeover", !takeoverRequests);
+  const activeTab = tabs.get(vaultFixture.tabId);
   pass(
     "Routine browser tabs belong to the routine thread",
-    tab?.ownerThreadId === buildThread.threadId && tab.ownerAgentId === agent.id,
+    activeTab?.ownerThreadId === buildThread.threadId && activeTab.ownerAgentId === agent.id,
   );
-  pass(
-    "Secrets stay outside provider input and tool results",
-    [PASSWORD, CODE].every((value) => !JSON.stringify(entries).includes(value)),
-  );
-  const firstTurnText = (threadId: unknown) =>
-    entries.find((entry) => entry.method === "turn/start" && entry.threadId === threadId)?.text ?? "";
-  const routineRule = "In a routine run, first check saved logins with openbot_browser.list_logins";
+  const transcript = JSON.stringify(entries);
+  const leaked = [vaultFixture.password, vaultFixture.authenticator].some((value) => transcript.includes(value));
+  pass("Secrets stay outside provider input and tool results", !leaked);
+  const starts = routineStarts.map(({ threadId, instructions }) => ({
+    instructions: instructions ?? "",
+    prompt: entries.find((item) => item.threadId === threadId && item.method === "turn/start")?.text ?? "",
+  }));
+  const rule = "In a routine run, first check saved logins with openbot_browser.list_logins";
   pass(
     "Routine sessions receive the saved-login rule",
-    routineStarts.every(
-      (entry) => firstTurnText(entry.threadId).includes(routineRule) && !entry.instructions?.includes(routineRule),
-    ),
+    starts.every(({ instructions, prompt }) => prompt.includes(rule) && !instructions.includes(rule)),
   );
+  const guidance = toolTexts("tool_describe");
   pass(
     "Discovered browser guidance reports only a sign-in that needs the user",
-    results
-      .filter((entry) => entry.tool === "tool_describe")
-      .every((entry) => JSON.stringify(entry.result).includes("report a sign-in that needs the user, not a takeover")),
+    guidance.length === 2 &&
+      guidance.every((result) =>
+        JSON.stringify(result).includes("report a sign-in that needs the user, not a takeover"),
+      ),
   );
+  const required = "do not call request_takeover or submit_secret without loginId";
   pass(
     "Routine guidance reports steps that need a person",
-    routineStarts.every((entry) =>
-      firstTurnText(entry.threadId).includes("do not call request_takeover or submit_secret without loginId"),
-    ),
+    starts.every(({ prompt }) => prompt.includes(required)),
   );
   pass("Three runs of two routines start two sessions", routineStarts.length === 2);
   pass(
@@ -758,7 +862,7 @@ try {
     routineStarts.every(
       (entry) =>
         entry.mcpServers?.includes(COMPUTER_USE_MCP_SERVER_NAME) &&
-        entry.instructions?.includes(`Use ${COMPUTER_USE_MCP_SERVER_NAME} for every GUI task`),
+        entry.instructions?.includes(`Use ${COMPUTER_USE_MCP_SERVER_NAME} only for desktop apps, not for websites`),
     ),
   );
   pass(
@@ -798,6 +902,21 @@ try {
       buildTurns()[1]?.text?.includes(branchUpdate) === true &&
       !buildTurns()[1]?.text?.includes("History message 4.") &&
       !buildTurns()[1]?.text?.includes("Routine report 1"),
+  );
+  const appRefreshes = entries.filter((entry) => entry.method === "app/installed");
+  const beforeRoutineTurns = entries.flatMap((entry, index) =>
+    entry.method === "turn/start" && entry.threadId !== mainBefore
+      ? [entries.slice(0, index).findLast((earlier) => earlier.threadId === entry.threadId)]
+      : [],
+  );
+  pass(
+    "Each routine run, also in a kept session, gets the current ChatGPT apps before its turn",
+    beforeRoutineTurns.length === 3 &&
+      beforeRoutineTurns.every((entry) => entry?.method === "app/installed" && entry.forceRefresh === true),
+  );
+  pass(
+    "A chat turn does not refresh the ChatGPT apps",
+    appRefreshes.length === 3 && appRefreshes.every((entry) => entry.threadId !== mainBefore),
   );
   const after = activeSessions(chatThread);
   report.mainSession = { before: mainBefore, after: after.join(",") };
@@ -853,8 +972,7 @@ try {
   pass("The next chat turn reads the later routine answers", report.digestInNextTurn.marker && answers.length === 2);
   pass(
     "The chat did not resume or restart its session",
-    !fakeEntries().some((entry) => entry.method === "thread/resume" && entry.threadId === mainBefore) &&
-      report.threadStarts.filter((entry) => entry.threadId === mainBefore).length === 1,
+    !fakeEntries().some((entry) => entry.method === "thread/resume" && entry.threadId === mainBefore),
   );
 
   const subagentRoutine = agents.createRoutine({
@@ -1258,16 +1376,124 @@ try {
     workerFor(sideRoutine.id).id === sideWorker.id && workerFor(sideRoutine.id).state === "closed",
   );
   const sideInput = { agentId: agent.id, taskId: side.id };
-  await runCauseEffect(agents.closeTask(sideInput));
-  const archivedRun = await runCauseEffect(agents.testRoutine(sideRef));
-  assert.ok(archivedRun.deliveryId);
-  await settled(archivedRun.deliveryId, "archived source");
-  await waitFor("archived source completion", () => runStatus(sideRoutine.id, archivedRun.id) === "succeeded");
-  agents.reopenTask(sideInput);
+  const threads = new AgentThreadStore(store.database);
+  const sideArchived = () => threads.task(side.id)?.closedAt !== null;
+  const placesOf = async (runId: string) => {
+    const ids = new Set([routineCardMessageId(runId), routineReportMessageId(runId)]);
+    const shown = (messages: readonly { id: string }[]) => messages.filter((message) => ids.has(message.id)).length;
+    return { main: shown(await mainMessages()), side: shown(sideMessages()) };
+  };
+  const routineFromSide = (name: string, instruction: string, runIn: "chat" | "thread" = "chat") =>
+    agents.createRoutine(
+      {
+        agentId: agent.id,
+        name,
+        instruction,
+        active: false,
+        timezone: "UTC",
+        schedule: { kind: "daily", time: "16:30" },
+        runIn,
+      },
+      { sideThreadId: side.threadId },
+    );
+  const runWithArchivedSource = async (routineId: string, status = "succeeded") => {
+    if (!sideArchived()) await runCauseEffect(agents.closeTask(sideInput));
+    const run = await runCauseEffect(agents.testRoutine({ agentId: agent.id, routineId }));
+    await waitFor(`${routineId} with an archived source`, () => runStatus(routineId, run.id) === status);
+    return run;
+  };
+  const targetOf = (deliveryId: string | null) => {
+    const turnId = deliveryId && mailbox.getDelivery(deliveryId)?.delivery.turnId;
+    return routineNotices.find((notice) => notice.turn.turnId === turnId)?.turn.routineReport;
+  };
+
+  const quietSide = await runWithArchivedSource(routineFromSide("Quiet side check", `${QUIET_MARK}: side.`).id);
+  const quietPlaces = await placesOf(quietSide.id);
   pass(
-    "Reopening an archived source shows the report in that thread",
-    sideMessages().some((message) => message.id === routineReportMessageId(archivedRun.id)),
+    "A quiet run leaves an archived source archived and posts nothing (#44220)",
+    sideArchived() && quietPlaces.main === 0 && quietPlaces.side === 0,
   );
+  const archivedRun = await runWithArchivedSource(sideRoutine.id);
+  const archivedPlaces = await placesOf(archivedRun.id);
+  pass(
+    "A report opens its archived source and stays out of the main chat (#44220)",
+    !sideArchived() && archivedPlaces.side === 2 && archivedPlaces.main === 0,
+  );
+  await waitFor("the archived source notice", () => targetOf(archivedRun.deliveryId));
+  pass("The notification opens the restored source", targetOf(archivedRun.deliveryId)?.taskId === side.id);
+  const cardOnly = await runWithArchivedSource(routineFromSide("Side card", `${CARD_MARK}: side.`, "thread").id);
+  const cardPlaces = await placesOf(cardOnly.id);
+  pass(
+    "A report kept in the routine thread opens the archived source for its card",
+    !sideArchived() && cardPlaces.side === 1 && cardPlaces.main === 0,
+  );
+  const failedSide = await runWithArchivedSource(
+    routineFromSide("Side failure", "ARCHIVE-FAILURE-CHECK side").id,
+    "failed",
+  );
+  pass("A failed run opens its archived source", !sideArchived() && (await placesOf(failedSide.id)).side === 1);
+
+  const threadRow = () =>
+    sqlite().prepare("SELECT updated_at FROM projection_agent_threads WHERE thread_id = ?").get(side.threadId);
+  const longAgo = new Date(Date.now() - 20 * 86_400_000).toISOString();
+  store.database.connection
+    .prepare("UPDATE projection_agent_threads SET updated_at = ? WHERE thread_id = ?")
+    .run(longAgo, side.threadId);
+  const openSourceRun = await runCauseEffect(agents.testRoutine(sideRef));
+  await waitFor("a report in an open source", () => runStatus(sideRoutine.id, openSourceRun.id) === "succeeded");
+  pass(
+    "A report counts as activity of its open source (#44220)",
+    Date.parse(String(threadRow()?.updated_at)) > Date.parse(longAgo) + 86_400_000,
+  );
+
+  await runCauseEffect(agents.closeTask(sideInput));
+  const fillers: string[] = [];
+  while (threads.openTaskIds(agent.id, "ordinary").length < INPUT_LIMITS.agentTasks)
+    fillers.push(threads.create({ agentId: agent.id, title: "Filler", origin: "user", titleSource: "agent" }).taskId);
+  const fullRun = await runWithArchivedSource(sideRoutine.id);
+  const fullPlaces = await placesOf(fullRun.id);
+  pass(
+    "With no free thread place, the card and the report go to the main chat and no thread is archived",
+    sideArchived() &&
+      fullPlaces.main === 2 &&
+      fullPlaces.side === 0 &&
+      threads.openTaskIds(agent.id, "ordinary").length === INPUT_LIMITS.agentTasks,
+  );
+  for (const taskId of fillers) threads.delete(taskId);
+  agents.reopenTask(sideInput);
+
+  const copiedPath = join(root, "copied.csv");
+  await writeFile(copiedPath, "build,status\n42,green\n");
+  const duringCopy = async (sideThreadId: string, change: () => Promise<unknown>) => {
+    const copying = agents.createRoutine(
+      {
+        agentId: agent.id,
+        name: `Copy check ${sideThreadId.slice(-6)} ${fakeEntries().length}`,
+        instruction: `FILE-CHECK: <${copiedPath}>`,
+        active: false,
+        timezone: "UTC",
+        schedule: { kind: "daily", time: "16:45" },
+      },
+      { sideThreadId },
+    );
+    const stage = mailbox.stageGenerated;
+    let changes = 0;
+    mailbox.stageGenerated = Effect.fn("stageGeneratedAfterChange")(function* (input) {
+      if (input.ownerThreadId === sideThreadId && changes++ === 0) yield* Effect.promise(change);
+      return yield* stage.call(mailbox, input);
+    });
+    const run = await runCauseEffect(agents.testRoutine({ agentId: agent.id, routineId: copying.id }));
+    await waitFor("the run with a file copy", () => runStatus(copying.id, run.id) === "succeeded");
+    mailbox.stageGenerated = stage;
+    assert.ok(changes > 0, "The source changed during a file copy.");
+    return run.id;
+  };
+  const archivedInCopy = await duringCopy(side.threadId, () => runCauseEffect(agents.closeTask(sideInput)));
+  pass(
+    "A source that is archived while the report copies its files opens again",
+    !sideArchived() && (await placesOf(archivedInCopy)).side === 2,
+  );
+
   await writeFile(fakeHold, "");
   const orphaned = await runCauseEffect(agents.testRoutine(sideRef));
   const orphanDelivery = orphaned.deliveryId;
@@ -1280,12 +1506,21 @@ try {
   await rm(fakeHold);
   await settled(orphanDelivery, "deleted source");
   await waitFor("completion after source deletion", () => runStatus(sideRoutine.id, orphaned.id) === "succeeded");
+  const inMainChat = async (runId: string) =>
+    (await mainMessages()).filter(
+      (message) => message.id === routineCardMessageId(runId) || message.id === routineReportMessageId(runId),
+    ).length;
+  pass("A report of a deleted source goes to the main chat (#44220)", (await inMainChat(orphaned.id)) === 2);
+  await waitFor("the deleted source notice", () => targetOf(orphanDelivery));
+  pass("Its notification opens the main chat", targetOf(orphanDelivery)?.taskId === null);
+  const shortLived = await runCauseEffect(agents.startTask({ agentId: agent.id, text: "A short thread." }));
+  await waitFor("the short thread", () => threads.task(shortLived.id) && !mailbox.taskBusy(agent.id, shortLived.id));
+  const deletedInCopy = await duringCopy(shortLived.threadId, () =>
+    runCauseEffect(agents.deleteTask({ agentId: agent.id, taskId: shortLived.id })),
+  );
   pass(
-    "Deleting a source does not send its reports to the main chat",
-    !(await mainMessages()).some(
-      (message) =>
-        message.id === routineCardMessageId(orphaned.id) || message.id === routineReportMessageId(orphaned.id),
-    ),
+    "A source that is deleted while the report copies its files does not lose the report",
+    threads.task(shortLived.id) === null && (await inMainChat(deletedInCopy)) === 2,
   );
 
   const quietRoutine = agents.createRoutine({
@@ -1310,11 +1545,13 @@ try {
   await waitFor("quiet completion", () => runStatus(quietRoutine.id, quietRun.id) === "succeeded");
   pass("Removing a quiet card keeps a later reply unread", unreadAfterCard() === 1);
   pass(
-    "A quiet run stays in History and leaves no card or answer",
-    !(await mainMessages()).some(
-      (message) =>
-        message.id === routineCardMessageId(quietRun.id) || message.id === routineReportMessageId(quietRun.id),
-    ),
+    "A quiet run stays in History as nothing new and leaves no card or answer",
+    agents.listRoutineRuns({ agentId: agent.id, routineId: quietRoutine.id }).find((run) => run.id === quietRun.id)
+      ?.quiet === true &&
+      !(await mainMessages()).some(
+        (message) =>
+          message.id === routineCardMessageId(quietRun.id) || message.id === routineReportMessageId(quietRun.id),
+      ),
   );
   pass(
     "Quiet runs archive their workers without an unread entry",
@@ -1342,6 +1579,88 @@ try {
   pass(
     "Chat startup does not restore a removed card",
     !(await mainMessages()).some((message) => message.id === routineCardMessageId(overlap.id)),
+  );
+  await writeFile(fakeHold, "");
+  await writeFile(fakeStartHold, "");
+  const stoppedStep = await runCauseEffect(
+    agents.enqueueRoutineHandoff({
+      run: {
+        id: "stopped-step",
+        routineId: "workflow-stopped-step",
+        routineName: "Stopped step",
+        scheduledFor: new Date().toISOString(),
+      },
+      agentId: agent.id,
+      text: `${QUIET_MARK}: check the inbox.`,
+      inThread: true,
+      idempotencyKey: "workflow-step:stopped-step",
+    }),
+  );
+  await waitFor("the workflow step to start", () => {
+    const step = mailbox.getDelivery(stoppedStep)?.delivery;
+    return step?.status === "starting" && !step.turnId;
+  });
+  const stepStop = runCauseEffect(agents.stopHandoff(agent.id, stoppedStep));
+  await rm(fakeStartHold);
+  await stepStop;
+  const stepAfterStop = await waitFor("the stopped workflow step to end", () => {
+    const step = mailbox.getDelivery(stoppedStep)?.delivery;
+    return step && step.status !== "starting" && step.status !== "running" ? step : null;
+  });
+  await rm(fakeHold);
+  pass(
+    "A stop during the start of a workflow step ends its turn (#12760)",
+    stepAfterStop.status === "interrupted" &&
+      fakeEntries().some((entry) => entry.method === "turn/interrupt" && entry.turnId === stepAfterStop.turnId),
+  );
+  const repeatRoutine = agents.createRoutine({
+    agentId: agent.id,
+    name: "Repeat check",
+    instruction: `${CARD_MARK}: report the same result.`,
+    active: false,
+    timezone: "UTC",
+    schedule: { kind: "daily", time: "18:00" },
+    runIn: "thread",
+  });
+  const repeatRun = () => runCauseEffect(agents.testRoutine({ agentId: agent.id, routineId: repeatRoutine.id }));
+  const repeatEnded = (runId: string) =>
+    waitFor("the repeat run to end", () => runStatus(repeatRoutine.id, runId) === "succeeded");
+  const heldChatStarts = () =>
+    fakeEntries().filter((entry) => entry.method === "turn/start-held" && entry.threadId === mainBefore).length;
+  const repeatDigests = (mark: string) => {
+    const text = fakeEntries().find(
+      (entry) =>
+        entry.method === "turn/start" &&
+        entry.threadId === mainBefore &&
+        entry.text?.split(CURRENT_MESSAGE_SEPARATOR).at(-1)?.includes(mark),
+    )?.text;
+    assert.ok(text, `${mark}: no chat turn`);
+    return text.split("[routine: Repeat check]\nCard result: 42.").length - 1;
+  };
+  await repeatEnded((await repeatRun()).id);
+  await writeFile(fakeHold, "");
+  const repeated = await repeatRun();
+  const repeatedId = repeated.deliveryId;
+  assert.ok(repeatedId);
+  await waitFor("the repeat run to start", () => mailbox.getDelivery(repeatedId)?.delivery.status === "running");
+  const heldBefore = heldChatStarts();
+  await writeFile(fakeStartHold, "");
+  const repeatChat = await runCauseEffect(agents.sendMessage({ agentId: agent.id, text: "REPEAT-FIRST-TURN" }));
+  const repeatChatId = repeatChat.deliveries[0]?.id;
+  assert.ok(repeatChatId);
+  await waitFor("the held chat start", () => heldChatStarts() > heldBefore);
+  await rm(fakeHold);
+  await repeatEnded(repeated.id);
+  await rm(fakeStartHold);
+  await settled(repeatChatId, "chat turn with the first repeat result");
+  await send(agent.id, "REPEAT-NEXT-TURN", "chat turn after the same result");
+  report.repeatedResult = {
+    firstTurn: repeatDigests("REPEAT-FIRST-TURN"),
+    nextTurn: repeatDigests("REPEAT-NEXT-TURN"),
+  };
+  pass(
+    "A run with the same result that ends during a chat start reaches the next chat turn (#42412)",
+    report.repeatedResult.firstTurn === 1 && report.repeatedResult.nextTurn === 1,
   );
   const workspace = store.get(agent.id)?.workspacePath;
   assert.ok(workspace);
@@ -1786,6 +2105,204 @@ try {
     "Importing the same history preserves the answer and its read status",
     (await recoveredReplies()).length === 1 && reportedOnce(),
   );
+
+  await send(agent.id, `${TASK_START_MARK}: start a task that checks the logs.`, "chat turn that starts a task");
+  const briefTurn = await waitFor("the started task's first turn", () =>
+    fakeEntries().find((entry) => entry.method === "turn/start" && entry.text?.includes(TASK_BRIEF_MARK)),
+  );
+  const taskWait = await waitFor("the started task's wait result", () =>
+    fakeEntries().find(
+      (entry) => entry.method === "tool-result" && entry.tool === "await_event" && entry.turnId === briefTurn.turnId,
+    ),
+  );
+  const startedTask = agents.listTasks(agent.id).tasks.find((task) => task.title === "Check the logs");
+  report.waitInStartedTask = taskWait.result ?? taskWait.error ?? null;
+  pass(
+    "A side thread that the agent started can open a wait",
+    taskWait.result?.success === true &&
+      startedTask?.origin === "agent" &&
+      agents.listWaits(agent.id).waits.some((wait) => wait.note === "Log check runs."),
+  );
+
+  const channelId = randomUUID();
+  const channelAuthor = { id: "local", name: "Alex" };
+  await runCauseEffect(
+    agents.channels.command(
+      {
+        type: "save",
+        channelId,
+        operationId: randomUUID(),
+        draft: {
+          name: "Mail",
+          title: "",
+          instructions: "Complete the requested steps.",
+          leadAgentId: agent.id,
+          members: [{ agentId: agent.id }],
+        },
+      },
+      channelAuthor,
+    ),
+  );
+  const channelTurn = (mark: string) =>
+    waitFor(`the channel turn for ${mark}`, () => {
+      const seen = fakeEntries();
+      const index = seen.findIndex((entry) => entry.method === "turn/start" && entry.text?.includes(mark));
+      const turn = seen[index];
+      return turn && { turn, before: seen.slice(0, index).findLast((entry) => entry.threadId === turn.threadId) };
+    });
+  await runCauseEffect(
+    agents.channels.command(
+      {
+        type: "send",
+        channelId,
+        operationId: randomUUID(),
+        text: CHANNEL_REQUEST_MARK,
+        recipientAgentId: null,
+        replyToMessageId: null,
+        attachmentDraftIds: [],
+      },
+      channelAuthor,
+    ),
+  );
+  const requestTurn = await channelTurn(CHANNEL_REQUEST_MARK);
+  const channelRoutine = agents.createChannelRoutine({
+    channelId,
+    name: "Mail check",
+    instruction: CHANNEL_ROUTINE_MARK,
+    active: true,
+    timezone: "UTC",
+    schedule: { kind: "daily", time: "09:00" },
+  });
+  await runCauseEffect(agents.testChannelRoutine({ channelId, routineId: channelRoutine.id }));
+  const channelRoutineTurn = await channelTurn(CHANNEL_ROUTINE_MARK);
+  pass(
+    "A routine run in a channel gets the current ChatGPT apps, and a channel message does not",
+    channelRoutineTurn.turn.threadId === requestTurn.turn.threadId &&
+      channelRoutineTurn.before?.method === "app/installed" &&
+      requestTurn.before?.method !== "app/installed",
+  );
+
+  const waitEnds = [
+    { order: "close_wait,routine_no_update", place: "main chat", shown: true },
+    { order: "routine_no_update,close_wait", place: "main chat", shown: true },
+    { order: "routine_no_update", place: "main chat", shown: false },
+    { order: "close_wait,routine_no_update", place: "side thread", shown: true },
+    { order: "routine_no_update", place: "side thread", shown: false },
+  ];
+  const wokenRuns = await Promise.all(
+    waitEnds.map(async ({ order, place, shown }, index) => {
+      const label = `${order}, ${place}`;
+      const waiter = await runCauseEffect(
+        agents.createAgent({
+          name: `Waiter ${index}`,
+          description: "Waits for builds",
+          avatarSeed: `waiter-${index}`,
+          avatarHue: null,
+          initialMessage: "Hello.",
+        }),
+      );
+      await runCauseEffect(agents.updateAgent({ agentId: waiter.id, allowAutomation: true }));
+      const { id: routineId } = agents.createRoutine({
+        agentId: waiter.id,
+        name: "Build ended",
+        instruction: "Report only failures.",
+        active: false,
+        timezone: "UTC",
+        schedule: { kind: "daily", time: "09:00" },
+      });
+      const text = `Tell me when the build ends. AWAIT-BUILD <${routineId}> THEN <${order}>`;
+      if (place === "main chat") await runCauseEffect(agents.sendMessage({ agentId: waiter.id, text }));
+      else await runCauseEffect(agents.startTask({ agentId: waiter.id, text }));
+      const wait = await waitFor(`the wait of ${label}`, () => agents.listWaits(waiter.id).waits[0]);
+      const run = await runCauseEffect(
+        agents.runRoutineFromAutomation({ agentId: waiter.id, routineId, payload: "exit 0", waitId: wait.id }),
+      );
+      assert.ok(run.deliveryId);
+      await settled(run.deliveryId, label);
+      const delivery = mailbox.getDelivery(run.deliveryId)?.delivery;
+      assert.ok(delivery?.turnId);
+      const { id: deliveryId, turnId } = delivery;
+      const answerShown = async () => {
+        const [task] = agents.listTasks(waiter.id).tasks;
+        const { messages } =
+          place === "main chat"
+            ? await runCauseEffect(agents.readConversation(waiter.id))
+            : agents.readTask(waiter.id, task?.id ?? "");
+        return messages.some(
+          (message) => message.turnId === turnId && message.text === "Done." && message.itemType === "final_answer",
+        );
+      };
+      const waitsLeft = agents.listWaits(waiter.id).waits.length;
+      pass(
+        `The chat shows the answer to a wait that its run closed (${label}) (#40777)`,
+        (await answerShown()) === shown && waitsLeft === (shown ? 0 : 1),
+        `shown ${await answerShown()}, waits left ${waitsLeft}`,
+      );
+      if (place === "side thread") {
+        const statuses = (messages: readonly { itemType?: string | undefined }[]) =>
+          messages.flatMap((message) => {
+            const line = parseRoutineRunConversationEventItemType(message.itemType);
+            return line?.runId === run.id ? [line.status] : [];
+          });
+        const [task] = agents.listTasks(waiter.id).tasks;
+        const main = statuses((await runCauseEffect(agents.readConversation(waiter.id))).messages);
+        const side = statuses(agents.readTask(waiter.id, task?.id ?? "").messages);
+        pass(
+          `A run that names a side-thread wait shows its status only in that thread (${label}) (#42424)`,
+          main.length === 0 && side.join() === (shown ? "succeeded" : ""),
+          `main chat ${main.join() || "none"}, side thread ${side.join() || "none"}`,
+        );
+      }
+      return { answerShown, deliveryId, turnId, text, place };
+    }),
+  );
+  const closedWaitRun = wokenRuns.find(({ place }) => place === "side thread");
+  const closedWaitTurn = fakeEntries().find(
+    (entry) => entry.method === "turn/start" && entry.turnId === closedWaitRun?.turnId,
+  );
+  assert.ok(closedWaitRun && closedWaitTurn?.threadId);
+  const closedWaitCall = (tool: string) => ({
+    type: "dynamicToolCall",
+    id: `${tool}-${closedWaitRun.turnId}`,
+    namespace: "openbot",
+    tool,
+    status: "completed",
+    success: true,
+  });
+  await writeFile(
+    fakeHistory,
+    JSON.stringify({
+      threadId: closedWaitTurn.threadId,
+      turn: {
+        id: closedWaitRun.turnId,
+        status: "completed",
+        items: [
+          {
+            type: "userMessage",
+            id: `request-${closedWaitRun.turnId}`,
+            clientId: closedWaitRun.deliveryId,
+            content: [{ type: "text", text: closedWaitRun.text }],
+          },
+          closedWaitCall("close_wait"),
+          closedWaitCall("routine_no_update"),
+          { type: "agentMessage", id: `message-${closedWaitRun.turnId}`, text: "Done.", phase: "final_answer" },
+        ],
+      },
+    }),
+  );
+  await runCauseEffect(agents.stop());
+  closeReader();
+  database.close();
+  ({ database, store, mailbox, agents } = openHost(profile));
+  await runCauseEffect(agents.initialize());
+  await waitFor("the import of the woken side thread", () =>
+    sqlite()
+      .prepare("SELECT 1 AS found FROM provider_history_turns WHERE turn_id = ? AND imported = 1")
+      .get(closedWaitRun.turnId),
+  );
+  pass("The answer to a closed wait still shows after a restart (#40777)", await closedWaitRun.answerShown());
+
+  await checkLateBrowserSteps();
   report.passed = true;
 } catch (error) {
   report.error = error instanceof Error ? (error.stack ?? error.message) : String(error);

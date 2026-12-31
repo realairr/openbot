@@ -3,13 +3,19 @@ import { isCanonicalInviteUrl } from "@openbot/contracts/invite-links";
 import { isValidHostname as isSharedValidHostname } from "@openbot/contracts/validation";
 import { Effect, Fiber, Option, Result, Schema } from "effect";
 import {
+  type AudienceLinkEmailInput,
   type ContactMessageEmailInput,
   type LicenseEmailInput,
   type OwnerTransferEmailInput,
+  type PaymentFailedEmailInput,
   type RenderedEmail,
+  renderAudienceLinkEmail,
+  renderComputerLinkEmail,
   renderContactMessageEmail,
   renderLicenseEmail,
   renderOwnerTransferEmail,
+  renderPaymentFailedEmail,
+  renderServerReadyEmail,
   renderSignInCodeEmail,
   renderTeamInviteEmail,
   renderWelcomeEmail,
@@ -138,13 +144,7 @@ export const prepareTeamInvite = Effect.fn("Email.prepareTeamInvite")(function* 
   yield* smtpValidate(() => {
     validateEmail(message.email, "recipient");
     validateEmail(message.inviterEmail, "inviter");
-    if (
-      !message.serverName.trim() ||
-      message.serverName.length > INPUT_LIMITS.serverName ||
-      hasHeaderBreak(message.serverName)
-    ) {
-      throw new Error("smtp_invalid_server_name");
-    }
+    validateServerName(message.serverName);
     if (!isCanonicalInviteUrl(message.inviteUrl)) {
       throw new Error("smtp_invalid_invite_url");
     }
@@ -166,13 +166,7 @@ export const prepareOwnerTransferEmail = Effect.fn("Email.prepareOwnerTransfer")
   yield* smtpValidate(() => {
     validateEmail(message.email, "recipient");
     validateEmail(message.fromEmail, "inviter");
-    if (
-      !message.serverName.trim() ||
-      message.serverName.length > INPUT_LIMITS.serverName ||
-      hasHeaderBreak(message.serverName)
-    ) {
-      throw new Error("smtp_invalid_server_name");
-    }
+    validateServerName(message.serverName);
     if (!/^https:\/\/[^\s]+$/u.test(message.appUrl) && !/^http:\/\/localhost(:\d+)?\/[^\s]*$/u.test(message.appUrl)) {
       throw new Error("smtp_invalid_invite_url");
     }
@@ -187,23 +181,48 @@ export const prepareOwnerTransferEmail = Effect.fn("Email.prepareOwnerTransfer")
   };
 });
 
-export const prepareWelcomeEmail = Effect.fn("Email.prepareWelcome")(function* (
-  message: SmtpWelcomeMessage,
-): Effect.fn.Return<PreparedEmailMessage, SmtpFailure> {
-  yield* smtpValidate(() => {
-    if (
-      !message.serverName.trim() ||
-      message.serverName.length > INPUT_LIMITS.serverName ||
-      hasHeaderBreak(message.serverName)
-    ) {
-      throw new Error("smtp_invalid_server_name");
-    }
+function prepareServerEmail(email: string, serverName: string, render: () => RenderedEmail) {
+  return smtpValidate(() => {
+    validateEmail(email, "recipient");
+    validateServerName(serverName);
+    return { email, content: render() };
   });
-  return { email: message.email, content: renderWelcomeEmail({ plan: message.plan, serverName: message.serverName }) };
-});
+}
+
+export function prepareWelcomeEmail(message: SmtpWelcomeMessage) {
+  return prepareServerEmail(message.email, message.serverName, () => renderWelcomeEmail(message));
+}
+
+export function prepareServerReadyEmail(email: string, serverName: string) {
+  return prepareServerEmail(email, serverName, () => renderServerReadyEmail(serverName));
+}
+
+export function prepareComputerLinkEmail(email: string) {
+  return smtpValidate((): PreparedEmailMessage => {
+    validateEmail(email, "recipient");
+    return { email, content: renderComputerLinkEmail() };
+  });
+}
+
+export function prepareAudienceLinkEmail(message: AudienceLinkEmailInput & { email: string }) {
+  return smtpValidate((): PreparedEmailMessage => {
+    validateEmail(message.email, "recipient");
+    return { email: message.email, content: renderAudienceLinkEmail(message) };
+  });
+}
 
 export function prepareLicenseEmail(message: SmtpLicenseMessage): Effect.Effect<PreparedEmailMessage> {
   return Effect.sync(() => ({ email: message.email, content: renderLicenseEmail(message) }));
+}
+
+export function preparePaymentFailedEmail(
+  email: string,
+  message: PaymentFailedEmailInput,
+): Effect.Effect<PreparedEmailMessage, SmtpFailure> {
+  return smtpValidate(() => {
+    validateEmail(email, "recipient");
+    return { email, content: renderPaymentFailedEmail(message) };
+  });
 }
 
 export function prepareContactMessage(
@@ -370,10 +389,6 @@ function closeSmtpSocket(socket: SmtpSocket): Effect.Effect<void> {
 function normalizeSmtpError(error: unknown): SmtpFailure {
   if (error instanceof SmtpReplyError || error instanceof SmtpError) return error;
   if (error instanceof Error && /^smtp_[a-z_]+$/u.test(error.message)) return new SmtpError(error.message);
-  return wrapTransportError();
-}
-
-function wrapTransportError(): SmtpError {
   return new SmtpError("smtp_transport_failed");
 }
 
@@ -586,6 +601,12 @@ function validateConfig(config: SmtpEmailConfig): void {
 function validateUsername(value: string): void {
   if (!value || value.length > INPUT_LIMITS.email || !/^[\x21-\x7e]+$/u.test(value)) {
     throw new Error("smtp_invalid_username");
+  }
+}
+
+function validateServerName(value: string): void {
+  if (!value.trim() || value.length > INPUT_LIMITS.serverName || hasHeaderBreak(value)) {
+    throw new Error("smtp_invalid_server_name");
   }
 }
 

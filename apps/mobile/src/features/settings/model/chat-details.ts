@@ -1,13 +1,12 @@
 import { useCallback, useState } from "react";
 import type { ChatMessage } from "@/features/chat/model/chat-messages";
 import type { TurnStepsSummary } from "@/features/chat/model/turn-thinking";
-import { type SwitchPreference, switchPreference } from "./secure-preference";
-
-export type ChatDetailPreference = SwitchPreference;
+import { switchPreference } from "./secure-preference";
 
 const thinking = switchPreference("openbot.mobile.showThinking.v1", true);
 const subagents = switchPreference("openbot.mobile.showSubagents.v1", true);
 const memoryChanges = switchPreference("openbot.mobile.showMemoryChanges.v1", true);
+const acpNotes = switchPreference("openbot.mobile.showAcpNotes.v1", false);
 
 export const useThinkingDisplayPreference = thinking.store;
 export const saveThinkingDisplayPreference = thinking.save;
@@ -15,9 +14,11 @@ export const useSubagentsDisplayPreference = subagents.store;
 export const saveSubagentsDisplayPreference = subagents.save;
 export const useMemoryChangesDisplayPreference = memoryChanges.store;
 export const saveMemoryChangesDisplayPreference = memoryChanges.save;
+export const useAcpNotesDisplayPreference = acpNotes.store;
+export const saveAcpNotesDisplayPreference = acpNotes.save;
 
 export async function loadChatDetailPreferences(): Promise<void> {
-  await Promise.all([thinking.load(), subagents.load(), memoryChanges.load()]);
+  await Promise.all([thinking.load(), subagents.load(), memoryChanges.load(), acpNotes.load()]);
 }
 
 function keptKeys(

@@ -6,20 +6,12 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
+import { buildDesktopProbe, electronPath } from "./desktop-probe";
 import { withoutElectronRuntimeFlags } from "./electron-spawn-env";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const OUT = join(ROOT, ".openbot-build", "linux-secret-storage-e2e");
 const READY_TIMEOUT_MS = 30_000;
-const electronPath = process.env.ELECTRON_OVERRIDE_DIST_PATH
-  ? join(process.env.ELECTRON_OVERRIDE_DIST_PATH, "electron")
-  : join(
-      ROOT,
-      "node_modules",
-      "electron",
-      "dist",
-      readFileSync(join(ROOT, "node_modules", "electron", "path.txt"), "utf8").trim(),
-    );
 const KEYRING_SESSION = [
   'export XDG_DATA_HOME="$1"; shift',
   'mkdir -p "$XDG_DATA_HOME/keyrings"',
@@ -72,15 +64,7 @@ let error: string | undefined;
 let launches = 0;
 
 try {
-  const build = spawnSync(process.execPath, [
-    "build",
-    join(ROOT, "scripts", "linux-secret-storage-electron.ts"),
-    "--target=node",
-    "--format=esm",
-    "--external=electron",
-    `--outfile=${bundle}`,
-  ]);
-  assert.equal(build.status, 0, `bun build failed: ${build.stderr.toString()}`);
+  buildDesktopProbe("linux-secret-storage", bundle);
 
   {
     const steps = await runCase("no keyring", [
@@ -267,12 +251,12 @@ async function launch(step: Step, userData: string, blob: string): Promise<StepR
           KEYRING_SESSION,
           "keyring-session",
           join(root, step.keyring),
-          electronPath,
+          electronPath(),
           ...electronArguments,
         ],
         { env: { ...base, DBUS_SESSION_BUS_ADDRESS: "" }, stdio: ["ignore", log, log] },
       )
-    : spawn(electronPath, electronArguments, { env: base, stdio: ["ignore", log, log] });
+    : spawn(electronPath(), electronArguments, { env: base, stdio: ["ignore", log, log] });
   closeSync(log);
   const exited = new Promise<void>((done, fail) => {
     child.once("error", fail);

@@ -29,6 +29,8 @@ export interface CuaDriverDaemonLimits {
   maxResponseBytes: number;
 }
 
+export class CuaDriverNoAnswer extends Error {}
+
 function refusal(answer: DynamicRecord): string {
   return typeof answer.error === "string" ? answer.error : "the request was refused";
 }
@@ -51,8 +53,15 @@ export class CuaDriverDaemonClient {
     this.#limits = limits;
   }
 
-  call(name: string, args: DynamicRecord): Effect.Effect<CuaDriverAnswer, CuaDriverFailure> {
-    return this.#exchange({ method: "call", name, args, session_id: this.#sessionId, client_kind: "cli" }).pipe(
+  call(
+    name: string,
+    args: DynamicRecord,
+    timeoutMs = this.#limits.timeoutMs,
+  ): Effect.Effect<CuaDriverAnswer, CuaDriverFailure> {
+    return this.#exchange(
+      { method: "call", name, args, session_id: this.#sessionId, client_kind: "cli" },
+      timeoutMs,
+    ).pipe(
       Effect.map(
         (answer): CuaDriverAnswer =>
           answer.ok === true ? { ok: true, result: answer.result } : { ok: false, error: refusal(answer) },
@@ -88,9 +97,9 @@ export class CuaDriverDaemonClient {
     return this.#request({ method: "sessions_list", client_kind: "cli" });
   }
 
-  close(): Effect.Effect<void, CuaDriverFailure> {
+  close(endsDroppedSession = false): Effect.Effect<void, CuaDriverFailure> {
     return Effect.gen({ self: this }, function* () {
-      if (this.#socket)
+      if (this.#socket || endsDroppedSession)
         yield* this.#request({ method: "session_end", session_id: this.#sessionId, client_kind: "cli" }).pipe(
           Effect.catch(() => Effect.void),
         );
@@ -111,27 +120,31 @@ export class CuaDriverDaemonClient {
   #exchange = Effect.fn("CuaDriverDaemon.exchange")(function* (
     this: CuaDriverDaemonClient,
     payload: DaemonReadRequest,
+    timeoutMs = this.#limits.timeoutMs,
   ) {
     const socket = yield* this.#connection();
     return yield* Effect.callback<DynamicRecord, CuaDriverFailure>((resume) => {
       const pending: PendingRequest = {
         resolve: (result) => resume(Effect.succeed(result)),
-        reject: (cause) => resume(Effect.fail(new CuaDriverFailure({ cause }))),
+        reject: (cause) =>
+          resume(Effect.fail(new CuaDriverFailure({ cause: new CuaDriverNoAnswer(cause.message, { cause }) }))),
       };
       this.#pending.push(pending);
       try {
         socket.write(`${JSON.stringify(payload)}\n`);
       } catch (error) {
-        this.#drop(error instanceof Error ? error : new Error(String(error)));
+        this.#drop(new Error("The Computer Use driver connection failed.", { cause: error }));
       }
       return Effect.sync(() => {
         if (this.#pending.includes(pending)) this.#drop(new Error("The Computer Use driver did not answer in time."));
       });
     }).pipe(
       Effect.timeoutOrElse({
-        duration: this.#limits.timeoutMs,
+        duration: timeoutMs,
         orElse: () =>
-          Effect.fail(new CuaDriverFailure({ cause: new Error("The Computer Use driver did not answer in time.") })),
+          Effect.fail(
+            new CuaDriverFailure({ cause: new CuaDriverNoAnswer("The Computer Use driver did not answer in time.") }),
+          ),
       }),
     );
   });
@@ -144,7 +157,12 @@ export class CuaDriverDaemonClient {
     return yield* Effect.callback<Socket, CuaDriverFailure>((resume) => {
       const opening = connect(path);
       let connected = false;
-      const fail = (cause: Error) => resume(Effect.fail(new CuaDriverFailure({ cause })));
+      const fail = (cause: Error) =>
+        resume(
+          Effect.fail(
+            new CuaDriverFailure({ cause: new Error("The Computer Use driver could not be reached.", { cause }) }),
+          ),
+        );
       const ready = () => {
         connected = true;
         opening.removeListener("error", fail);
@@ -152,7 +170,7 @@ export class CuaDriverDaemonClient {
         this.#buffer = "";
         opening.setEncoding("utf8");
         opening.on("data", (chunk: string) => this.#read(chunk));
-        opening.on("error", (error) => this.#drop(error));
+        opening.on("error", (cause) => this.#drop(new Error("The Computer Use driver connection failed.", { cause })));
         opening.on("close", () => this.#drop(new Error("The Computer Use driver closed the connection.")));
         resume(Effect.succeed(opening));
       };

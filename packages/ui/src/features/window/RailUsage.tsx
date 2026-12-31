@@ -4,19 +4,17 @@ import { planLimitWindowKind, usagePaceRemainingPercent } from "@openbot/team-cl
 import { Button, ChartArea, Layers, RefreshCw, toast } from "@openbot/ui";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { useText } from "../../text";
-import {
-  AccountUsageBar,
-  AccountUsagePaceToggle,
-  AccountUsageWindowList,
-  OpenRouterBalanceRows,
-} from "../account/AccountUsageDetails";
+import { AccountUsageBar, AccountUsagePaceToggle, AccountUsageWindowList } from "../account/AccountUsageDetails";
 import {
   type AccountUsagePaceChoice,
   type AccountUsageProviderRow,
   type AccountUsageWindowRow,
+  accountUsageRowHasReading,
   accountUsageRowKey,
   accountUsageRowLabel,
+  accountUsageUnreadText,
   formatUsageResetIn,
+  joinSharedAccountRows,
 } from "../account/account-usage-view";
 import { createRailHoverCard, RailHoverCardPopover } from "./rail-hover-card";
 
@@ -37,14 +35,15 @@ function order(a: Row, b: Row) {
   );
 }
 
-export function usageRingLayout(rows: readonly Row[], slots: number) {
+export function usageRingLayout(accountRows: readonly Row[], slots: number) {
+  const rows = joinSharedAccountRows(accountRows, { kind: "live", nowMs: Date.now() });
   const providers = new Set(
     rows
-      .filter((row) => row.reportsUsage && (row.windows.length || row.readFailed || row.balance))
+      .filter((row) => row.reportsUsage && (accountUsageRowHasReading(row) || row.readFailed))
       .map((row) => row.provider),
   );
   const reported = rows.filter(
-    (row) => providers.has(row.provider) && (row.windows.length || row.readFailed || row.balance || row.accountName),
+    (row) => providers.has(row.provider) && (accountUsageRowHasReading(row) || row.readFailed || row.accountName),
   );
   const groups = new Map<Row["provider"], Row[]>();
   for (const row of reported) {
@@ -93,15 +92,17 @@ function UsageRing(props: { group: ProviderUsage; pace: Pace; now: number }) {
         <Show
           when={rings().length}
           fallback={
-            <circle
-              class="window-rail-usage-track"
-              cx={RING.center}
-              cy={RING.center}
-              r={RING.radius}
-              stroke-width={RING.stroke}
-              pathLength="100"
-              stroke-dasharray="4 6"
-            />
+            <Show when={!row().money.length}>
+              <circle
+                class="window-rail-usage-track"
+                cx={RING.center}
+                cy={RING.center}
+                r={RING.radius}
+                stroke-width={RING.stroke}
+                pathLength="100"
+                stroke-dasharray="4 6"
+              />
+            </Show>
           }
         >
           <For each={rings()} keyed={false}>
@@ -190,21 +191,21 @@ function UsageMeters(props: { row: Row; now: number; pace: Pace }) {
           </div>
         )}
       </For>
+      <For each={props.row.money}>
+        {(money) => (
+          <div class="usage-rail-meter usage-rail-figure">
+            <strong>{money.amount}</strong>
+            <span>{money.label}</span>
+          </div>
+        )}
+      </For>
     </div>
   );
 }
 
 function UsageUnavailable(props: { row: Row }) {
   const { t } = useText();
-  return (
-    <span class="usage-rail-unavailable">
-      {props.row.verifyAccount
-        ? t("account.usage.verifyAccount")
-        : props.row.readFailed
-          ? t("account.usage.readFailed")
-          : t("account.usage.notReported")}
-    </span>
-  );
+  return <span class="usage-rail-unavailable">{accountUsageUnreadText(props.row, t)}</span>;
 }
 
 function AccountList(props: {
@@ -262,6 +263,11 @@ function AccountList(props: {
                     <span class="usage-rail-note">{t("provider.account.inUse")}</span>
                   </Show>
                 </span>
+                <Show when={row().sameAccountAs}>
+                  {(other) => (
+                    <span class="usage-rail-same-account">{t("account.usage.sameAccount", { name: other() })}</span>
+                  )}
+                </Show>
                 <Show
                   when={
                     open() &&
@@ -323,7 +329,7 @@ function AccountList(props: {
 
 interface UsageActions {
   pace: Pace;
-  onRefresh: (() => Promise<void>) | undefined;
+  onRefresh: ((provider: Row["provider"]) => Promise<void>) | undefined;
   onOpen: (button: HTMLElement) => void;
 }
 
@@ -342,7 +348,7 @@ function ProviderSection(props: UsageActions & { rows: Row[]; first: Row; now: n
     if (refreshing() || !props.onRefresh) return;
     setRefreshing(true);
     try {
-      await props.onRefresh();
+      await props.onRefresh(props.first.provider);
     } catch {
       toast.error(t("account.usage.readFailed"));
     } finally {
@@ -394,34 +400,27 @@ function ProviderSection(props: UsageActions & { rows: Row[]; first: Row; now: n
           <ChartArea aria-hidden="true" />
         </Button>
       </div>
+      <Show when={!multiple() && props.first.sameAccountAs}>
+        {(other) => <div class="usage-rail-same-account">{t("account.usage.sameAccount", { name: other() })}</div>}
+      </Show>
       <Show when={!multiple() && props.first.pool === "excluded"}>
         <div class="usage-rail-outside">{t("provider.account.notInPool")}</div>
       </Show>
       <Show
         when={multiple()}
         fallback={
-          <>
+          <Show when={accountUsageRowHasReading(props.first)} fallback={<UsageUnavailable row={props.first} />}>
             <Show
-              when={props.first.windows.length}
-              fallback={
-                <Show when={!props.first.balance}>
-                  <UsageUnavailable row={props.first} />
-                </Show>
-              }
+              when={props.first.windows.some((w) => w.group)}
+              fallback={<UsageMeters row={props.first} now={props.now} pace={props.pace} />}
             >
-              <Show
-                when={props.first.windows.some((w) => w.group)}
-                fallback={<UsageMeters row={props.first} now={props.now} pace={props.pace} />}
-              >
-                <AccountUsageWindowList
-                  windows={props.first.windows}
-                  now={props.now}
-                  paceShown={props.pace?.shown.includes(accountUsageRowKey(props.first))}
-                />
-              </Show>
+              <AccountUsageWindowList
+                windows={props.first.windows}
+                now={props.now}
+                paceShown={props.pace?.shown.includes(accountUsageRowKey(props.first))}
+              />
             </Show>
-            <Show when={props.first.balance}>{(balance) => <OpenRouterBalanceRows balance={balance()} />}</Show>
-          </>
+          </Show>
         }
       >
         <AccountList rows={props.rows} now={props.now} pace={props.pace} expanded={expanded()} onExpand={select} />
@@ -453,12 +452,13 @@ export function RailUsage(props: UsageActions & { groups: ProviderUsage[]; overf
     const row = props.groups[0]?.reading;
     if (props.overflow || !row) return t("app.rail.moreUsage", { count: count() });
     if (row.verifyAccount) return t("app.rail.usageVerifyAccount", { name: row.name });
-    if (!row.windows.length) return t("app.rail.usageUnavailable", { name: row.name });
+    if (!accountUsageRowHasReading(row)) return t("app.rail.usageUnavailable", { name: row.name });
     return t("app.rail.usageRings", {
       name: row.name,
-      windows: row.windows
-        .map((w) => t("account.usage.row.windowUsed", { window: w.label, percent: w.usedPercent }))
-        .join(", "),
+      windows: [
+        ...row.windows.map((w) => t("account.usage.row.windowUsed", { window: w.label, percent: w.usedPercent })),
+        ...row.money.map((money) => t("account.usage.row.money", { ...money })),
+      ].join(", "),
     });
   };
   const overview = () => sections().some((rows) => rows.length > 1);

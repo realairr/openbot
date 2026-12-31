@@ -1,6 +1,11 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { type ClientSideConnection, RequestError, type SessionConfigOption } from "@agentclientprotocol/sdk";
+import {
+  type ClientSideConnection,
+  RequestError,
+  type SessionConfigOption,
+  type SetSessionConfigOptionResponse,
+} from "@agentclientprotocol/sdk";
 import {
   type AgentSessionSettingOption,
   type AgentSessionSettingsSnapshot,
@@ -10,7 +15,7 @@ import {
 import { isString } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger } from "@openbot/logging";
-import { Effect, Exit, Fiber, Schedule, type Scope, Semaphore } from "effect";
+import { Effect, Exit, Fiber, Result, Schedule, type Scope, Semaphore } from "effect";
 import type { AcpConnection } from "./acp-connection";
 import { type AgentProvider, ProviderModelNotOfferedError, ProviderSettingsConflictError } from "./agent-client";
 import { isRecord } from "./protocol";
@@ -37,6 +42,8 @@ const MODEL_REASONING_PROBE_BACKGROUND_MS = 5 * 60_000;
 
 const MODEL_REASONING_CLEANUP_MS = 1_000;
 
+const UNLISTED_MODEL_ID = "openbot/reload-model-list";
+
 const MODEL_DISCOVERY_RETURN_MS = 250;
 
 const PROBE_START_RETRY_MS = 1_000;
@@ -44,6 +51,8 @@ const PROBE_START_RETRY_MS = 1_000;
 const CONFIG_CONFLICT_RETRIES = 2;
 
 const CONFIG_CONFLICT_RETRY_MS = 250;
+
+const MODEL_LOAD_WAIT_MS = 45_000;
 
 export interface AcpModel {
   id: string;
@@ -54,13 +63,16 @@ export interface AcpModel {
   reasoningEffortConfigurable: boolean;
   reasoningEffortWireValues: Map<string, string>;
   usesModelReasoningEffort: boolean | null;
+  reasoningEffortsPending?: true;
   unlisted?: { config: Readonly<Record<string, string>> };
+  retired?: true;
 }
 
 export interface AcpConfigurationState {
   id: string;
   configOptions: SessionConfigOption[];
   currentModelId: string | null;
+  requestedEffort?: string | null;
   unlistedOverrides?: Map<string, string>;
   transport?: AcpConnection | null;
 }
@@ -70,7 +82,8 @@ export interface AcpConfigurationOptions {
   label(): string;
   provider: AgentProvider;
   requestTimeoutMs: number;
-  discoveryCwd?: (() => string) | undefined;
+  discoveryCwd(): string;
+  skipsModelEfforts?: boolean | undefined;
   processWideModel?: boolean;
   probeModelEfforts?: boolean;
   effortCacheFile?: string;
@@ -78,7 +91,10 @@ export interface AcpConfigurationOptions {
   setsConfigOnlyOnChange?: boolean;
   modelSetUnsaved?: ((error: RequestError) => boolean) | undefined;
   modelNotOffered?: ((error: RequestError) => boolean) | undefined;
+  loadingRefusalMs?: number | undefined;
   listedModelRefused?: ((error: RequestError) => boolean) | undefined;
+  modelRefusalMayEnd?: ((error: RequestError) => boolean) | undefined;
+  confirmsUnlistedModel?: ((model: string) => boolean) | undefined;
   modelConfigId?: string | undefined;
   configSetUnsaved?: ((error: RequestError) => boolean) | undefined;
   configConflict?: ((error: unknown) => boolean) | undefined;
@@ -112,6 +128,10 @@ export class AcpConfiguration {
   readonly #modelConfigMissing = new WeakSet<ClientSideConnection>();
   #probe: { connection: ClientSideConnection; sessionId: string } | null = null;
   readonly #probeLock = Semaphore.makeUnsafe(1);
+  #answeredEfforts: {
+    connection: ClientSideConnection;
+    models: Map<string, ReturnType<typeof reasoningFromConfig>>;
+  } | null = null;
   readonly #effortCache = new Map<string, ReturnType<typeof reasoningFromConfig>>();
   #effortCacheLoaded = false;
   #backgroundEffortSweepRunning = false;
@@ -136,12 +156,16 @@ export class AcpConfiguration {
   readonly discoverModels = Effect.fn("AcpConfiguration.discoverModels")(function* (
     this: AcpConfiguration,
     timeoutMs?: number,
+    reload = false,
+    newProcess?: ClientSideConnection,
   ): Effect.fn.Return<AcpModel[], ProviderClientOperationError> {
     const requestTimeoutMs = timeoutMs ?? this.options.requestTimeoutMs;
-    const connection = yield* providerSync(() => this.options.connection());
+    const connection = newProcess ?? (yield* providerSync(() => this.options.connection()));
     const deadline = Date.now() + requestTimeoutMs - MODEL_DISCOVERY_RETURN_MS;
     const sweep = Effect.acquireUseRelease(
-      this.#openProbe(connection, deadline),
+      reload
+        ? this.#openReloadedProbe(connection, deadline)
+        : this.#openProbe(connection, deadline, newProcess !== undefined),
       (probe) =>
         this.#modelReasoningEffortsEffect(
           connection,
@@ -156,11 +180,7 @@ export class AcpConfiguration {
                 this.options.discarded?.(this.#probe.sessionId);
               this.#probe = { connection, sessionId: probe.sessionId };
             })
-          : Effect.forkIn(
-              closeLater(this.#releaseProbe(connection, probe.sessionId), this.options.probeCloseDelayMs),
-              this.options.scope(),
-              { startImmediately: true },
-            ).pipe(Effect.asVoid),
+          : this.#releaseProbeInBackground(connection, probe.sessionId),
     );
     const discovery = yield* Effect.forkIn(
       this.options.keepProbeSession?.() ? this.#probeLock.withPermit(sweep) : sweep,
@@ -200,11 +220,20 @@ export class AcpConfiguration {
     );
   }
 
+  #releaseProbeInBackground(connection: ClientSideConnection, sessionId: string): Effect.Effect<void> {
+    return Effect.forkIn(
+      closeLater(this.#releaseProbe(connection, sessionId), this.options.probeCloseDelayMs),
+      this.options.scope(),
+      { startImmediately: true },
+    ).pipe(Effect.asVoid);
+  }
+
   #openProbe(
     connection: ClientSideConnection,
     deadline: number,
+    newProcess = false,
   ): Effect.Effect<SessionSetupResponse & { sessionId: string }, ProviderClientOperationError> {
-    const cwd = this.options.discoveryCwd?.() ?? process.cwd();
+    const cwd = this.options.discoveryCwd();
     const stillStarting = this.options.stillStarting;
     const opened = Effect.suspend(() => {
       let attemptStartedAt = 0;
@@ -221,9 +250,10 @@ export class AcpConfiguration {
           },
           schedule: Schedule.spaced(PROBE_START_RETRY_MS),
         }),
+        Effect.mapError((failure) => plainChatRefusal(failure, this.options.provider, this.options.label())),
       );
     });
-    const kept = this.#probe?.connection === connection ? this.#probe.sessionId : null;
+    const kept = this.#probe && (newProcess || this.#probe.connection === connection) ? this.#probe.sessionId : null;
     if (!kept || !this.options.keepProbeSession?.()) return opened;
     this.#probe = null;
     const replaced = Effect.sync(() => this.options.discarded?.(kept)).pipe(Effect.andThen(opened));
@@ -236,19 +266,41 @@ export class AcpConfiguration {
     );
   }
 
+  #openReloadedProbe(
+    connection: ClientSideConnection,
+    deadline: number,
+  ): Effect.Effect<SessionSetupResponse & { sessionId: string }, ProviderClientOperationError> {
+    return this.#openProbe(connection, deadline).pipe(
+      Effect.flatMap((probe) => {
+        const option = (probe.configOptions ?? []).find((candidate) => candidate.category === "model");
+        if (!option) return Effect.succeed(probe);
+        return this.#requestBeforeEffect(
+          () =>
+            connection.setSessionConfigOption({
+              sessionId: probe.sessionId,
+              configId: option.id,
+              value: UNLISTED_MODEL_ID,
+            }),
+          Math.min(deadline, Date.now() + MODEL_REASONING_PROBE_TIMEOUT_MS),
+        ).pipe(
+          Effect.andThen(this.#releaseProbeInBackground(connection, probe.sessionId)),
+          Effect.andThen(this.#openProbe(connection, deadline)),
+        );
+      }),
+    );
+  }
+
   readonly #requestBeforeEffect = Effect.fn("AcpConfiguration.requestBefore")(function* <T>(
     this: AcpConfiguration,
     request: () => Promise<T>,
     until: number,
-    method: string,
   ): Effect.fn.Return<T | null, ProviderClientOperationError> {
     const remaining = until - Date.now();
     if (remaining <= 0) return null;
     return yield* providerCall(request).pipe(
       Effect.timeoutOrElse({
         duration: remaining,
-        orElse: () =>
-          Effect.fail(providerFailure(new TimeoutError(`${this.options.label()} request timed out: ${method}`))),
+        orElse: () => Effect.succeed(null),
       }),
       Effect.catch(() => Effect.succeed(null)),
     );
@@ -274,29 +326,91 @@ export class AcpConfiguration {
     const withoutEfforts =
       !!option && listed && !this.options.processWideModel && listsModelsWithoutEfforts(probe, option);
     const probeEachModel = this.options.probeModelEfforts === true && listed && !hasPerModelMetadata;
-    if (!option || (!probeEachModel && listed && !withoutEfforts)) return yield* providerSync(() => models);
-    const modelOption = option;
-    const opening = grouped ? (listedCurrentModel(probe) ?? modelOption.currentValue) : modelOption.currentValue;
-    const budgetMs = probeEachModel
-      ? models.length * MODEL_REASONING_PROBE_PER_MODEL_MS
-      : MODEL_REASONING_PROBE_BUDGET_MS;
+    if (probeEachModel && option && !this.options.skipsModelEfforts)
+      return yield* this.#probeEachModelEfforts(connection, probe, option, models, deadline);
+    if (this.options.skipsModelEfforts || !option || (listed && !withoutEfforts)) return models;
+    const opening = grouped ? (listedCurrentModel(probe) ?? option.currentValue) : option.currentValue;
+    const sweepEnd = Math.min(Date.now() + MODEL_REASONING_PROBE_BUDGET_MS, deadline - MODEL_REASONING_CLEANUP_MS);
+    const startedAt = performance.now();
+    let answered = 0;
+    let selected = opening;
+    if (this.#answeredEfforts?.connection !== connection) this.#answeredEfforts = { connection, models: new Map() };
+    const answeredEfforts = this.#answeredEfforts.models;
+    this.#processModel = null;
+    const unknownFirst = models.toSorted(
+      (left, right) => Number(answeredEfforts.has(left.id)) - Number(answeredEfforts.has(right.id)),
+    );
+    for (const model of unknownFirst) {
+      const response = yield* this.#requestBeforeEffect(
+        () => this.#learnModelEfforts(connection, probe.sessionId, option.id, model.id),
+        Math.min(sweepEnd, Date.now() + MODEL_REASONING_PROBE_TIMEOUT_MS),
+      );
+      if (response) {
+        selected = model.id;
+        answered += 1;
+      }
+    }
+    const probed = models.map((model): AcpModel => {
+      const efforts = answeredEfforts.get(model.id);
+      if (efforts) return { ...model, ...efforts };
+      if (withoutEfforts) return model;
+      return {
+        ...model,
+        supportedReasoningEfforts: [model.defaultReasoningEffort],
+        reasoningEffortConfigurable: false,
+        reasoningEffortsPending: true,
+      };
+    });
+    if (selected !== opening) {
+      yield* this.#requestBeforeEffect(
+        () =>
+          connection.setSessionConfigOption({
+            sessionId: probe.sessionId,
+            configId: option.id,
+            value: opening,
+          }),
+        Math.min(Date.now() + MODEL_REASONING_CLEANUP_MS, deadline),
+      );
+    }
+    this.#processModel = null;
+    logger.info("An agent reported the reasoning efforts of its models.", {
+      provider: this.options.provider,
+      models: models.length,
+      probed: answered,
+      withoutEffort: probed.filter((model) => !model.reasoningEffortConfigurable).length,
+      pending: probed.filter((model) => model.reasoningEffortsPending).length,
+      durationMs: Math.round(performance.now() - startedAt),
+    });
+    return probed;
+  });
+
+  readonly #probeEachModelEfforts = Effect.fn("AcpConfiguration.probeEachModelEfforts")(function* (
+    this: AcpConfiguration,
+    connection: ClientSideConnection,
+    probe: SessionSetupResponse & { sessionId: string },
+    option: Extract<SessionConfigOption, { type: "select" }>,
+    models: AcpModel[],
+    deadline: number,
+  ): Effect.fn.Return<AcpModel[], ProviderClientOperationError> {
+    const opening = option.currentValue;
+    const budgetMs = models.length * MODEL_REASONING_PROBE_PER_MODEL_MS;
     const sweepEnd = Math.min(
-      Date.now() + (probeEachModel ? Math.min(budgetMs, MODEL_REASONING_PROBE_SYNC_MS) : budgetMs),
+      Date.now() + Math.min(budgetMs, MODEL_REASONING_PROBE_SYNC_MS),
       deadline - MODEL_REASONING_CLEANUP_MS,
     );
     const startedAt = performance.now();
     const self = this;
-    if (probeEachModel) yield* self.#loadEffortCache();
+    yield* this.#loadEffortCache();
     const probed = new Map<string, ReturnType<typeof reasoningFromConfig>>();
     const missing: AcpModel[] = [];
-    const backgroundRunning = self.#backgroundEffortSweepRunning;
+    const backgroundRunning = this.#backgroundEffortSweepRunning;
     for (const model of models) {
-      const cached = self.#effortCache.get(model.id);
+      const cached = this.#effortCache.get(model.id);
       if (cached) {
         probed.set(model.id, cached);
-      } else if (!grouped && model.id === opening) {
-        const efforts = reasoningFromConfig(probe.configOptions ?? [], self.#effortCategories);
-        self.#effortCache.set(model.id, efforts);
+      } else if (model.id === opening) {
+        const efforts = reasoningFromConfig(probe.configOptions ?? [], this.#effortCategories);
+        this.#effortCache.set(model.id, efforts);
         probed.set(model.id, efforts);
       } else if (!backgroundRunning) {
         missing.push(model);
@@ -307,16 +421,11 @@ export class AcpConfiguration {
     this.#processModel = null;
     const probeModelOn = (sessionId: string, model: AcpModel) =>
       Effect.gen(function* () {
-        const attempts = probeEachModel ? 2 : 1;
-        for (let attempt = 0; attempt < attempts; attempt += 1) {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
           if (Date.now() >= sweepEnd) return;
           const response = yield* self.#requestBeforeEffect(
-            () => connection.setSessionConfigOption({ sessionId, configId: modelOption.id, value: model.id }),
-            Math.min(
-              sweepEnd,
-              Date.now() + (probeEachModel ? MODEL_REASONING_PROBE_CALL_TIMEOUT_MS : MODEL_REASONING_PROBE_TIMEOUT_MS),
-            ),
-            "session/set_config_option",
+            () => connection.setSessionConfigOption({ sessionId, configId: option.id, value: model.id }),
+            Math.min(sweepEnd, Date.now() + MODEL_REASONING_PROBE_CALL_TIMEOUT_MS),
           );
           if (!response) continue;
           changed.value = true;
@@ -331,26 +440,17 @@ export class AcpConfiguration {
     for (const model of missing) yield* probeModelOn(probe.sessionId, model);
     if (changed.value) {
       yield* this.#requestBeforeEffect(
-        () =>
-          connection.setSessionConfigOption({
-            sessionId: probe.sessionId,
-            configId: modelOption.id,
-            value: opening,
-          }),
+        () => connection.setSessionConfigOption({ sessionId: probe.sessionId, configId: option.id, value: opening }),
         Math.min(Date.now() + MODEL_REASONING_CLEANUP_MS, deadline),
-        "session/set_config_option",
       );
     }
     this.#processModel = null;
     const result = models.map((model): AcpModel => {
       const efforts = probed.get(model.id);
-      if (efforts) return { ...model, ...efforts };
-      return withoutEfforts || probeEachModel ? model : { ...model, reasoningEffortConfigurable: true };
+      return efforts ? { ...model, ...efforts } : model;
     });
-    if (probeEachModel) {
-      const remaining = models.filter((model) => !probed.has(model.id));
-      if (remaining.length > 0) yield* self.#forkBackgroundEffortSweep(connection, modelOption.id, remaining);
-    }
+    const remaining = models.filter((model) => !probed.has(model.id));
+    if (remaining.length > 0) yield* this.#forkBackgroundEffortSweep(connection, option.id, remaining);
     logger.info("An agent reported the reasoning efforts of its models.", {
       provider: this.options.provider,
       models: models.length,
@@ -358,7 +458,7 @@ export class AcpConfiguration {
       withoutEffort: result.filter((model) => !model.reasoningEffortConfigurable).length,
       durationMs: Math.round(performance.now() - startedAt),
     });
-    return yield* providerSync(() => result);
+    return result;
   });
 
   readonly #forkBackgroundEffortSweep = Effect.fn("AcpConfiguration.backgroundEffortSweep")(function* (
@@ -375,11 +475,10 @@ export class AcpConfiguration {
       const session = yield* self.#requestBeforeEffect(
         () =>
           connection.newSession({
-            cwd: self.options.discoveryCwd?.() ?? process.cwd(),
+            cwd: self.options.discoveryCwd(),
             mcpServers: [],
           }),
         Math.min(end, Date.now() + 30_000),
-        "session/new",
       );
       if (!session) return;
       const opening =
@@ -398,7 +497,6 @@ export class AcpConfiguration {
           const response = yield* self.#requestBeforeEffect(
             () => connection.setSessionConfigOption({ sessionId: session.sessionId, configId, value: model.id }),
             Math.min(end, Date.now() + MODEL_REASONING_PROBE_CALL_TIMEOUT_MS),
-            "session/set_config_option",
           );
           if (!response) continue;
           changed = true;
@@ -413,7 +511,6 @@ export class AcpConfiguration {
         yield* self.#requestBeforeEffect(
           () => connection.setSessionConfigOption({ sessionId: session.sessionId, configId, value: opening }),
           Math.min(end, Date.now() + MODEL_REASONING_PROBE_CALL_TIMEOUT_MS),
-          "session/set_config_option",
         );
       }
       yield* providerCall(() => connection.closeSession({ sessionId: session.sessionId })).pipe(
@@ -471,6 +568,39 @@ export class AcpConfiguration {
     }).pipe(Effect.ignore);
   });
 
+  learnSessionEfforts(thread: AcpConfigurationState): void {
+    const learned = this.#answeredEfforts;
+    const modelId = thread.currentModelId;
+    if (!learned || !modelId || learned.models.has(modelId)) return;
+    const withoutChosenEffort = thread.configOptions.map((option) =>
+      option.type === "select" && isEffortOption(option, this.#effortCategories)
+        ? { ...option, currentValue: "" }
+        : option,
+    );
+    this.#rememberEfforts(this.#connection(thread), modelId, withoutChosenEffort);
+  }
+
+  #learnModelEfforts(
+    connection: ClientSideConnection,
+    sessionId: string,
+    configId: string,
+    modelId: string,
+  ): Promise<SetSessionConfigOptionResponse> {
+    const answer = connection.setSessionConfigOption({ sessionId, configId, value: modelId });
+    answer.then(
+      (response) => this.#rememberEfforts(connection, modelId, response.configOptions),
+      () => undefined,
+    );
+    return answer;
+  }
+
+  #rememberEfforts(connection: ClientSideConnection, modelId: string, options: SessionConfigOption[]): void {
+    if (this.#answeredEfforts?.connection !== connection) return;
+    const model = options.find((option) => option.category === "model" && option.type === "select");
+    if (model?.currentValue !== modelId) return;
+    this.#answeredEfforts.models.set(modelId, reasoningFromConfig(options, this.#effortCategories));
+  }
+
   readonly applyConfig = Effect.fn("AcpConfiguration.applyConfig")(function* (
     this: AcpConfiguration,
     thread: AcpConfigurationState,
@@ -480,6 +610,7 @@ export class AcpConfiguration {
     requireModel = false,
     cursorFastMode = false,
   ): Effect.fn.Return<void, ProviderClientOperationError> {
+    thread.requestedEffort = effort;
     for (const [category, value] of [
       ["model", model],
       ["thought_level", effort],
@@ -565,9 +696,8 @@ export class AcpConfiguration {
           (candidate) =>
             value.startsWith(`${candidate.value}-`) && isReasoningEffort(value.slice(candidate.value.length + 1)),
         );
+      const confirmsUnlisted = notListed ? this.options.confirmsUnlistedModel?.(value) : undefined;
       if (notListed && !this.options.modelNotOffered) {
-        // A session can list fewer models than the provider serves, for example after a slow start.
-        // The model may still be valid, so set it directly before saying the provider does not offer it.
         yield* this.#setModel(thread, value, models).pipe(
           Effect.catch((failure) =>
             this.#modelSetRefused(failure.cause) ? this.#modelNotOffered(value, models) : Effect.fail(failure),
@@ -576,11 +706,12 @@ export class AcpConfiguration {
         thread.currentModelId = value;
         continue;
       }
+      if (notListed && confirmsUnlisted === false) return yield* this.#modelNotOffered(value, models);
       const selected = offered ?? (notListed ? value : undefined);
       if (!selected) continue;
       if (
         this.options.setsConfigOnlyOnChange &&
-        listed &&
+        (listed || confirmsUnlisted) &&
         option.currentValue === selected &&
         !this.#unconfirmedSets.get(thread)?.has(option.id)
       ) {
@@ -611,18 +742,19 @@ export class AcpConfiguration {
         if (this.#modelSetsInFlight > 0) this.#modelSetsOverlapped = true;
         this.#modelSetsInFlight += 1;
       }
-      const request = this.#setConfigOption(thread, option.id, selected, () =>
+      const setOption = this.#setConfigOption(thread, option.id, selected, () =>
         connection.setSessionConfigOption({
           sessionId: thread.id,
           configId: option.id,
           value: selected,
         }),
-      ).pipe(
+      );
+      const request = (notListed ? this.#repeatWhileLoading(selected, setOption) : setOption).pipe(
         Effect.catch((failure) =>
           failure.cause instanceof RequestError &&
           ((notListed && this.options.modelNotOffered?.(failure.cause)) ||
             (category === "model" && this.options.listedModelRefused?.(failure.cause)))
-            ? this.#modelNotOffered(value, models)
+            ? this.#modelNotOffered(value, models, this.options.modelRefusalMayEnd?.(failure.cause))
             : Effect.fail(failure),
         ),
       );
@@ -655,11 +787,14 @@ export class AcpConfiguration {
           )
         : yield* this.#confirmingSet(thread, option.id, request);
       thread.configOptions = response.configOptions;
-      if (notListed && !listsValue(response.configOptions, option.id, selected))
-        return yield* this.#modelNotOffered(value, models);
+      const confirmed =
+        listsValue(response.configOptions, option.id, selected) ||
+        (confirmsUnlisted === true && selectsValue(response.configOptions, option.id, selected));
+      if (notListed && !confirmed) return yield* this.#modelNotOffered(value, models);
       if (category === "model") thread.currentModelId = selected;
     }
     yield* this.#forceConfig(thread, cursorFastMode);
+    this.learnSessionEfforts(thread);
   });
 
   readonly set = Effect.fn("AcpConfiguration.set")(function* (
@@ -734,14 +869,45 @@ export class AcpConfiguration {
     return /\binvalid model\b|\bmodel[_ ]?not[_ ]?found\b|\bmodel not supported\b/iu.test(`${cause.message} ${detail}`);
   }
 
-  #modelNotOffered(model: string, models: readonly AcpModel[]): Effect.Effect<never, ProviderClientOperationError> {
+  #repeatWhileLoading<T>(
+    model: string,
+    request: Effect.Effect<T, ProviderClientOperationError>,
+  ): Effect.Effect<T, ProviderClientOperationError> {
+    const { loadingRefusalMs, modelNotOffered, provider } = this.options;
+    if (loadingRefusalMs === undefined) return request;
+    return Effect.gen(function* () {
+      const deadline = Date.now() + MODEL_LOAD_WAIT_MS;
+      for (;;) {
+        const askedAt = Date.now();
+        const answer = yield* Effect.result(request);
+        if (Result.isSuccess(answer)) return answer.success;
+        const { cause } = answer.failure;
+        const answeredAt = Date.now();
+        const refusalMs = answeredAt - askedAt;
+        const stillLoading =
+          cause instanceof RequestError && modelNotOffered?.(cause) === true && refusalMs >= loadingRefusalMs;
+        if (!stillLoading || answeredAt + refusalMs > deadline) return yield* answer.failure;
+        logger.info("An agent still loads its models. OpenBot asks for the model of the turn again.", {
+          provider,
+          model,
+          refusalMs,
+        });
+      }
+    });
+  }
+
+  #modelNotOffered(
+    model: string,
+    models: readonly AcpModel[],
+    temporary = false,
+  ): Effect.Effect<never, ProviderClientOperationError> {
     return Effect.suspend(() => {
       logger.warn("An agent session does not offer the model of the turn.", {
         provider: this.options.provider,
         model,
       });
       const name = models.find((candidate) => candidate.id === model)?.name ?? model;
-      return Effect.fail(providerFailure(new ProviderModelNotOfferedError(this.options.label(), name)));
+      return Effect.fail(providerFailure(new ProviderModelNotOfferedError(this.options.label(), name, temporary)));
     });
   }
 
@@ -840,6 +1006,18 @@ const METHOD_NOT_FOUND = -32601;
 
 export function isMethodNotFound(error: unknown): boolean {
   return error instanceof RequestError && error.code === METHOD_NOT_FOUND;
+}
+
+export function plainChatRefusal(
+  failure: ProviderClientOperationError,
+  provider: AgentProvider,
+  agent: string,
+): ProviderClientOperationError {
+  if (provider !== "acp" || !isMethodNotFound(failure.cause)) return failure;
+  logger.warn("A custom ACP agent has no method that opens a session.", { provider });
+  return providerFailure(
+    new RequestError(METHOD_NOT_FOUND, sourceText("error.provider.acpChatUnsupported", { provider: agent })),
+  );
 }
 
 function closeLater<A, E>(close: Effect.Effect<A, E>, delayMs: number | undefined): Effect.Effect<A, E> {
@@ -1164,9 +1342,18 @@ function selectValues(option: Extract<SessionConfigOption, { type: "select" }>) 
   return option.options.flatMap((entry) => ("options" in entry ? entry.options : [entry]));
 }
 
+export function sessionListsModel(options: readonly SessionConfigOption[], model: string): boolean {
+  return options.some((option) => option.category === "model" && listsValue(options, option.id, model));
+}
+
 function listsValue(options: readonly SessionConfigOption[], configId: string, value: string): boolean {
   const option = options.find((candidate) => candidate.id === configId);
   return option?.type === "select" && selectValues(option).some((entry) => entry.value === value);
+}
+
+function selectsValue(options: readonly SessionConfigOption[], configId: string, value: string): boolean {
+  const option = options.find((candidate) => candidate.id === configId);
+  return option?.type === "select" && option.currentValue === value;
 }
 
 function reasoningEffortWireValues(values: string[]): Map<string, string> {
@@ -1188,7 +1375,7 @@ function effortWireValue(values: { value: string }[], effort: string): string | 
   return listed ? wireValues.get(listed) : undefined;
 }
 
-function listedEffort(effort: string, listed: (level: string) => boolean): string | undefined {
+export function listedEffort(effort: string, listed: (level: string) => boolean): string | undefined {
   if (listed(effort)) return effort;
   return effort === "low" ? ["minimal", "none"].find(listed) : undefined;
 }

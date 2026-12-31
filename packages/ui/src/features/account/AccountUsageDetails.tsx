@@ -1,4 +1,3 @@
-import type { OpenRouterBalance } from "@openbot/contracts/ipc";
 import { usagePaceRemainingPercent } from "@openbot/team-client/plan-limits";
 import { Button, Eye, EyeOff } from "@openbot/ui";
 import { Portal } from "@solidjs/web";
@@ -54,38 +53,19 @@ export function AccountUsageProviderPace(props: {
         now={props.now}
         paceShown={props.pace?.shown.includes(accountUsageRowKey(props.row))}
       />
-      <Show when={props.row.balance}>{(balance) => <OpenRouterBalanceRows balance={balance()} />}</Show>
-    </>
-  );
-}
-
-/** Fork, OpenRouter only: what is left of the credits, with the NBP rate the backend read. */
-export function OpenRouterBalanceRows(props: { balance: OpenRouterBalance }) {
-  const { t } = useText();
-  const usd = (value: number) => `$${value.toFixed(2)}`;
-  const time = () =>
-    new Date(props.balance.readAt * 1_000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  return (
-    <span class="account-usage-windows account-usage-balance">
-      <span class="account-usage-window">
-        <span class="account-usage-window-label">{t("account.openrouter.balance.title")}</span>
-        <strong>{usd(props.balance.remainingUsd)}</strong>
-      </span>
-      <span class="account-usage-window-label">
-        {t("account.openrouter.balance.spent", {
-          spent: usd(props.balance.usedUsd),
-          total: usd(props.balance.totalUsd),
-        })}
-      </span>
-      <Show when={props.balance.plnPerUsd}>
-        {(rate) => (
-          <span class="account-usage-window-label">
-            {t("account.openrouter.balance.rate", { rate: rate().toFixed(4) })} ·{" "}
-            {t("account.openrouter.balance.readAt", { time: time() })}
-          </span>
-        )}
+      <Show when={props.row.money.length}>
+        <span class="account-usage-windows">
+          <For each={props.row.money}>
+            {(money) => (
+              <span class="account-usage-window">
+                <span class="account-usage-window-label">{money.label}</span>
+                <strong>{money.amount}</strong>
+              </span>
+            )}
+          </For>
+        </span>
       </Show>
-    </span>
+    </>
   );
 }
 

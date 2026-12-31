@@ -8,6 +8,7 @@ export const SETTING_LINK_SCOPES = {
   "general.agent-steps": "app",
   "general.compact-message-actions": "app",
   "general.external-links": "app",
+  "general.analytics": "app",
   "appearance.theme": "app",
   "appearance.language": "app",
   "appearance.interface-size": "app",
@@ -16,18 +17,24 @@ export const SETTING_LINK_SCOPES = {
   "appearance.chat-color": "app",
   "appearance.bubble-style": "app",
   "appearance.chat-background": "app",
+  "appearance.chat-backdrop": "app",
   "appearance.logo-color": "app",
+  "proactivity.enabled": "app",
   "notifications.desktop": "app",
   "notifications.preview": "app",
   "notifications.task-sound": "app",
   "notifications.action-sounds": "app",
+  "keyboard.ask-screen": "app",
   "voice.dictation": "app",
   "voice.dictation-language": "app",
+  "voice.preferred-languages": "app",
   "voice.read-replies": "app",
   "voice.speech-voice": "app",
   "voice.speech-speed": "app",
+  "voice.turn-pause": "app",
   "voice.talk-key": "app",
   "voice.codex-live": "app",
+  "voice.gemini-live": "app",
   "voice.server": "app",
   "phones.devices": "app",
   "app.launch-at-login": "app",
@@ -39,6 +46,7 @@ export const SETTING_LINK_SCOPES = {
   "dock.show": "app",
   "dock.agents": "app",
   "computer-use.permissions": "app",
+  "computer-use.browser-profiles": "app",
   "updates.track": "app",
   "updates.auto-install": "app",
   "credits.explainer": "app",
@@ -49,6 +57,7 @@ export const SETTING_LINK_SCOPES = {
   "agent.memories": "agent",
   "agent.skills": "agent",
   "agent.routines": "agent",
+  "agent.check-in": "agent",
   "agent.notification-level": "agent",
   "agent.access": "agent",
   "agent.computer-use": "agent",
@@ -59,11 +68,12 @@ export const SETTING_LINK_SCOPES = {
   "agent.new-chat": "agent",
   "agent.starts-new-chats": "agent",
   "agent.plan-card": "agent",
+  "agent.auto-continue": "agent",
+  "agent.compaction-size": "agent",
   "agent.builtin-memory": "agent",
 } as const satisfies Record<string, "app" | "agent">;
 
 export type SettingLinkId = keyof typeof SETTING_LINK_SCOPES;
-export type SettingLinkScope = (typeof SETTING_LINK_SCOPES)[SettingLinkId];
 
 export const SETTING_LINK_IDS: readonly SettingLinkId[] = Object.keys(SETTING_LINK_SCOPES).filter(isSettingLinkId);
 

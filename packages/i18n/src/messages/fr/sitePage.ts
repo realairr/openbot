@@ -50,6 +50,8 @@ export const messages = {
     "Dans OpenBot, ouvrez {marketplace}, puis {apps}, puis {name}, et sélectionnez {connect}.",
   "sitePage.connect.notOpened":
     "Lancez OpenBot, puis réessayez. Si OpenBot n’est pas sur cet ordinateur, téléchargez-le et connectez {name} depuis l’app.",
+  "sitePage.connect.notOpenedCopy":
+    "Si OpenBot est ouvert, choisissez Copier le lien, puis collez le lien dans la fenêtre {name} d’OpenBot. Si OpenBot n’est pas sur cet ordinateur, téléchargez-le et connectez {name} depuis l’app.",
   "sitePage.mcpReturn.sending": "Envoi de la connexion à OpenBot…",
   "sitePage.mcpReturn.sent": "Votre onglet OpenBot termine la connexion. Vous pouvez fermer cet onglet.",
   "sitePage.mcpReturn.pasteTitle": "Terminez la connexion dans OpenBot",
@@ -141,6 +143,39 @@ export const messages = {
   "sitePage.artifact.goneBody": "Le propriétaire l’a supprimé, il a expiré ou OpenBot l’a bloqué.",
   "sitePage.artifact.missingBody": "Le lien n’est pas correct. Demandez un nouveau lien au propriétaire.",
   "sitePage.artifact.home": "Aller à la page d’accueil",
+  "sitePage.credits.title": "Tarifs en crédits OpenBot",
+  "sitePage.credits.description":
+    "Comparez les tarifs des images et des vidéos par modèle et par résolution. Découvrez quels modèles acceptent les crédits de bienvenue et combien coûtent les appels supplémentaires aux applications Google.",
+  "sitePage.credits.heading": "Crédits OpenBot",
+  "sitePage.credits.intro":
+    "Les nouveaux comptes éligibles reçoivent {amount} crédits de bienvenue pour certains modèles. Vous payez par image ou par seconde de vidéo. Si la génération échoue, vous ne dépensez aucun crédit.",
+  "sitePage.credits.details": "Fonctionnement des crédits",
+  "sitePage.credits.welcome": "Crédits de bienvenue",
+  "sitePage.credits.welcomeBody":
+    "Repérez le symbole du cadeau. Vos crédits de bienvenue doivent couvrir la totalité de la demande. Vous ne pouvez ni les cumuler avec des crédits achetés ni les transférer vers un serveur.",
+  "sitePage.credits.license": "Packs et licences",
+  "sitePage.credits.licenseBody":
+    "Ouvrez Crédits dans l’application pour acheter un pack pour vous ou pour un serveur. Chaque mois, chaque personne avec une licence reçoit {amount} crédits. Les crédits de licence inutilisés expirent chaque mois.",
+  "sitePage.credits.googleAppsBody":
+    "Avec la connexion Google via OpenBot, Gmail, Google Agenda et Google Drive se partagent {free} appels gratuits par serveur et par mois. Ensuite, 1 crédit couvre {perCredit} appels. Dans Gmail, chaque recherche de conversations ou demande de la liste des brouillons compte pour {search} appels.",
+  "sitePage.credits.hosting": "Hébergement d’apps et données en direct",
+  "sitePage.credits.hostingBody":
+    "Les sites et apps publiés restent en ligne sans expiration et n’utilisent aucun crédit pour les pages statiques. Les fonctions en direct (multijoueur, sondages, classements et état partagé) incluent un petit forfait mensuel par compte. Ensuite, activez les crédits par app avec un plafond mensuel : 1 crédit couvre environ 50 minutes de multijoueur ou 2 000 réponses et enregistrements. Chaque emplacement de site supplémentaire coûte {slotCredits} crédits.",
+  "sitePage.credits.unavailable": "Les tarifs des modèles sont temporairement indisponibles.",
+  "sitePage.credits.search": "Rechercher un modèle ou un fournisseur",
+  "sitePage.credits.categories": "Types de modèles",
+  "sitePage.credits.all": "Tous",
+  "sitePage.credits.video.title": "Vidéos",
+  "sitePage.credits.image.title": "Images",
+  "sitePage.credits.model": "Modèle",
+  "sitePage.credits.oneSize": "Taille unique",
+  "sitePage.credits.notAvailable": "Indisponible",
+  "sitePage.credits.perImage": "Crédits par image",
+  "sitePage.credits.perSecond": "Crédits par seconde",
+  "sitePage.credits.perGeneration": "Crédits par génération",
+  "sitePage.credits.withoutSound": "{credits} sans son",
+  "sitePage.credits.empty": "Aucun modèle ne correspond à « {query} ».",
+  "sitePage.credits.credits": "Crédits",
   "sitePage.pricing.title": "Tarifs d’OpenBot",
   "sitePage.pricing.description":
     "Des serveurs hébergés et une licence pour les équipes. OpenBot est gratuit pour un usage personnel sur votre propre ordinateur.",
@@ -252,7 +287,7 @@ export const messages = {
     "Des apps et des outils qu’un agent OpenBot peut utiliser. Ouvrez une app dans OpenBot et choisissez-y ce à quoi elle se connecte.",
   "sitePage.marketplace.agentTitle": "{name} — agent OpenBot",
   "sitePage.marketplace.skillTitle": "{name} — compétence OpenBot",
-  "sitePage.marketplace.agentImageAlt": "{name}, un agent OpenBot créé par {creator}",
+  "sitePage.marketplace.agentImageAlt": "{name}, un agent OpenBot",
   "sitePage.marketplace.skillImageAlt": "{name}, une compétence OpenBot créée par {creator}",
   "sitePage.marketplace.categories": "Catégories",
   "sitePage.marketplace.allCategories": "Toutes",
@@ -552,4 +587,28 @@ export const messages = {
   "sitePage.site.footer.available": "Disponible sur macOS, Windows, Linux, iOS et Android",
   "sitePage.site.footer.made": "Fait avec {love} en Pologne",
   "sitePage.site.footer.love": "amour",
+  "sitePage.site.footer.cookies": "Réglages des cookies",
+  "sitePage.site.cookies.region": "Consentement aux cookies",
+  "sitePage.site.cookies.description":
+    "Nous utilisons des cookies facultatifs pour mesurer les visites et les publicités.",
+  "sitePage.site.cookies.privacyPolicy": "Confidentialité",
+  "sitePage.site.cookies.customize": "Réglages",
+  "sitePage.site.cookies.decline": "Refuser",
+  "sitePage.site.cookies.accept": "Accepter",
+  "sitePage.site.cookies.acceptAll": "Tout accepter",
+  "sitePage.site.cookies.dialogTitle": "Réglages des cookies",
+  "sitePage.site.cookies.dialogDescription":
+    "Choisissez les cookies facultatifs qu’OpenBot peut utiliser sur openbot.run. Vous pouvez modifier ou retirer votre choix à tout moment.",
+  "sitePage.site.cookies.close": "Fermer les réglages des cookies",
+  "sitePage.site.cookies.necessaryTitle": "Nécessaires",
+  "sitePage.site.cookies.necessaryDescription": "Conservent les sessions, votre langue et votre choix de cookies.",
+  "sitePage.site.cookies.alwaysOn": "Toujours actifs",
+  "sitePage.site.cookies.analyticsTitle": "Analyse (Google)",
+  "sitePage.site.cookies.analyticsDescription":
+    "Charge Google Tag pour mesurer les visites et les performances du site.",
+  "sitePage.site.cookies.marketingTitle": "Marketing (Meta)",
+  "sitePage.site.cookies.marketingDescription":
+    "Charge Meta Pixel pour mesurer les publicités et les téléchargements sur ordinateur.",
+  "sitePage.site.cookies.declineAll": "Tout refuser",
+  "sitePage.site.cookies.save": "Enregistrer",
 } as const satisfies PartialTranslation<typeof source>;

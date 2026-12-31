@@ -3,6 +3,7 @@ import type { AppTextKey } from "@openbot/i18n";
 import { type HotkeyChord, matchesKeyboardEvent, normalizeHotkey, PUNCTUATION_CODE_MAP } from "@tanstack/hotkeys";
 import {
   isTalkKeyCode,
+  type KeyLayout,
   sameTalkKey,
   type TalkKey,
   type TalkKeyPlatform,
@@ -15,23 +16,26 @@ export const SHORTCUT_COMMANDS = [
   "newThread",
   "previousThread",
   "nextThread",
+  "previousAgent",
+  "nextAgent",
   "newAgent",
   "globalSearch",
   "searchChat",
   "focusComposer",
+  "toggleDictation",
   "back",
   "forward",
   "toggleSidebar",
   "showShortcuts",
 ] as const;
 
-const GLOBAL_SHORTCUT_COMMANDS = ["askScreen", "readSelection"] as const;
+const GLOBAL_SHORTCUT_COMMANDS = ["screenMode", "askScreen", "readSelection"] as const;
 export type GlobalShortcutCommand = (typeof GLOBAL_SHORTCUT_COMMANDS)[number];
 export const ALL_SHORTCUT_COMMANDS = [...GLOBAL_SHORTCUT_COMMANDS, ...SHORTCUT_COMMANDS] as const;
 export type ShortcutCommand = (typeof ALL_SHORTCUT_COMMANDS)[number];
 
 export function globalShortcutCommand(command: ShortcutCommand): command is GlobalShortcutCommand {
-  return command === "askScreen" || command === "readSelection";
+  return command === "screenMode" || command === "askScreen" || command === "readSelection";
 }
 
 export interface ShortcutChord extends TalkKey {
@@ -68,6 +72,7 @@ function both(code: string, modifiers: ShortcutModifiers): { mac: ShortcutChord;
 }
 
 const DEFAULTS: Record<ShortcutCommand, ShortcutDefaults> = {
+  screenMode: both("Space", { ctrl: true }),
   askScreen: {
     mac: chord("Space", { alt: true }, true),
     other: chord("KeyQ", { alt: true }, false),
@@ -76,10 +81,13 @@ const DEFAULTS: Record<ShortcutCommand, ShortcutDefaults> = {
   newThread: both("KeyO", { primary: true, shift: true }),
   previousThread: both("ArrowUp", { alt: true, shift: true }),
   nextThread: both("ArrowDown", { alt: true, shift: true }),
+  previousAgent: both("ArrowUp", { primary: true, alt: true }),
+  nextAgent: both("ArrowDown", { primary: true, alt: true }),
   newAgent: both("KeyE", { primary: true, shift: true }),
   globalSearch: both("KeyK", { primary: true }),
   searchChat: both("KeyF", { primary: true }),
   focusComposer: both("Escape", { shift: true }),
+  toggleDictation: both("KeyD", { primary: true, shift: true }),
   back: { mac: chord("BracketLeft", { meta: true }, true), other: chord("ArrowLeft", { alt: true }, false) },
   forward: { mac: chord("BracketRight", { meta: true }, true), other: chord("ArrowRight", { alt: true }, false) },
   toggleSidebar: both("KeyB", { primary: true }),
@@ -87,15 +95,19 @@ const DEFAULTS: Record<ShortcutCommand, ShortcutDefaults> = {
 };
 
 export const SHORTCUT_TITLES: Record<ShortcutCommand, AppTextKey> = {
+  screenMode: "agent.screenAsk.live.title",
   askScreen: "agent.screenAsk.title",
   readSelection: "settings.shortcuts.command.readSelection",
   newThread: "settings.shortcuts.command.newThread",
   previousThread: "settings.shortcuts.command.previousThread",
   nextThread: "settings.shortcuts.command.nextThread",
+  previousAgent: "settings.shortcuts.command.previousAgent",
+  nextAgent: "settings.shortcuts.command.nextAgent",
   newAgent: "settings.shortcuts.command.newAgent",
   globalSearch: "settings.shortcuts.command.globalSearch",
   searchChat: "settings.shortcuts.command.searchChat",
   focusComposer: "settings.shortcuts.command.focusComposer",
+  toggleDictation: "settings.shortcuts.command.toggleDictation",
   back: "settings.shortcuts.command.back",
   forward: "settings.shortcuts.command.forward",
   toggleSidebar: "settings.shortcuts.command.toggleSidebar",
@@ -169,7 +181,10 @@ export function numberedShortcutIndex(
 export function defaultShortcut(command: ShortcutCommand, environment: ShortcutEnvironment): ShortcutChord {
   const defaults = DEFAULTS[command];
   const shortcut = environment.platform === "darwin" ? defaults.mac : defaults.other;
-  if (command === "askScreen" && environment.development && !environment.browser) return { ...shortcut, shift: true };
+  if (environment.development && !environment.browser) {
+    if (command === "askScreen") return { ...shortcut, shift: true };
+    if (command === "screenMode") return { ...shortcut, alt: true };
+  }
   return shortcut;
 }
 
@@ -234,6 +249,17 @@ export type ShortcutRefusal =
   | { readonly kind: "reserved" }
   | { readonly kind: "taken"; readonly command: ShortcutCommand };
 
+export function defaultShortcutConflict(
+  command: ShortcutCommand,
+  overrides: ShortcutOverrides,
+  environment: ShortcutEnvironment,
+  enabled: Partial<Record<GlobalShortcutCommand, boolean>>,
+) {
+  if (overrides[command] || globalShortcutCommand(command)) return null;
+  const refusal = shortcutRefusal(command, defaultShortcut(command, environment), overrides, environment, enabled);
+  return refusal?.kind === "taken" ? refusal : null;
+}
+
 export function shortcutRefusal(
   command: ShortcutCommand,
   key: TalkKey,
@@ -244,13 +270,17 @@ export function shortcutRefusal(
 ): ShortcutRefusal | null {
   if (!validForCommand(command, key)) return { kind: "invalid" };
   if (isReservedShortcut(key, environment)) return { kind: "reserved" };
-  const owner = ALL_SHORTCUT_COMMANDS.find((other) => {
+  const matches = (other: ShortcutCommand) => {
     if (other === command || (globalShortcutCommand(other) && !enabled[other])) return false;
     const binding = resolveShortcut(other, overrides, environment);
     if (sameShortcut(binding, key)) return true;
     if (!recording || globalShortcutCommand(command) || globalShortcutCommand(other)) return false;
     return shortcutKeyMatches(recording, binding);
-  });
+  };
+  const savedOwner = ALL_SHORTCUT_COMMANDS.find((other) => overrides[other] && matches(other));
+  if (savedOwner) return { kind: "taken", command: savedOwner };
+  const saved = overrides[command];
+  const owner = saved && sameShortcut(saved, key) ? undefined : ALL_SHORTCUT_COMMANDS.find(matches);
   if (owner) return { kind: "taken", command: owner };
   if (recording && !environment.browser && numberedIndex(key, "switchServer", environment) !== null)
     return { kind: "reserved" };
@@ -346,11 +376,12 @@ export function serializeShortcutOverrides(overrides: ShortcutOverrides): string
 const SYMBOL_TEXT: Record<TalkKeySymbol, string> = { ctrl: "⌃", alt: "⌥", shift: "⇧", meta: "⌘", enter: "↩" };
 
 export function shortcutText(
-  key: ShortcutChord,
+  key: TalkKey,
   platform: TalkKeyPlatform,
   translate: (key: AppTextKey) => string,
+  layout?: KeyLayout,
 ): string {
-  const parts = talkKeyParts({ key, platform }).map((part) => {
+  const parts = talkKeyParts({ key, platform, layout }).map((part) => {
     if ("symbol" in part) return SYMBOL_TEXT[part.symbol];
     if ("text" in part) return translate(part.text);
     return part.cap;

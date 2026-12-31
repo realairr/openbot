@@ -2,8 +2,10 @@ import {
   applyDashboardChange,
   type DashboardAction,
   type DashboardCard,
+  type DashboardCardTab,
   DashboardRefusal,
   type DashboardSnapshot,
+  withRefreshedDashboardCard,
 } from "@openbot/contracts/ipc";
 import { classifyFailure } from "@openbot/telemetry";
 import { currentText } from "@openbot/ui/text";
@@ -12,6 +14,7 @@ import { actionToast } from "../../action-toast";
 import { type DashboardPort, dashboardPort } from "./dashboard-port";
 
 const NO_CARDS: readonly DashboardCard[] = [];
+const NO_TABS: readonly DashboardCardTab[] = [];
 
 function keptCards(previous: DashboardSnapshot | null, next: DashboardSnapshot): DashboardSnapshot {
   if (!previous) return next;
@@ -121,9 +124,42 @@ export function createDashboardStore(serverId: () => string, calls: () => Dashbo
     });
   }
 
+  async function refresh(card: DashboardCard): Promise<boolean> {
+    const server = untrack(serverId);
+    const id = run;
+    try {
+      const result = await untrack(calls).storage.refreshDashboardCard({ cardId: card.id }, server);
+      if (server !== untrack(serverId)) return false;
+      if (!result.ok) {
+        if (id === run) actionToast.error(currentText().t("common.refreshFailed"), { description: card.title });
+        return false;
+      }
+      if (id === run && result.card && shown && pending === 0) {
+        const next = withRefreshedDashboardCard(shown, card, result.card);
+        if (next !== shown) {
+          host = next;
+          shown = next;
+          setSnapshot(next);
+        }
+      }
+      return true;
+    } catch (error) {
+      if (id !== run || server !== untrack(serverId)) return false;
+      const text = currentText();
+      actionToast.error(text.t("common.refreshFailed"), {
+        description: text.errorMessage(error, text.t("dashboard.error.tryAgain")),
+        report: { operation: "other", source: "action", cause_code: classifyFailure(error) },
+      });
+      return false;
+    }
+  }
+
   return {
     ready,
     cards: () => snapshot()?.cards ?? NO_CARDS,
+    hasTabs: () => snapshot()?.tabs !== undefined,
+    tabs: () => snapshot()?.tabs ?? NO_TABS,
     change,
+    refresh,
   };
 }

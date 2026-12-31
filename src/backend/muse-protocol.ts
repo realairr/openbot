@@ -19,6 +19,7 @@ export const MuseItem = Schema.Struct({
   failureReason: Schema.optional(text),
   outcome: Schema.optional(text),
   background: Schema.optional(Schema.Boolean),
+  controlStatus: Schema.optional(text),
 });
 export type MuseItem = typeof MuseItem.Type;
 export const MuseTaskList = Schema.Struct({
@@ -62,7 +63,6 @@ export const MuseUsage = Schema.Struct({
   turnId: text,
   cumulative: Schema.Struct({
     promptTokens: Schema.Number,
-    totalTokens: Schema.Number,
     outputTokens: Schema.Number,
     cacheReadTokens: Schema.optional(Schema.Number),
     cacheWriteTokens: Schema.optional(Schema.Number),

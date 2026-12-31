@@ -4,7 +4,7 @@ import { ChatActionCard, type ChatActionCardStatus } from "./ChatActionCard";
 import { RoutineSchedulePicker } from "./RoutineSchedulePicker";
 import type { RoutineDraftKindOption, RoutineScheduleDraft } from "./routine-schedule-draft";
 
-type RoutineScheduleCardState = "idle" | "saving" | "saved" | "error" | "deleted";
+type RoutineScheduleCardState = "idle" | "saving" | "saved" | "error";
 
 export interface RoutineScheduleCardProps {
   routineName: string;
@@ -17,18 +17,21 @@ export interface RoutineScheduleCardProps {
   nextRunLabel?: string | undefined;
   timeZoneLabel?: string | undefined;
   pausedLabel?: string | undefined;
+  endLabel?: string | undefined;
   onOpenRoutine?: () => void;
   today?: Date;
   kinds?: RoutineDraftKindOption[];
+  timeZone?: string | undefined;
 }
 
 export function RoutineScheduleCard(props: RoutineScheduleCardProps) {
   const { t } = useText();
   const state = () => props.state ?? "idle";
-  const deleted = () => state() === "deleted";
   const nextRun = () =>
     props.nextRunLabel
-      ? [t("routine.card.nextRun", { when: props.nextRunLabel }), props.timeZoneLabel].filter(Boolean).join(" · ")
+      ? [t("routine.card.nextRun", { when: props.nextRunLabel }), props.timeZoneLabel, props.endLabel]
+          .filter(Boolean)
+          .join(" · ")
       : undefined;
   const status = (): ChatActionCardStatus | undefined => {
     switch (state()) {
@@ -38,8 +41,6 @@ export function RoutineScheduleCard(props: RoutineScheduleCardProps) {
         return { kind: "done", text: [t("routine.card.saved"), nextRun()].filter(Boolean).join(" · ") };
       case "error":
         return { kind: "error", text: props.errorText ?? t("routine.card.saveFailed") };
-      case "deleted":
-        return { kind: "note", text: t("routine.card.deleted") };
       case "idle": {
         const text = nextRun() ?? props.pausedLabel;
         return text ? { kind: "note", text } : undefined;
@@ -52,7 +53,6 @@ export function RoutineScheduleCard(props: RoutineScheduleCardProps) {
       icon={<CalendarClock />}
       eyebrow={props.action === "created" ? t("routine.card.created") : t("routine.card.updated")}
       title={props.routineName}
-      removed={deleted()}
       onOpen={props.onOpenRoutine}
       openLabel={t("routine.card.open", { name: props.routineName })}
       status={status()}
@@ -62,7 +62,9 @@ export function RoutineScheduleCard(props: RoutineScheduleCardProps) {
         schedule={props.schedule}
         today={props.today}
         kinds={props.kinds}
-        disabled={deleted() || !props.onChange}
+        timeZone={props.timeZone}
+        disabled={!props.onChange}
+        ownSave={state() === "saving" || state() === "error" ? "pending" : "done"}
         onChange={(schedule) => props.onChange?.(schedule)}
         onEditEnd={() => props.onEditEnd?.()}
       />

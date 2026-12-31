@@ -1,16 +1,18 @@
+import { SETTINGS_PANEL_MAX, settingsPanelMaxWidth } from "@openbot/ui/components/SettingsPanel";
 import { createSignal, untrack } from "solid-js";
 import { fn } from "storybook/test";
 import type { Meta, StoryObj } from "storybook-solidjs-vite";
 import FilePreviewPanel from "../src/features/conversation/FilePreviewPanel";
-import { INLINE_SVG_CHART, publishChatVisualPage } from "./chat-visual-fixtures";
 import {
   AUDIO_PREVIEW,
+  createSignupsPage,
   DOCX_PREVIEW,
   IMAGE_PREVIEW,
   MARKDOWN_PREVIEW,
   MARKDOWN_REVIEW_PREVIEW,
   MARKDOWN_SHORT_PREVIEW,
   PDF_PREVIEW,
+  SIGNUPS_PREVIEW,
   SOURCE_PREVIEW,
   TEXT_PREVIEW,
   UNSUPPORTED_PREVIEW,
@@ -19,9 +21,6 @@ import {
 } from "./file-previews";
 import { STORY_AGENTS } from "./fixtures";
 
-const CONVERSATION_MIN = 320;
-const PANEL_MIN = 220;
-const PANEL_MAX = 900;
 const PANEL_DEFAULT = 480;
 
 const meta = {
@@ -30,7 +29,7 @@ const meta = {
   args: {
     preview: MARKDOWN_PREVIEW,
     agents: STORY_AGENTS,
-    maxWidth: () => PANEL_MAX,
+    maxWidth: () => SETTINGS_PANEL_MAX,
     onWidthChange: fn(),
     onOpenLink: fn(),
     onOpenSharedFile: fn(),
@@ -41,12 +40,11 @@ const meta = {
   render: (args) => {
     const [width, setWidth] = createSignal(PANEL_DEFAULT);
     let stage: HTMLDivElement | undefined;
-    const stageWidth = () => stage?.clientWidth || window.innerWidth;
     return (
       <div ref={stage} class="conversation-panel" style={`height: 100vh; --browser-panel-width: ${width()}px`}>
         <FilePreviewPanel
           {...args}
-          maxWidth={() => Math.min(PANEL_MAX, Math.max(PANEL_MIN, stageWidth() - CONVERSATION_MIN))}
+          maxWidth={() => settingsPanelMaxWidth(stage)}
           onWidthChange={(next) => {
             setWidth(next);
             untrack(() => args.onWidthChange(next));
@@ -106,26 +104,15 @@ export const WordDocument: Story = {
   args: { preview: DOCX_PREVIEW },
 };
 
-const HTML_BYTES = new TextEncoder().encode(INLINE_SVG_CHART);
-
 export const HtmlPage: Story = {
   name: "HTML page",
-  args: {
-    preview: {
-      name: "weekly-signups.html",
-      size: HTML_BYTES.length,
-      mimeType: "text/html",
-      previewKind: "text",
-      bytes: HTML_BYTES,
-    },
-  },
+  args: { preview: SIGNUPS_PREVIEW },
   render: (args) => {
-    const [pageUrl, setPageUrl] = createSignal<string | null>(null);
-    void publishChatVisualPage(INLINE_SVG_CHART).then(setPageUrl);
+    const pageUrl = createSignupsPage();
     return meta.render({
       ...args,
       get pageUrl() {
-        return pageUrl();
+        return pageUrl() ?? null;
       },
     });
   },

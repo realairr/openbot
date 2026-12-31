@@ -1,43 +1,35 @@
 export interface RoutineWakeOptions {
   routines: { suspendRoutines(): void; resumeRoutines(): void };
   isOnline: () => boolean;
-  pollMs?: number;
-  onlineReads?: number;
-  maxWaitMs?: number;
 }
 
 const LOST_RESUME_MS = 10 * 60_000;
+const ONLINE_POLL_MS = 2_000;
+const ONLINE_READS = 2;
+const MAX_ONLINE_WAIT_MS = 120_000;
 
 export class RoutineWake {
   readonly #routines: RoutineWakeOptions["routines"];
   readonly #isOnline: () => boolean;
-  readonly #pollMs: number;
-  readonly #onlineReads: number;
-  readonly #maxWaitMs: number;
-  #poll: NodeJS.Timeout | null = null;
-  #lostResume: NodeJS.Timeout | null = null;
+  #timer: NodeJS.Timeout | undefined;
 
   constructor(options: RoutineWakeOptions) {
     this.#routines = options.routines;
     this.#isOnline = options.isOnline;
-    this.#pollMs = options.pollMs ?? 2_000;
-    this.#onlineReads = options.onlineReads ?? 2;
-    this.#maxWaitMs = options.maxWaitMs ?? 120_000;
   }
 
   suspend(): void {
     this.dispose();
     this.#routines.suspendRoutines();
-    this.#lostResume = setTimeout(() => this.#resumeWhenOnline(this.#lostResumeWaitMs()), LOST_RESUME_MS);
-    this.#lostResume.unref?.();
+    this.#schedule(LOST_RESUME_MS, () => this.#resumeWhenOnline(this.#lostResumeWaitMs()));
   }
 
   resume(): void {
-    this.#resumeWhenOnline(this.#maxWaitMs);
+    this.#resumeWhenOnline(MAX_ONLINE_WAIT_MS);
   }
 
   #lostResumeWaitMs(): number {
-    return process.platform === "darwin" ? Number.POSITIVE_INFINITY : this.#maxWaitMs;
+    return process.platform === "darwin" ? Number.POSITIVE_INFINITY : MAX_ONLINE_WAIT_MS;
   }
 
   #resumeWhenOnline(maxWaitMs: number): void {
@@ -46,21 +38,23 @@ export class RoutineWake {
     let reads = 0;
     const check = () => {
       reads = this.#isOnline() ? reads + 1 : 0;
-      if (reads >= this.#onlineReads || performance.now() >= deadline) {
-        this.#poll = null;
+      if (reads >= ONLINE_READS || performance.now() >= deadline) {
+        this.#timer = undefined;
         this.#routines.resumeRoutines();
         return;
       }
-      this.#poll = setTimeout(check, this.#pollMs);
-      this.#poll.unref?.();
+      this.#schedule(ONLINE_POLL_MS, check);
     };
     check();
   }
 
+  #schedule(delay: number, callback: () => void): void {
+    this.#timer = setTimeout(callback, delay);
+    this.#timer.unref?.();
+  }
+
   dispose(): void {
-    if (this.#poll) clearTimeout(this.#poll);
-    this.#poll = null;
-    if (this.#lostResume) clearTimeout(this.#lostResume);
-    this.#lostResume = null;
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
   }
 }

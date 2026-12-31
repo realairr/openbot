@@ -4,6 +4,7 @@ import type {
   ChannelSummary,
   DirectThreadSummary,
   HiddenAgent,
+  SidebarChatOrder,
   SidebarLayoutAction,
   SidebarLayoutSnapshot,
   TeamPresenceMember,
@@ -12,33 +13,13 @@ import type { AppTextKey } from "@openbot/i18n";
 import type { JSX } from "@solidjs/web";
 import type { AvatarMood } from "../../bloub-avatar";
 import type { AgentProfile } from "../../data";
+import type { ChatLinkCopy } from "../chat-links/chat-link-copy";
 import type { ThreadItem } from "../conversation/threads/thread-types";
 import type { ServerMenuProps } from "../servers/ServerMenu";
+import type { SidebarOpenRequests } from "./sidebar-open-requests";
 import type { SidebarPinnedItem } from "./sidebar-pins";
 
 export const SIDEBAR_HIDDEN_GROUP_OPEN_ID = "hidden-agents:open";
-
-/**
- * How the list orders the chats in the sections. Pins and "Needs you" come first in each order, and
- * none of them changes the saved `agentOrder`.
- * - `manual`: the saved order of the layout.
- * - `unread-group`: unread chats leave their section for an "Unread" group under "Needs you", and go
- *   back to their place when they are read.
- * - `unread-first`: each section shows its unread chats first, then the others, both by last
- *   activity. Chats do not drag in this order, because the order is not manual.
- * - `recent`: each section shows its chats by last activity alone, the newest conversation on top,
- *   read or not. Chats do not drag in this order either.
- *
- * Neither unread order moves a muted agent (`mutedAgentIds`): it stays in its place with its badge.
- */
-export type SidebarChatOrder = "manual" | "unread-group" | "unread-first" | "recent";
-
-export const SIDEBAR_CHAT_ORDERS = [
-  "manual",
-  "recent",
-  "unread-group",
-  "unread-first",
-] as const satisfies readonly SidebarChatOrder[];
 
 export const SIDEBAR_CHAT_ORDER_LABEL = {
   manual: "sidebar.order.manual",
@@ -47,12 +28,14 @@ export const SIDEBAR_CHAT_ORDER_LABEL = {
   "unread-first": "sidebar.order.unreadFirst",
 } as const satisfies Record<SidebarChatOrder, AppTextKey>;
 
-export function sidebarChatOrderSortsSections(order: SidebarChatOrder | undefined): boolean {
-  return order === "recent" || order === "unread-first";
+export interface SidebarPrimaryAgent {
+  agentId: string | null;
+  choose: (agentId: string, agentName: string) => void;
 }
 
 export interface SidebarProps {
   deleteSupported?: boolean | undefined;
+  providerHistoryDeleted?: boolean | undefined;
   marketplaceSupported?: boolean | undefined;
   channels?: ChannelSummary[] | undefined;
   deletedChannels?: ChannelSummary[] | undefined;
@@ -67,6 +50,7 @@ export interface SidebarProps {
   onDeleteChannel?: ((channelId: string) => Promise<void>) | undefined;
   onRestoreChannel?: ((channelId: string) => void) | undefined;
   serverName: string;
+  serverId?: string | undefined;
   onOpenServerSettings?: ((trigger: HTMLElement) => void) | undefined;
   serverMenu?: Omit<ServerMenuProps, "serverName" | "compact"> | undefined;
   chatHistory?: SidebarChatHistory | undefined;
@@ -80,6 +64,7 @@ export interface SidebarProps {
   activeDirectMemberId: string | null;
   agentStates: Record<string, SidebarAgentState>;
   channelWaits?: Record<string, SidebarChannelWait> | undefined;
+  openRequests?: SidebarOpenRequests | undefined;
   channelPreviewsPending?: boolean | undefined;
   agentMoods: Record<string, AvatarMood>;
   layout: SidebarLayoutSnapshot;
@@ -135,7 +120,7 @@ export interface SidebarProps {
   onSetAgentMuted?: ((agentId: string, muted: boolean) => void) | undefined;
   /** Fork: interrupts the turn that an agent runs, whichever agent is open. */
   onStopAgent?: ((agentId: string) => void) | undefined;
-  /** Hides an agent. Without it, the agent menu shows no hide item. */
+  primaryAgent?: SidebarPrimaryAgent | undefined;
   onHideAgent?: ((agentId: string) => void) | undefined;
   onRestoreAgent?: ((agentId: string) => void) | undefined;
   /** Fork: chats that the three-day auto-hide skips. Without the handler, the menu shows no item. */
@@ -143,6 +128,8 @@ export interface SidebarProps {
   onSetAgentNeverHide?: ((agentId: string, neverHide: boolean) => void) | undefined;
   onNewAgentThread?: ((agentId: string) => void) | undefined;
   agentThreads?: SidebarAgentThreads | undefined;
+  channelThreads?: SidebarAgentThreads | undefined;
+  chatLinks?: ChatLinkCopy | undefined;
   onOpenAgentWindow?: ((agentId: string) => void) | undefined;
   windowAgentIds?: ReadonlySet<string> | undefined;
   compact: boolean;
@@ -152,6 +139,7 @@ export interface SidebarProps {
   onOpenSearch: (event: MouseEvent) => void;
   onOpenMarketplace: () => void;
   agentsConnecting?: boolean | undefined;
+  agentsDisconnected?: boolean | undefined;
   emptyAction?:
     | {
         label: string;
@@ -166,6 +154,7 @@ export interface SidebarProps {
 export interface SidebarAgentThreads {
   threads: (agentId: string) => readonly ThreadItem[];
   openId: (agentId: string) => string | undefined;
+  withoutChatLinks?: boolean | undefined;
   load: (agentId: string) => void;
   onOpen: (agentId: string, threadId: string) => void;
   onNew?: ((agentId: string) => void) | undefined;

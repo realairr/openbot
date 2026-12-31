@@ -1,14 +1,16 @@
 import type { MessagingConnection, WhatsAppAccount, WhatsAppLinkState } from "@openbot/contracts/ipc";
+import type { ChannelAgent } from "@openbot/ui/features/settings/ChannelParts";
 import {
   WHATSAPP_LINK_IDLE,
-  type WhatsAppIntegrationAgent,
   WhatsAppIntegrationPanel,
   WhatsAppLinkDialog,
 } from "@openbot/ui/features/settings/WhatsAppIntegrationPanel";
 import { fn } from "storybook/test";
 import type { Meta, StoryObj } from "storybook-solidjs-vite";
+import { createMockMessaging } from "../src/preview/mock-messaging";
 import { STORY_AGENT_SUMMARIES } from "./fixtures";
 import { SettledArgs } from "./settled-args";
+import { whatsAppHandlers } from "./whatsapp-handlers";
 
 const meta = {
   title: "Settings/WhatsAppIntegrationPanel",
@@ -20,16 +22,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const AGENTS: WhatsAppIntegrationAgent[] = STORY_AGENT_SUMMARIES.map((agent) => ({
-  id: agent.id,
-  name: agent.name,
-  title: agent.title,
-  avatarSeed: agent.avatarSeed,
-  avatarHue: agent.avatarHue,
-  avatarUrl: null,
-}));
-
-const ORCHESTRATOR: WhatsAppIntegrationAgent = {
+const ORCHESTRATOR: ChannelAgent = {
   id: "agent-whatsapp-orchestrator",
   name: "WhatsApp Orchestrator",
   title: "Answers in WhatsApp and asks the team",
@@ -59,6 +52,7 @@ const PERSONAL: WhatsAppAccount = {
   ownNumber: true,
   workingMessage: true,
   statusReactions: true,
+  failureNotices: { privateGroups: false, language: "system" },
   allowedSenders: [
     { id: "447700900456", kind: "contact", name: "Charles Babbage", readOnly: false },
     { id: "120363000000000001@g.us", kind: "group", name: "Family", readOnly: true, everyMessage: false },
@@ -74,6 +68,7 @@ const DEDICATED: WhatsAppAccount = {
   ownNumber: false,
   workingMessage: false,
   statusReactions: false,
+  failureNotices: { privateGroups: true, language: "pt" },
   allowedSenders: [{ id: "447700900456", kind: "contact", name: "Charles Babbage" }],
   pendingRequests: [
     { code: "K7Q2ZP", senderId: "447700900555", name: "Grace Hopper", expiresAt: "2026-10-30T15:00:00.000Z" },
@@ -82,30 +77,19 @@ const DEDICATED: WhatsAppAccount = {
 };
 
 const args = (connections: MessagingConnection[], accounts: WhatsAppAccount[], link = WHATSAPP_LINK_IDLE) => ({
-  agents: [ORCHESTRATOR, ...AGENTS],
+  agents: [ORCHESTRATOR, ...STORY_AGENT_SUMMARIES],
   connections,
   accounts,
+  noticeLanguageForAll: true,
+  noticeLanguageUz: true,
   busy: false,
+  statusMessages: createMockMessaging(() => ORCHESTRATOR.id).statusMessages,
   link,
-  onStartLink: fn(),
-  onEndLink: fn(),
-  onDisconnectNumber: fn(),
-  onDisconnectAll: fn(),
-  onReconnect: fn(),
-  onSetEnabled: fn(),
-  onSetOwnNumber: fn(),
-  onSetWorkingMessage: fn(),
-  onSetStatusReactions: fn(),
-  onAddOrchestrator: fn(),
+  ...whatsAppHandlers(),
   loadGroups: fn(async () => [
     { id: "120363000000000001@g.us", name: "Family" },
     { id: "120363000000000002@g.us", name: "Book club" },
   ]),
-  onAddSender: fn(),
-  onRemoveSender: fn(),
-  onSetSenderReadOnly: fn(),
-  onSetGroupEveryMessage: fn(),
-  onAnswerRequest: fn(),
 });
 
 export const NotSetUp: Story = { args: args([], []) };
@@ -119,6 +103,8 @@ export const NoOrchestrator: Story = {
 export const Paused: Story = { args: args([number({ enabled: false, state: "paused" })], [PERSONAL]) };
 
 export const LoggedOut: Story = { args: args([number({ state: "invalid_token" })], [PERSONAL]) };
+
+export const Reconnecting: Story = { args: args([number({ state: "reconnecting" })], [PERSONAL]) };
 
 type DialogStory = StoryObj<typeof WhatsAppLinkDialog>;
 
@@ -138,7 +124,7 @@ const dialogArgs = (
   open: true,
   start,
   connections,
-  agents: [ORCHESTRATOR, ...AGENTS],
+  agents: [ORCHESTRATOR, ...STORY_AGENT_SUMMARIES],
   busy: false,
   link,
   onStartLink: fn(),

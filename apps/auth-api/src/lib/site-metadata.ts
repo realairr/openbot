@@ -5,7 +5,7 @@ export const OPENBOT_SITE_URL = "https://openbot.run/";
 export const OPENBOT_SITE_TITLE = "OpenBot: Run a team of AI agents on your computer";
 export const OPENBOT_SITE_DESCRIPTION =
   "A free desktop app that runs AI agents as a team on your own computer, with the ChatGPT, Claude, Gemini or Grok plan you already pay for, or your own model.";
-export const OPENBOT_SOCIAL_IMAGE_URL = `${OPENBOT_SITE_URL}openbot-social.png`;
+const OPENBOT_SOCIAL_IMAGE_URL = `${OPENBOT_SITE_URL}openbot-social.png`;
 export const OPENBOT_X_HANDLE = "@OpenBot_";
 const OPENBOT_X_URL = "https://x.com/OpenBot_";
 const OPENBOT_REPOSITORY_URL = "https://github.com/openbot-hub/openbot";
@@ -15,27 +15,13 @@ const OPENBOT_ORGANIZATION_ID = `${OPENBOT_SITE_URL}#organization`;
 const OPENBOT_WEBSITE_ID = `${OPENBOT_SITE_URL}#website`;
 const OPENBOT_APPLICATION_ID = `${OPENBOT_SITE_URL}#app`;
 export const OPENBOT_LOGO_URL = `${OPENBOT_SITE_URL}icon-512x512.png`;
-export const OPENBOT_SOCIAL_IMAGE_ALT = "Meet OpenBot on a dark grid background";
-
-export const OPENBOT_SOCIAL_IMAGE_META = [
-  { property: "og:image", content: OPENBOT_SOCIAL_IMAGE_URL },
-  { property: "og:image:type", content: "image/png" },
-  { property: "og:image:width", content: "1600" },
-  { property: "og:image:height", content: "900" },
-  { property: "og:image:alt", content: OPENBOT_SOCIAL_IMAGE_ALT },
-] as const;
-
-export const OPENBOT_SOCIAL_IMAGE_TAGS = {
-  openGraph: OPENBOT_SOCIAL_IMAGE_META,
-  twitter: [
-    { name: "twitter:image", content: OPENBOT_SOCIAL_IMAGE_URL },
-    { name: "twitter:image:alt", content: OPENBOT_SOCIAL_IMAGE_ALT },
-  ],
-} as const;
 
 export interface PageSocialImage {
   path: string;
   alt: string;
+  type?: "image/jpeg" | "image/png";
+  width?: number;
+  height?: number;
 }
 
 export const OPENBOT_LEGAL_SOCIAL_IMAGE: PageSocialImage = {
@@ -43,14 +29,24 @@ export const OPENBOT_LEGAL_SOCIAL_IMAGE: PageSocialImage = {
   alt: "Plain terms. No surprises. OpenBot agents beside a paper map",
 };
 
+const OPENBOT_NOT_FOUND_SOCIAL_IMAGE: PageSocialImage = {
+  path: "/social/404.png",
+  alt: "Lost in space. Let’s head home. An OpenBot agent reading a paper map",
+};
+
+export function openBotNotFoundSocialMeta(siteUrl: string) {
+  const image = pageSocialImageMeta(OPENBOT_NOT_FOUND_SOCIAL_IMAGE, siteUrl);
+  return [...image.openGraph, { name: "twitter:card", content: "summary_large_image" }, ...image.twitter];
+}
+
 export function pageSocialImageMeta(image: PageSocialImage, siteUrl: string) {
   const url = new URL(image.path, siteUrl).toString();
   return {
     openGraph: [
       { property: "og:image", content: url },
-      { property: "og:image:type", content: "image/jpeg" },
-      { property: "og:image:width", content: "1600" },
-      { property: "og:image:height", content: "900" },
+      { property: "og:image:type", content: image.type ?? (image.path.endsWith(".png") ? "image/png" : "image/jpeg") },
+      { property: "og:image:width", content: String(image.width ?? 1600) },
+      { property: "og:image:height", content: String(image.height ?? 900) },
       { property: "og:image:alt", content: image.alt },
     ],
     twitter: [
@@ -183,8 +179,8 @@ export function openBotRootHead(interLatinFont: string) {
   };
 }
 
-const OPENBOT_HOME_SOCIAL_IMAGE: PageSocialImage = {
-  path: "/social/home.jpg",
+export const OPENBOT_HOME_SOCIAL_IMAGE: PageSocialImage = {
+  path: "/social/home.png",
   alt: "Models come and go. Your team stays. OpenBot agents on a paper planet",
 };
 
@@ -200,7 +196,6 @@ export interface HomePageHead {
 export function openBotHomeHead(application: OpenBotSoftwareApplication, siteUrl: string, page: HomePageHead) {
   const image = pageSocialImageMeta(OPENBOT_HOME_SOCIAL_IMAGE, siteUrl);
   const url = new URL(page.path, OPENBOT_SITE_URL).toString();
-  const [fallback] = page.alternates;
   return {
     meta: [
       { title: page.title },
@@ -229,9 +224,7 @@ export function openBotHomeHead(application: OpenBotSoftwareApplication, siteUrl
         hreflang: alternate.hreflang,
         href: new URL(alternate.path, OPENBOT_SITE_URL).toString(),
       })),
-      ...(fallback
-        ? [{ rel: "alternate", hreflang: "x-default", href: new URL(fallback.path, OPENBOT_SITE_URL).toString() }]
-        : []),
+      { rel: "alternate", hreflang: "x-default", href: OPENBOT_SITE_URL },
     ],
   };
 }

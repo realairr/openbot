@@ -1,10 +1,10 @@
 {
-  "version": "1.4.17",
+  "version": "1.4.20",
   "highlights": [
-    "OpenBot is on CarPlay: talk to your agents by voice, hear new channel messages and start workflows from the car (iOS 26.4+).",
-    "New Home Screen and Lock Screen widgets show who needs you, your agents, the newest replies and the next routines, plus an \"Ask your agent\" widget.",
-    "The chat camera is new, with a zoom dial, document scanning and Camera Control on iPhone 16 and newer.",
-    "Agents can read and log your Apple Health data, and the Dashboard is now in the app.",
-    "Connect Gmail, Drive, Docs, Sheets, Slides and Calendar from the Marketplace, with no Google Cloud setup."
+    "Voice mode answers sooner and starts to speak with the first words of the reply. You can also turn on Gemini live voice in Settings > Voice.",
+    "Live voice on Wear OS: tap Talk on an agent or a channel on your watch and speak. It will be available after Google approves the watch app.",
+    "Schedule shows a full month: see which agents run on each day, find failed runs, and filter by agent or status.",
+    "Dictation continues when you leave the chat, with buttons to mute, cancel and send at the edge of the screen.",
+    "The app starts faster, opens saved chats sooner, and stays smooth while many agents work."
   ]
 }

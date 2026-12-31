@@ -2,6 +2,7 @@ import type {
   AgentModelListing,
   AgentProviderId,
   AgentProviderStatus,
+  AgentReasoningEffort,
   AgentStatus,
   ClientAgentModelOption,
   CustomProviderHarness,
@@ -16,11 +17,12 @@ import {
   isFreeOpencodeModel,
   isFreeOpencodeModelName,
   isKnownAgentProvider,
+  isReasoningEffort,
 } from "@openbot/contracts/ipc";
 import type { AppTextKey, AppTranslate } from "@openbot/i18n";
 import { currentText } from "../text";
 
-const EFFORT_LABELS: Partial<Record<string, AppTextKey>> = {
+export const REASONING_LABEL = {
   none: "provider.effort.none",
   minimal: "provider.effort.minimal",
   low: "provider.effort.low",
@@ -30,13 +32,14 @@ const EFFORT_LABELS: Partial<Record<string, AppTextKey>> = {
   max: "provider.effort.max",
   ultra: "provider.effort.ultra",
   persistent: "provider.effort.persistent",
-};
+} as const satisfies Record<AgentReasoningEffort, AppTextKey>;
 
 export interface PickerModel {
   id: string;
   provider: AgentProviderId;
   name: string;
   service: string;
+  group?: string;
   free: boolean;
   variants: { id: string; name: string }[];
   listing?: AgentModelListing;
@@ -47,30 +50,54 @@ export interface PickerModelGroup {
   models: PickerModel[];
 }
 
-const KNOWN_PROVIDER_LABELS: Record<string, string> = {
-  chatgpt: "ChatGPT",
-  deepseek: "DeepSeek",
-  devin: "Devin",
-  gemini: "Gemini",
-  github: "GitHub",
-  "github-copilot": "GitHub Copilot",
-  openai: "OpenAI",
-};
+const SERVICE_NAMES = new Map([
+  ["ai", "AI"],
+  ["chatgpt", "ChatGPT"],
+  ["cn", "CN"],
+  ["gemini", "Gemini"],
+  ["github", "GitHub"],
+  ["github-copilot", agentProviderName("copilot")],
+  ["huggingface", "Hugging Face"],
+  ["minimax", "MiniMax"],
+  ["moonshotai", "Moonshot AI"],
+  ["nvidia", "NVIDIA"],
+  ["openai", "OpenAI"],
+  ["opencode", "OpenCode"],
+  ["xai", "xAI"],
+  ["zai", "Z.ai"],
+]);
 
 function providerLabel(id: string): string {
-  const lower = id.toLowerCase();
-  const known = KNOWN_PROVIDER_LABELS[lower];
-  if (known) return known;
-  if (isAgentProvider(lower)) return agentProviderName(lower);
-  return id
-    .replace(/[-_\s]+(.)?/g, (_match, letter: string) => (letter ? ` ${letter.toUpperCase()}` : ""))
-    .replace(/^./, (letter) => letter.toUpperCase());
+  const key = id.toLowerCase();
+  if (isAgentProvider(key)) return agentProviderName(key);
+  const title = SERVICE_NAMES.get(key);
+  if (title) return title;
+  const words = id.split(/[-_\s]+/);
+  if (words.at(-1) === "") words.pop();
+  return words
+    .map((word) => SERVICE_NAMES.get(word.toLowerCase()) ?? word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 }
 
-function groupLabel(service: string): string {
-  const separator = service.lastIndexOf("/");
-  if (separator < 0) return service;
-  return `${service.slice(0, separator)} Â· ${providerLabel(service.slice(separator + 1))}`;
+function modelGroupName(model: PickerModel) {
+  const { service, provider } = model;
+  if (provider !== "acp" || !service.includes("/")) return service;
+  const path = service.split("/");
+  const label = providerLabel(path.pop() ?? "");
+  return `${path.join("/")} · ${label}`;
+}
+
+function modelDisplayParts(model: ClientAgentModelOption) {
+  const parts = splitServiceName(model.provider, model.name);
+  if (model.provider !== "acp") return parts;
+  const route = model.id.split("/", 3);
+  const provider = route.length === 3 ? route[1] : undefined;
+  const nameParts = parts.name.split("/");
+  if (nameParts.length > 1 && (!provider || provider === nameParts[0])) nameParts.shift();
+  return {
+    service: provider ? [parts.service, provider].join("/") : parts.service,
+    name: nameParts.join("/"),
+  };
 }
 
 function openRouterLab(id: string): string {
@@ -93,6 +120,22 @@ export function splitServiceName(provider: string, fullName: string): { service:
   return separator < 0
     ? { service: "", name: fullName }
     : { service: fullName.slice(0, separator), name: fullName.slice(separator + 1) };
+}
+
+const HERMES_CUSTOM_PREFIX = "custom:";
+
+function hermesCustomProvider(id: string, name: string): string | undefined {
+  if (!id.startsWith(HERMES_CUSTOM_PREFIX) || name.includes(" · ")) return undefined;
+  if (id === `${HERMES_CUSTOM_PREFIX}${name}`) return "custom";
+  const suffix = `:${name}`;
+  if (!id.endsWith(suffix)) return undefined;
+  return id.slice(HERMES_CUSTOM_PREFIX.length, id.length - suffix.length) || undefined;
+}
+
+function withoutAddedModelId(id: string, name: string): string {
+  const addedId = ` (${id})`;
+  const start = name.lastIndexOf(addedId);
+  return start > 0 && /^(?: \d+)?$/.test(name.slice(start + addedId.length)) ? name.slice(0, start) : name;
 }
 
 function modelTier(model: PickerModel): 0 | 1 {
@@ -145,7 +188,7 @@ function effortRank(reasoning: string): number {
 }
 
 function effortName(reasoning: string, t: AppTranslate): string {
-  const label = EFFORT_LABELS[reasoning];
+  const label = isReasoningEffort(reasoning) ? REASONING_LABEL[reasoning] : undefined;
   if (label) return t(label);
   return reasoning.charAt(0).toUpperCase() + reasoning.slice(1);
 }
@@ -164,10 +207,8 @@ export function pickerModels(
     const match = /^(.*)\/(none|minimal|low|medium|high|xhigh|max|ultra)$/.exec(model.id);
     const [, baseId, effort] = match ?? [];
     const base = baseId === undefined ? undefined : byId.get(baseId);
-    if (!base || effort === undefined || model.name !== `${base.name} (${effort})`) continue;
-    const label = EFFORT_LABELS[effort];
-    const name = label ? t(label) : effort.charAt(0).toUpperCase() + effort.slice(1);
-    variants.set(base.id, [...(variants.get(base.id) ?? []), { id: model.id, name }]);
+    if (!base || !isReasoningEffort(effort) || model.name !== `${base.name} (${effort})`) continue;
+    variants.set(base.id, [...(variants.get(base.id) ?? []), { id: model.id, name: t(REASONING_LABEL[effort]) }]);
     variantIds.add(model.id);
   }
   // Fork: Cursor lists each reasoning level as its own id (`base[..,reasoning=high,..]`), so the
@@ -197,6 +238,7 @@ export function pickerModels(
       .filter((endpoint) => (endpoint.harness ?? DEFAULT_CUSTOM_PROVIDER_HARNESS) === "pi")
       .map((endpoint) => [endpoint.id, endpoint.name]),
   );
+  const hermesRows = new Set(options.filter((model) => model.provider === "hermes").map((model) => model.name));
   return options
     .filter((model) => !variantIds.has(model.id))
     .flatMap((model) => {
@@ -215,16 +257,7 @@ export function pickerModels(
           variants: [],
         };
       }
-      let { service, name } = splitServiceName(model.provider, model.name);
-      if (model.provider === "acp") {
-        const idSeparator = model.id.indexOf("/");
-        const innerId = idSeparator < 0 ? "" : model.id.slice(idSeparator + 1);
-        const providerEnd = innerId.indexOf("/");
-        const provider = providerEnd < 0 ? "" : innerId.slice(0, providerEnd);
-        if (provider) service = `${service}/${provider}`;
-        const inner = name.indexOf("/");
-        if (inner >= 0 && (!provider || name.slice(0, inner) === provider)) name = name.slice(inner + 1);
-      }
+      let { service, name } = modelDisplayParts(model);
       let piEndpointModel = false;
       if (model.provider === "pi") {
         const separator = model.id.indexOf("/");
@@ -232,6 +265,8 @@ export function pickerModels(
         if (endpoint) {
           service = endpoint;
           piEndpointModel = true;
+        } else if (separator > 0) {
+          service = providerLabel(model.id.slice(0, separator));
         }
       }
       if (model.provider === "openrouter") {
@@ -239,19 +274,30 @@ export function pickerModels(
         service = labNames.get(lab) ?? providerLabel(lab);
         if (name.startsWith(`${service}: `)) name = name.slice(service.length + 2);
       }
+      let group: string | undefined;
       if (model.provider === "hermes") {
-        const provider = name.indexOf(" Â· ");
+        const provider = name.indexOf(" · ");
+        const bareName = withoutAddedModelId(model.id, name);
+        const customProvider = hermesCustomProvider(model.id, bareName);
         if (provider > 0) {
           service = name.slice(0, provider);
           name = name.slice(provider + 3);
+        } else if (customProvider) {
+          service = customProvider === "custom" ? t("provider.picker.custom") : providerLabel(customProvider);
+          group = `${HERMES_CUSTOM_PREFIX}${customProvider}`;
+          const row = `${service} · ${bareName}`;
+          name = hermesRows.has(row) ? `${bareName} (${model.id})` : bareName;
+          hermesRows.add(row);
         }
       }
-      name = name.replace(/^[\s:â€“â€”-]+/, "") || model.id;
+      const firstCharacter = name.search(/[^\s:–—-]/);
+      name = firstCharacter < 0 ? model.id : name.slice(firstCharacter);
       return {
         id: model.id,
         provider: model.provider,
         name,
         service,
+        ...(group ? { group } : {}),
         free:
           (model.provider === "opencode" && isFreeOpencodeModel(model.id, name)) ||
           (model.provider === "openrouter" && model.id.endsWith(":free")) ||
@@ -271,11 +317,11 @@ export function groupPickerModels(models: PickerModel[], search: string): Picker
   const tiers = new Map<string, number>();
   for (const model of models) {
     if (!`${model.service} ${model.name}`.toLowerCase().includes(query)) continue;
-    const name = model.provider === "acp" ? groupLabel(model.service) : model.service;
-    const group = groups.get(model.service) ?? { name, models: [] };
-    group.models.push(model);
-    groups.set(model.service, group);
-    tiers.set(model.service, Math.min(tiers.get(model.service) ?? modelTier(model), modelTier(model)));
+    const key = model.group ?? model.service;
+    const group = groups.get(key);
+    if (group) group.models.push(model);
+    else groups.set(key, { name: modelGroupName(model), models: [model] });
+    tiers.set(key, Math.min(tiers.get(key) ?? modelTier(model), modelTier(model)));
   }
   for (const group of groups.values()) group.models.sort((left, right) => modelTier(left) - modelTier(right));
   return [...groups.entries()]
@@ -343,10 +389,9 @@ export function providerOffersModels(
   status: AgentStatus,
   models: readonly ClientAgentModelOption[],
   provider: AgentProviderId,
-  runtime?: ProviderRuntimeStatus,
 ): boolean {
   return (
     !providerTurnedOff(status, provider) &&
-    providerUsable(providerAvailability(status, models, provider, currentText().t), runtime)
+    providerUsable(providerAvailability(status, models, provider, currentText().t))
   );
 }

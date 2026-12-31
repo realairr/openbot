@@ -7,16 +7,15 @@ export const messages = {
   "composer.feedbackFix.body":
     "Correzione della segnalazione #{number}. Invia la richiesta, oppure annulla per lasciare la segnalazione com'è.",
   "composer.feedbackFix.cancel": "Annulla",
-  "composer.browserTab.opened": "{name} ha aperto {title} nel browser.",
-  "composer.browserTab.openedMany": {
-    one: "{name} ha aperto {count} pagina nel browser.",
-    other: "{name} ha aperto {count} pagine nel browser.",
-  },
-  "composer.browserTab.open": "Apri pagina",
-  "composer.browserTab.hide": "Nascondi",
   "composer.providerWait.offlineTitle": "Nessuna connessione a Internet",
   "composer.providerWait.offline": "{provider} non può rispondere finché questo computer non torna online.",
   "composer.providerWait.silent": "{provider} non invia nulla da {duration}.",
+  "composer.providerWait.noAnswerTitle": "Ancora nessuna risposta",
+  "composer.providerWait.noAnswerRetry":
+    "{provider} non invia nulla da alcuni minuti. Riprova interrompe questo turno e invia di nuovo il tuo messaggio.",
+  "composer.providerWait.noAnswerWorked":
+    "{provider} non invia nulla da alcuni minuti. Non è possibile riprovare perché l’agente potrebbe aver già svolto parte del lavoro. Attendi o interrompilo.",
+  "composer.providerWait.stop": "Interrompi",
   "composer.notice.dismiss": "Chiudi l’errore",
   "composer.signIn.title": "Serve l’accesso",
   "composer.signIn.body": "Per inviare messaggi, accedi a {provider}.",
@@ -45,6 +44,10 @@ export const messages = {
   "composer.usageLimit.creditsResets":
     "Hai usato tutto il limite del piano {provider}. I tuoi agenti usano i tuoi crediti finché non si azzera {reset}.",
   "composer.usageLimit.creditsTitle": "Uso dei crediti",
+  "composer.usageLimit.groupResets":
+    "Hai esaurito tutto il tuo limite di {provider} per {group}. Si reimposta {reset}.",
+  "composer.usageLimit.groupSelectModel":
+    "Hai esaurito tutto il tuo limite di {provider} per {group}. Seleziona un altro modello per continuare.",
   "composer.usageLimit.resets": "Hai esaurito tutto il tuo limite di {provider}. Si reimposta {reset}.",
   "composer.usageLimit.selectModel":
     "Hai esaurito tutto il tuo limite di {provider}. Seleziona un altro modello per continuare.",
@@ -78,17 +81,23 @@ export const messages = {
   "composer.token.unavailableMcp": "Server MCP {name} non disponibile",
   "composer.voice.stop": "Ferma la registrazione vocale",
   "composer.voice.cancel": "Scarta la registrazione vocale",
+  "composer.voice.cancelStart": "Annulla l’input vocale",
   "composer.voice.preparing": "Scaricamento del modello vocale",
   "composer.voice.starting": "Avvio della registrazione vocale",
   "composer.voice.requesting": "Richiesta dell’accesso al microfono",
   "composer.voice.transcribing": "Trascrizione del prompt vocale in corso",
+  "composer.voice.transcribingPlaceholder": "Trascrizione della registrazione…",
+  "composer.voice.textAfterStop": "Il testo compare qui quando interrompi la registrazione.",
   "composer.voice.start": "Crea un prompt a voce",
   "composer.voice.blocked":
     "L’accesso al microfono è bloccato. Consenti a OpenBot di usare il microfono nelle impostazioni di sistema.",
-  "composer.voice.noMicrophone": "Non c’è nessun microfono disponibile.",
+  "composer.voice.noMicrophone":
+    "OpenBot non ha trovato nessun microfono. Collegane uno e selezionalo nelle impostazioni audio. Se funziona in altre app, consenti OpenBot nel tuo software di sicurezza, poi riprova.",
   "composer.voice.startFailed": "OpenBot non ha potuto avviare la registrazione vocale.",
   "composer.voice.microphoneUnavailable":
     "OpenBot non è riuscito ad aprire il microfono. Chiudi le altre app che lo usano, verifica che sia collegato e consentito nelle impostazioni di sistema, poi riprova.",
+  "composer.voice.microphoneDidNotStart":
+    "Il microfono non si è avviato. Chiudi le altre app che usano il microfono o modificano l’audio di questo computer, poi riprova.",
   "composer.voice.transcribeFailed": "OpenBot non ha potuto trascrivere questa registrazione.",
   "composer.reply.toYou": "In risposta al tuo messaggio",
   "composer.reply.toAgent": "Risposta all’agente",
@@ -96,8 +105,11 @@ export const messages = {
   "composer.reply.cancel": "Annulla la risposta",
   "composer.attachment.remove": "Rimuovi l’allegato {name}",
   "composer.attachment.adding": "Aggiunta di {name}",
+  "composer.attachment.missing": "Non più disponibile. Allegalo di nuovo.",
+  "composer.attachment.attachAgain": "Allega di nuovo {name}",
   "composer.placeholder.hostSetup": "Per iniziare, completa la configurazione del provider sul tuo host",
   "composer.placeholder.connectHost": "Per iniziare, connettiti al tuo host",
+  "composer.placeholder.sendLater": "Scrivi un messaggio. Verrà inviato quando {server} tornerà",
   "composer.placeholder.hostSleeping": "Questo server è in stop. Premi un tasto o fai clic per riattivarlo",
   "composer.placeholder.hostWaking": "Sto riattivando il server…",
   "composer.placeholder.cliSetup": "Completa la configurazione della CLI dell’agente per iniziare",
@@ -110,11 +122,13 @@ export const messages = {
   "composer.suggestion.description": "Messaggio suggerito: {text}. Premi Tab per usarlo o Esc per rimuoverlo.",
   "composer.add.label": "Inserisci nel prompt",
   "composer.add.files": "Allega file",
+  "composer.add.tooltip": "Allega file e altro",
   "composer.add.teach": "Insegna un’attività",
   "composer.add.skill": "Utilizza una skill",
   "composer.upload.cancel": "Annulla il caricamento",
   "composer.upload.uploading": "Caricamento di {name}",
   "composer.upload.progress": "{sent} di {total}",
+  "composer.upload.stalled": "Nessun progresso. Verifica la rete.",
   "composer.upload.failed": "Caricamento non riuscito",
   "composer.upload.retry": "Riprova {name}",
   "composer.voice.progress": "Download del modello vocale: {progress}%",
@@ -124,9 +138,22 @@ export const messages = {
     "La registrazione si è fermata al limite di 10 minuti. Quello che hai detto è nel messaggio.",
   "composer.voice.microphoneStopped":
     "Il microfono si è fermato. Quello che hai detto fino a quel momento è nel messaggio.",
+  "composer.voice.leftChat":
+    "La registrazione si è fermata perché hai lasciato il messaggio che stavi dettando. Quello che hai detto è in quel messaggio.",
+  "composer.voice.stopped.limit": "La registrazione si è fermata al limite di 10 minuti.",
+  "composer.voice.stopped.microphone": "Il microfono si è fermato.",
+  "composer.voice.stopped.left": "La registrazione si è fermata perché hai lasciato il messaggio che stavi dettando.",
   "composer.voice.languageNotice":
-    "La dettatura riconosce da sola la lingua, tra 25 lingue europee come l’inglese. Per un’altra lingua, o se le tue parole escono nella lingua sbagliata, usa un modello più grande ({size}). Il testo appare poi dopo lo stop.",
+    "La dettatura installa l’inglese e la lingua scelta per impostazione predefinita. Seleziona un’altra lingua per installare il suo piccolo pacchetto ({size}) tra 65 lingue, oppure passa a un modello più grande per altre lingue.",
   "composer.voice.languageNotice.action": "Parlo un’altra lingua",
+  "composer.voice.liveLanguageNotice":
+    "Se la voce dal vivo ha scritto le tue parole nella lingua sbagliata, scegli la lingua che parli. La prossima chiamata se la aspetterà.",
+  "composer.voice.gptLiveNotice":
+    "Questa conversazione vocale usa la voce di questo computer. La voce dal vivo di GPT può parlare con te in tempo reale con il tuo accesso a ChatGPT. La tua voce, le tue richieste e le risposte dell'agente vanno allora a OpenAI.",
+  "composer.voice.gptLiveNotice.server":
+    "La voce dal vivo di GPT è disattivata. Parla con te in tempo reale con l'accesso a ChatGPT del server. La tua voce, le tue richieste e le risposte dell'agente vanno a OpenAI.",
+  "composer.voice.gptLiveNotice.action": "Usa la voce dal vivo di GPT",
+  "composer.voice.gptLiveNotice.saved": "La voce dal vivo di GPT è attiva. Parte dalla prossima conversazione vocale.",
   "composer.send.saveQueued": "Salva il messaggio in coda",
   "composer.send.voice": "Invia il messaggio vocale",
   "composer.send.message": "Invia il messaggio",
@@ -145,6 +172,7 @@ export const messages = {
   "composer.error.editEnded": "La modifica in coda è conclusa.",
   "composer.error.keepAttachments": "Impossibile conservare questi allegati con la modifica.",
   "composer.error.attachmentLimit": "Il limite è di {limit} file allegati.",
+  "composer.error.folderNotAttached": "Non puoi allegare cartelle: {name}. Allega i file contenuti nella cartella.",
   "composer.error.queuedUnavailable": "Il messaggio in coda non è più disponibile.",
   "composer.error.holdQueued": "Impossibile trattenere il messaggio in coda per la modifica.",
   "composer.error.cancelEdit": "La modifica della coda non è stata annullata. Riprova.",
@@ -159,6 +187,9 @@ export const messages = {
   "composer.voice.prepareFailed": "Il modello vocale non è stato preparato. Riprova.",
   "composer.voice.noSpeechRecorded": "Nessuna voce registrata.",
   "composer.voice.noSpeechDetected": "Nessuna voce rilevata.",
+  "composer.voice.otherLanguageOffer":
+    "La dettatura installa l’inglese e la lingua scelta per impostazione predefinita. Se hai parlato un’altra lingua, selezionala per installare il suo pacchetto ({size}).",
+  "composer.voice.transcriptTooShort": "È stata trascritta solo una piccola parte di questa registrazione.",
   "composer.voice.silentMicrophone": "Il microfono «{microphone}» non ha inviato alcun suono.",
   "composer.voice.silentMicrophoneUnnamed": "Il microfono non ha inviato alcun suono.",
   "composer.voice.silentMicrophoneHelp.mac":
@@ -166,6 +197,7 @@ export const messages = {
   "composer.voice.silentMicrophoneHelp.windows": "Apri Impostazioni → Sistema → Audio e scegli il microfono in Input.",
   "composer.voice.silentMicrophoneHelp.linux":
     "Apri le impostazioni audio del computer e scegli il microfono come dispositivo di ingresso.",
+  "composer.voice.dictationFailed": "Impossibile avviare la dettatura.",
   "composer.voice.readFailed": "Impossibile leggere la risposta ad alta voce.",
   "composer.voice.languageUnsupported":
     "Impossibile leggere la risposta ad alta voce. Questa lingua non è ancora disponibile.",

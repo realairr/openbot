@@ -49,12 +49,23 @@ test("uses the 300,000-token cap for large windows and preserves the smaller-win
     respondError: () => {},
   });
   const compaction = new ContextCompaction({
-    store: { list: () => [agent], database: { activeProviderSession: () => null } },
+    store: {
+      list: () => [agent],
+      get: () => agent,
+      database: {
+        activeProviderSession: () => null,
+        activeThreadContextUsage: () => new Map(),
+        activeProviderExternalSessionIds: () => ({
+          byThreadProvider: new Map<string, string>(),
+          activeThreads: new Set<string>(),
+        }),
+      },
+    },
     providers: {
       isReady: () => true,
-      clientFor: () => client,
       clientForAgent: () => client,
       listModels: () => [],
+      lastCompactionMode: () => undefined,
     },
     emitError: () => {},
     scheduleDrain: () => {
@@ -63,6 +74,14 @@ test("uses the 300,000-token cap for large windows and preserves the smaller-win
     rotateSession: () => Effect.succeed(null),
     loadSession: () => Effect.succeed(true),
     rotatesSession: () => false,
+    threadAgent: (value) => value,
+    adoptPreparedSession: () => Effect.succeed(null),
+    runningCompactionMode: () => "events",
+    changed: () => {},
+    compacted: () => {},
+    reported: () => {},
+    saveUsage: () => {},
+    compactBeforeCacheExpiry: () => {},
     isStopping: () => false,
   });
   const observe = (threadId: string, totalTokens: number, modelContextWindow: number) =>

@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, openSync, readdirSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Schema } from "effect";
+import { electronPath, until as waitForProbe } from "./desktop-probe";
 import { withoutElectronRuntimeFlags } from "./electron-spawn-env";
+import { linuxProcessTree } from "./linux-process-tree";
 
 export const ROOT = resolve(import.meta.dirname, "..");
 export const GNOME = (process.env.XDG_CURRENT_DESKTOP ?? "").split(":").includes("GNOME");
@@ -103,6 +105,7 @@ export function buildHarness(source: string, name: string): string {
     "--target=node",
     "--format=cjs",
     "--external=electron",
+    "--external=x11",
     "--define=__dirname=__bundleDirectory",
     '--banner=var __bundleDirectory = require("node:path").dirname(__filename);',
     `--outfile=${bundle}`,
@@ -128,18 +131,9 @@ export function startHarness<Command extends { op: string }>(
   bundle: string,
   mode: "app" | "server" | "wayland" = "app",
 ): Harness<Command> {
-  const electronPath = process.env.ELECTRON_OVERRIDE_DIST_PATH
-    ? join(process.env.ELECTRON_OVERRIDE_DIST_PATH, "electron")
-    : join(
-        ROOT,
-        "node_modules",
-        "electron",
-        "dist",
-        readFileSync(join(ROOT, "node_modules", "electron", "path.txt"), "utf8").trim(),
-      );
   const log = openSync(join(session.out, `electron-${mode}.log`), "w");
   const child = spawn(
-    electronPath,
+    electronPath(),
     [
       bundle,
       `--user-data-dir=${join(session.root, `user-data-${mode}`)}`,
@@ -393,6 +387,7 @@ function placedByWindowManager(properties: string): boolean {
   return (
     /_NET_WM_WINDOW_TYPE_DOCK/u.test(properties) &&
     /_NET_WM_STATE_ABOVE/u.test(properties) &&
+    /_NET_WM_STATE_SKIP_TASKBAR/u.test(properties) &&
     (/_NET_WM_STATE_STICKY/u.test(properties) || /_NET_WM_DESKTOP\(CARDINAL\) = 4294967295/u.test(properties))
   );
 }
@@ -408,6 +403,7 @@ export async function windowManagerProperties(session: Session, xid: number): Pr
   }
   assert.match(properties, /_NET_WM_WINDOW_TYPE_DOCK/u, "the window is a DOCK window");
   assert.match(properties, /_NET_WM_STATE_ABOVE/u, "the window is above other windows");
+  assert.match(properties, /_NET_WM_STATE_SKIP_TASKBAR/u, "the window is not on the taskbar");
   assert.ok(
     /_NET_WM_STATE_STICKY/u.test(properties) || /_NET_WM_DESKTOP\(CARDINAL\) = 4294967295/u.test(properties),
     "the window is on all workspaces",
@@ -470,28 +466,13 @@ export async function cpuOf(
 }
 
 function ticksByProcess(rootPid: number): Map<number, { ticks: number; type: string }> {
-  const parents = new Map<number, number>();
-  const ticks = new Map<number, number>();
-  for (const entry of readdirSync("/proc")) {
-    const pid = Number(entry);
-    if (!Number.isInteger(pid)) continue;
-    try {
-      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-      const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-      parents.set(pid, Number(fields[1]));
-      ticks.set(pid, Number(fields[11]) + Number(fields[12]));
-    } catch {}
-  }
   const result = new Map<number, { ticks: number; type: string }>();
-  for (const pid of ticks.keys()) {
-    let parent: number | undefined = pid;
-    while (parent !== undefined && parent !== rootPid && parent > 1) parent = parents.get(parent);
-    if (parent !== rootPid) continue;
+  for (const { pid, ticks } of linuxProcessTree(rootPid)) {
     let type = "main";
     try {
       type = /--type=([a-z-]+)/u.exec(readFileSync(`/proc/${pid}/cmdline`, "utf8"))?.[1] ?? "main";
     } catch {}
-    result.set(pid, { ticks: ticks.get(pid) ?? 0, type });
+    result.set(pid, { ticks, type });
   }
   return result;
 }
@@ -514,19 +495,15 @@ export async function firstClick(
 }
 
 export function once(child: ChildProcess): Promise<number | null> {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(child.exitCode);
-  return new Promise((done) => child.once("exit", (code) => done(code)));
+  return new Promise((resolve) => {
+    if (child.signalCode === null && child.exitCode === null) child.once("exit", resolve);
+    else resolve(child.exitCode);
+  });
 }
 
 export async function until<T>(
   read: () => T | undefined | false | Promise<T | undefined | false>,
   what: string,
 ): Promise<T> {
-  const deadline = Date.now() + STATE_TIMEOUT_MS;
-  for (;;) {
-    const value = await read();
-    if (value !== undefined && value !== false) return value;
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for: ${what}`);
-    await sleep(100);
-  }
+  return waitForProbe(read, what, STATE_TIMEOUT_MS);
 }

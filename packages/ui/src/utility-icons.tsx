@@ -95,8 +95,20 @@ export const Waypoints = /*#__PURE__*/ interfaceIcon("waypoints", () => drawIcon
 
 export const Webhook = /*#__PURE__*/ interfaceIcon("webhook", () => drawIcon(shapes.Webhook));
 
-export const Leaf = /*#__PURE__*/ interfaceIcon("leaf", () => drawIcon(shapes.Leaf));
-
 export const Terminal = /*#__PURE__*/ interfaceIcon("terminal", () => drawIcon(shapes.Terminal));
 
 export const Wrench = /*#__PURE__*/ interfaceIcon("wrench", () => drawIcon(shapes.Wrench));
+
+export const Calculator = /*#__PURE__*/ interfaceIcon("calculator", () => drawIcon(shapes.Calculator));
+
+export const Car = /*#__PURE__*/ interfaceIcon("car", () => drawIcon(shapes.Car));
+
+export const Gamepad = /*#__PURE__*/ interfaceIcon("gamepad", () => drawIcon(shapes.Gamepad));
+
+export const Leaf = /*#__PURE__*/ interfaceIcon("leaf", () => drawIcon(shapes.Leaf));
+
+export const PawPrint = /*#__PURE__*/ interfaceIcon("paw-print", () => drawIcon(shapes.PawPrint));
+
+export const Rocket = /*#__PURE__*/ interfaceIcon("rocket", () => drawIcon(shapes.Rocket));
+
+export const Trophy = /*#__PURE__*/ interfaceIcon("trophy", () => drawIcon(shapes.Trophy));

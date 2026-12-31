@@ -31,6 +31,8 @@ const ADMIN_ONLY_REMOTE_AGENT_SETTINGS: ReadonlySet<AgentSettingLinkId> = new Se
   "agent.browser-profile",
   "agent.starts-new-chats",
   "agent.plan-card",
+  "agent.auto-continue",
+  "agent.compaction-size",
   "agent.builtin-memory",
   "agent.backup-models",
 ]);
@@ -103,11 +105,28 @@ function SettingRowChatCard(props: SettingLinkChatCardProps) {
     if (settingId === "credits.explainer") return { title: "", path: [], open: undefined, note: undefined };
     const target = appSettingLinkTarget(settingId, platform.appInfo()?.platform);
     const open = props.appSettingOpener?.(settingId);
+    if (settingId === "general.analytics" && view.props.runtime)
+      return {
+        title: t(target.row),
+        path: [t("app.rail.settings"), t("webClient.settings.preferences.title")],
+        open,
+        note: undefined,
+      };
+    if (settingId === "proactivity.enabled") {
+      const state = view.props.server?.state;
+      const tooOld = !open && (state === "online" || state === "incompatible");
+      return {
+        title: t(target.row),
+        path: [t("app.settingsPage.title")],
+        open,
+        note: tooOld ? t("followUps.updateServer") : undefined,
+      };
+    }
     return {
       title: t(target.row),
       path: [t("app.settingsPage.title"), t(navItem(target.tab).titleKey)],
       open,
-      note: props.appSettingOpener ? undefined : t("chat.settingLink.desktopOnly"),
+      note: open || !view.props.runtime ? undefined : t("chat.settingLink.desktopOnly"),
     };
   };
   return <SettingLinkCard title={card().title} path={card().path} onOpen={card().open} note={card().note} />;

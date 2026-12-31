@@ -1,10 +1,10 @@
 import {
+  AUTOMATIC_VOICE_LANGUAGE,
   cloudSpeechModel,
   DEFAULT_SPEECH_SETTINGS,
   DEFAULT_VOICE_SETTINGS,
   type DictationKeyProvider,
   ELEVENLABS_VOICE_MODEL_ID,
-  type GeminiLiveEvent,
   isLocalVoiceModelId,
   type OpenBotDesktopApi,
   SPEECH_MODEL_ID,
@@ -22,6 +22,7 @@ import {
   type VoiceSettings,
   type VoiceStreamTranscript,
 } from "@openbot/contracts/ipc";
+import { TINYASR_DEFAULT_PACK_ID, tinyAsrPacksForLanguages } from "@openbot/contracts/tinyasr-models";
 import { sourceText } from "@openbot/i18n/source";
 import { clone, type Listener, type MockRuntime } from "./mock-support";
 
@@ -29,20 +30,20 @@ export interface MockVoiceOptions {
   voiceModelsReady?: readonly VoiceModelId[];
   voiceSettings?: VoiceSettings;
   speechModelReady?: boolean;
-  xaiKeySaved?: boolean;
   speechSettings?: SpeechSettings;
-  voiceServer?: VoiceServerSettings | null;
 }
 
 const MOCK_SERVER_MODELS: VoiceServerModels = {
   transcription: ["Systran/faster-whisper-large-v3", "Systran/faster-distil-whisper-small.en"],
   speech: ["speaches-ai/Kokoro-82M-v1.0-ONNX"],
+  other: [],
   voices: ["af_heart", "af_sky", "am_adam", "bm_george"],
 };
 
 const MOCK_SPEECH_ONLY_MODELS: VoiceServerModels = {
   transcription: [],
   speech: ["kokoro"],
+  other: [],
   voices: ["af_heart", "af_bella", "am_michael", "bf_emma"],
 };
 
@@ -57,9 +58,21 @@ function probeMockServer(address: string, apiKey: string | null): VoiceServerPro
 const MOCK_SPEECH_SAMPLE_RATE = 44_100;
 
 export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: MockRuntime) {
-  const ready = new Set(options.voiceModelsReady ?? ["parakeet-tdt-0.6b-v3"]);
+  const ready = new Set(options.voiceModelsReady ?? ["tinyasr", "parakeet-tdt-0.6b-v3"]);
   let settings: VoiceSettings = clone(options.voiceSettings ?? DEFAULT_VOICE_SETTINGS);
   let saved = options.voiceSettings !== undefined;
+  const requiredTinyAsrPackIds = () => {
+    const languages = [
+      "en",
+      ...(settings.preferredLanguages ?? []),
+      ...(settings.language !== AUTOMATIC_VOICE_LANGUAGE ? [settings.language] : []),
+    ];
+    return tinyAsrPacksForLanguages(languages).map((pack) => pack.id);
+  };
+  const tinyAsrPacks = new Set<string>(ready.has("tinyasr") ? requiredTinyAsrPackIds() : []);
+  const syncTinyAsrPacks = () => {
+    for (const packId of requiredTinyAsrPackIds()) tinyAsrPacks.add(packId);
+  };
   const statuses = new Map<VoiceModelId, VoiceModelStatus>(
     VOICE_MODEL_IDS.map((modelId) => [
       modelId,
@@ -77,13 +90,12 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
     : { modelId: SPEECH_MODEL_ID, phase: "missing", progress: null, message: null };
   const speechListeners = new Set<Listener<SpeechModelStatus>>();
   let speechTransfer: { settle: (status: SpeechModelStatus) => void } | null = null;
-  let server: VoiceServerSettings | null = clone(options.voiceServer ?? null);
+  let server: VoiceServerSettings | null = null;
   const serverListeners = new Set<Listener<VoiceServerSettings | null>>();
   const liveListeners = new Set<Listener<VoiceLiveEvent>>();
   const liveAnswerers = new Map<string, RTCPeerConnection>();
-  const geminiListeners = new Set<Listener<GeminiLiveEvent>>();
   let geminiKeySaved = false;
-  let xaiKeySaved = options.xaiKeySaved ?? false;
+  let xaiKeySaved = false;
   const keySaved = (provider: SpeechKeyProvider) =>
     provider === "xai" ? xaiKeySaved : ready.has(ELEVENLABS_VOICE_MODEL_ID);
   const speechStatus = (): SpeechModelStatus => {
@@ -130,7 +142,9 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
   const download = (modelId: VoiceModelId) =>
     new Promise<VoiceModelStatus>((resolve) => {
       const current = status(modelId);
-      if (current.phase === "ready" || !isLocalVoiceModelId(modelId)) return resolve(current);
+      const missingTinyAsrPack =
+        modelId === "tinyasr" && requiredTinyAsrPackIds().some((packId) => !tinyAsrPacks.has(packId));
+      if ((current.phase === "ready" && !missingTinyAsrPack) || !isLocalVoiceModelId(modelId)) return resolve(current);
       const transfer = { settle: resolve };
       transfers.set(modelId, transfer);
       setStatus({ modelId, phase: "downloading", progress: 0, message: null });
@@ -138,6 +152,7 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
         if (transfers.get(modelId) !== transfer) return;
         if (progress >= 100) {
           transfers.delete(modelId);
+          if (modelId === "tinyasr") syncTinyAsrPacks();
           setStatus({ modelId, phase: "ready", progress: 100, message: null });
           return resolve(status(modelId));
         }
@@ -165,6 +180,9 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
     getModelStatus: async () => status(settings.modelId),
     getModelStatuses: async () => VOICE_MODEL_IDS.map(status),
     prepareModel: () => download(settings.modelId),
+    ensureDefaultModel: async () => {
+      if (settings.modelId === "tinyasr") void download("tinyasr");
+    },
     downloadModel: ({ modelId }) => download(modelId),
     cancelModelDownload: async ({ modelId }) => {
       const transfer = transfers.get(modelId);
@@ -178,8 +196,14 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
       if (!isLocalVoiceModelId(modelId)) throw new Error("A cloud model has no files to remove.");
       transfers.get(modelId)?.settle({ modelId, phase: "missing", progress: null, message: null });
       transfers.delete(modelId);
+      if (modelId === "tinyasr") tinyAsrPacks.clear();
       setStatus({ modelId, phase: "missing", progress: null, message: null });
       return status(modelId);
+    },
+    getTinyAsrPacks: async () => [...tinyAsrPacks],
+    removeTinyAsrPack: async ({ packId }) => {
+      if (packId !== TINYASR_DEFAULT_PACK_ID) tinyAsrPacks.delete(packId);
+      return [...tinyAsrPacks];
     },
     getSettings: async () => ({ ...clone(settings), saved }),
     setSettings: async (next) => {
@@ -187,7 +211,10 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
       saved = true;
       return clone(settings);
     },
+    predictTurnEnd: async () => 0.95,
+    detectSpeech: async () => true,
     transcribe: async () => ({ text: "Mock voice transcript" }),
+    hasSpeech: async () => true,
     setApiKey: async ({ provider, key }) => {
       setDictationKey(provider, key);
       announceSpeech();
@@ -300,6 +327,7 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
     stopLive: async ({ sessionId }) => {
       liveAnswerers.get(sessionId)?.close();
       liveAnswerers.delete(sessionId);
+      return undefined;
     },
     onLiveEvent: (listener) => {
       liveListeners.add(listener);
@@ -315,10 +343,7 @@ export function createMockVoice(options: MockVoiceOptions, { emit, schedule }: M
     },
     askGeminiLive: async () => undefined,
     stopGeminiLive: async () => undefined,
-    onGeminiLiveEvent: (listener) => {
-      geminiListeners.add(listener);
-      return () => geminiListeners.delete(listener);
-    },
+    onGeminiLiveEvent: () => () => undefined,
   };
   return { voice };
 }

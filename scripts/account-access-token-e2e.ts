@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { redactPostText, redactText } from "@openbot/logging";
@@ -13,6 +11,8 @@ import { RemoteTeamDirectoryClient } from "@openbot/team-client/remote-directory
 import { Effect } from "effect";
 import { runCauseEffect } from "../src/backend/effect-boundary";
 import { CentralAuthManager } from "../src/main/central-auth-manager";
+import { startAccountServer } from "./account-server";
+import { type E2eCheck, makeRecord } from "./e2e-report";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const OUT = join(ROOT, ".openbot-build", "account-access-token");
@@ -40,7 +40,7 @@ interface ServiceLog {
 }
 
 interface ServiceControl {
-  mode?: "present" | "missing" | "failing";
+  mode?: "present" | "missing" | "failing" | "busy";
   expireNextAccess?: boolean;
   refuseNextAccess?: boolean;
   clock?: number | null;
@@ -55,10 +55,8 @@ interface FakeAccountService {
   stop(): void;
 }
 
-const checks: { name: string; passed: boolean; detail?: unknown }[] = [];
-function check(name: string, passed: boolean, detail?: unknown) {
-  checks.push({ name, passed, ...(detail === undefined ? {} : { detail }) });
-}
+const checks: E2eCheck[] = [];
+const check = makeRecord(checks);
 
 const services: FakeAccountService[] = [];
 
@@ -79,32 +77,14 @@ function isMobileAccountFetchModule(value: unknown): value is MobileAccountFetch
   );
 }
 
-function mobileAccountFetchModule(value: unknown): MobileAccountFetchModule {
-  assert.ok(isMobileAccountFetchModule(value), "The mobile account fetch module has no expected exports.");
-  return value;
-}
-
 async function loadMobileAccountFetch(): Promise<MobileAccountFetchModule> {
-  return mobileAccountFetchModule(await import(pathToFileURL(MOBILE_ACCOUNT_FETCH).href));
-}
-
-function spawnServer(): Promise<{ child: ChildProcess; port: number }> {
-  const child = spawn(process.execPath, [SERVER], { stdio: ["ignore", "pipe", "inherit"] });
-  return new Promise((resolvePort, reject) => {
-    const timer = setTimeout(() => reject(new Error("The account server did not start.")), START_LIMIT_MS);
-    child.once("exit", (code) => reject(new Error(`The account server stopped with code ${code}.`)));
-    if (!child.stdout) return reject(new Error("The account server has no output."));
-    createInterface({ input: child.stdout }).once("line", (line) => {
-      clearTimeout(timer);
-      const port = Number(JSON.parse(line).port);
-      if (!Number.isInteger(port)) return reject(new Error("The account server has no port."));
-      resolvePort({ child, port });
-    });
-  });
+  const module = await import(pathToFileURL(MOBILE_ACCOUNT_FETCH).href);
+  assert.ok(isMobileAccountFetchModule(module), "The mobile account fetch module has no expected exports.");
+  return module;
 }
 
 async function startService(initial: ServiceControl): Promise<FakeAccountService> {
-  const { child, port } = await spawnServer();
+  const { child, port } = await startAccountServer(SERVER, [], START_LIMIT_MS);
   const url = `http://127.0.0.1:${port}`;
   const service: FakeAccountService = {
     url,
@@ -164,23 +144,6 @@ function sameShape(sent: readonly SentRequest[], expected: readonly string[]): b
   return JSON.stringify(shapeOf(sent)) === JSON.stringify(expected);
 }
 
-function d1Summary(sent: readonly SentRequest[]) {
-  const byType: Record<string, { requests: number; d1Reads: number; d1Writes: number; bearer: BearerKind[] }> = {};
-  for (const entry of sent) {
-    const type = `${entry.method} ${entry.path.split("?")[0]}`;
-    const row = byType[type] ?? { requests: 0, d1Reads: 0, d1Writes: 0, bearer: [] };
-    row.requests += 1;
-    row.d1Reads += entry.d1Reads;
-    row.d1Writes += entry.d1Writes;
-    if (!row.bearer.includes(entry.bearer)) row.bearer.push(entry.bearer);
-    byType[type] = row;
-  }
-  const total = sent.reduce((sum, entry) => sum + entry.d1Reads + entry.d1Writes, 0);
-  return { byType, requests: sent.length, d1Queries: total };
-}
-
-type D1Summary = ReturnType<typeof d1Summary>;
-
 async function desktopMix(manager: CentralAuthManager) {
   for (let index = 0; index < 10; index += 1) await runCauseEffect(manager.listRemoteHosts());
   for (let index = 0; index < 5; index += 1)
@@ -189,21 +152,6 @@ async function desktopMix(manager: CentralAuthManager) {
   await runCauseEffect(manager.requestAuthorized("/v1/me/billing", { method: "GET" }, identity));
 }
 
-const d1: {
-  beforeOriginMainHeaders?: D1Summary;
-  afterAccessTokens?: D1Summary;
-  oneHourAtOneRequestPer30s?: {
-    requests: number;
-    sessionLookupsBefore: number;
-    sessionLookupsAfter: number;
-    d1QueriesOfIssueCalls: number;
-  };
-  oneHourAtOneRequestPer30sWith60MinTokens?: {
-    requests: number;
-    accessTokenRequests10Min: number;
-    accessTokenRequests60Min: number;
-  };
-} = {};
 let passed = false;
 let failure: string | undefined;
 
@@ -256,8 +204,6 @@ try {
     "an access-token request makes no session lookup in D1",
     accountRequests.every((entry) => entry.d1Reads === 0 && entry.d1Writes === 0),
   );
-  d1.beforeOriginMainHeaders = d1Summary(beforeSent.filter((entry) => entry.path !== "/v1/auth/access-token"));
-  d1.afterAccessTokens = d1Summary(afterSent);
 
   let from = await sentCount(after);
   await runCauseEffect(
@@ -498,17 +444,12 @@ try {
     await advance(30_000);
   }
   const hourLog = await hourService.log();
-  d1.oneHourAtOneRequestPer30s = {
+  check("one hour at one request each 30 s needs 8 access tokens", hourLog.issued.length === 8, {
     requests: 120,
     sessionLookupsBefore: 120,
     sessionLookupsAfter: hourLog.issued.length,
     d1QueriesOfIssueCalls: hourLog.sent.reduce((sum, entry) => sum + entry.d1Reads + entry.d1Writes, 0),
-  };
-  check(
-    "one hour at one request each 30 s needs 8 access tokens",
-    hourLog.issued.length === 8,
-    d1.oneHourAtOneRequestPer30s,
-  );
+  });
 
   const longTokens = new AccountAccessTokens({ now: () => clock });
   const longBearer = () => Effect.runPromise(longTokens.bearer(request(longService)));
@@ -534,15 +475,14 @@ try {
     await advance(30_000);
   }
   const longHourLog = await longHourService.log();
-  d1.oneHourAtOneRequestPer30sWith60MinTokens = {
-    requests: 120,
-    accessTokenRequests10Min: hourLog.issued.length,
-    accessTokenRequests60Min: longHourLog.issued.length,
-  };
   check(
     "one hour at one request each 30 s needs 2 access tokens with a 60 min lifetime",
     longHourLog.issued.length === 2,
-    d1.oneHourAtOneRequestPer30sWith60MinTokens,
+    {
+      requests: 120,
+      accessTokenRequests10Min: hourLog.issued.length,
+      accessTokenRequests60Min: longHourLog.issued.length,
+    },
   );
 
   const missingTokens = new AccountAccessTokens({ now: () => clock });
@@ -560,6 +500,68 @@ try {
       retried.startsWith("oba1.") &&
       sameShape(missingSent, ["POST /v1/auth/access-token session 404", "POST /v1/auth/access-token session 200"]),
     shapeOf(missingSent),
+  );
+
+  const secondSession = sessionToken("second");
+  await timedService.control({ lifetimeMs: 20_000, addSessions: [secondSession] });
+  const retryTokens = new AccountAccessTokens({ now: () => clock });
+  const issue = (session = timedToken) =>
+    Effect.runPromise(retryTokens.bearer({ ...request(timedService), sessionToken: session }));
+  const original = await issue();
+  await advance(16_000);
+  from = await sentCount(timedService);
+  await timedService.control({ mode: "busy" });
+  const waiting = await Promise.all([issue(), issue()]);
+  await timedService.control({ mode: "present" });
+  const kept = await issue();
+  const independent = await issue(secondSession);
+  await advance(4_000);
+  const expired = await issue();
+  await advance(1_000);
+  const resumed = await issue();
+  const retrySent = await sentSince(timedService, from);
+  check(
+    "Retry-After applies to one session and cannot extend a token past expiry",
+    original.startsWith("oba1.") &&
+      waiting.every((value) => value === original) &&
+      kept === original &&
+      independent.startsWith("oba1.") &&
+      expired === timedToken &&
+      resumed.startsWith("oba1.") &&
+      resumed !== original &&
+      sameShape(retrySent, [
+        "POST /v1/auth/access-token session 503",
+        "POST /v1/auth/access-token session 200",
+        "POST /v1/auth/access-token session 200",
+      ]),
+    shapeOf(retrySent),
+  );
+  const signedOut = await fetch(`${timedService.url}/v1/auth/logout`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${secondSession}` },
+  });
+  await advance(11_000);
+  const refused = await issue(secondSession);
+  check(
+    "a refused refresh cannot reuse the access token of a revoked session",
+    signedOut.ok && refused === secondSession && (await timedService.log()).sent.at(-1)?.status === 401,
+  );
+  retryTokens.forget(timedToken);
+  await timedService.control({ mode: "missing" });
+  const forgotten = await Effect.runPromise(
+    retryTokens.bearer({
+      ...request(timedService),
+      fetch: async (url, init) => {
+        const response = await fetch(url, init);
+        retryTokens.forget(timedToken);
+        return response;
+      },
+    }),
+  );
+  await timedService.control({ mode: "present" });
+  check(
+    "a late 404 after sign-out cannot block a new token request",
+    forgotten === timedToken && (await issue()).startsWith("oba1."),
   );
 
   const sessionOnlyPaths = [
@@ -610,16 +612,12 @@ try {
 const report = {
   passed,
   failure,
-  d1,
-  d1Method:
-    "Account service process: the real D1AuthRepository.authenticate on SQLite with all migrations, D1 statements counted per request; an access token is checked by signature only. Before = the headers that origin/main sends (the session token on each request), measured on the 404 fallback path.",
   checks,
 };
 await mkdir(OUT, { recursive: true });
 await writeFile(join(OUT, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
 const output = [
   ...checks.map((entry) => `${entry.passed ? "ok" : "FAIL"} ${entry.name}`),
-  JSON.stringify(d1, null, 2),
   ...(failure ? [failure] : []),
   ...(passed ? [] : checks.filter((item) => !item.passed).map((entry) => JSON.stringify(entry.detail, null, 2))),
 ];

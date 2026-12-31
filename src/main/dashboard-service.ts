@@ -15,19 +15,65 @@ export interface DashboardActionCards {
   before: DashboardCard | null;
 }
 
+export interface DashboardActionTarget {
+  cards: DashboardActionCards | null;
+  tabs: readonly DashboardActionTab[];
+}
+
+export interface DashboardActionTab {
+  cards: readonly DashboardCard[];
+  changed: boolean;
+}
+
 export interface DashboardSources {
   store: Pick<DashboardStore, "cardCount" | "getSnapshot" | "mutate" | "removeAgent">;
   refresher: Pick<DashboardRefresher, "runNow">;
 }
 
-function actionCards(action: DashboardAction, snapshot: DashboardSnapshot): DashboardActionCards {
-  const find = (cardId: string) => snapshot.cards.find((candidate) => candidate.id === cardId);
-  const card = find(action.cardId);
-  if (!card) throw new DashboardChangeRefused("unknown-card");
-  if (action.type !== "move" || action.beforeCardId === null) return { card, before: null };
-  const before = find(action.beforeCardId);
-  if (!before) throw new DashboardChangeRefused("unknown-card");
-  return { card, before };
+function actionCards(
+  snapshot: DashboardSnapshot,
+  cardId: string,
+  beforeCardId: string | null = null,
+): DashboardActionCards {
+  const find = (id: string) => {
+    const card = snapshot.cards.find((candidate) => candidate.id === id);
+    if (!card) throw new DashboardChangeRefused("unknown-card");
+    return card;
+  };
+  return { card: find(cardId), before: beforeCardId === null ? null : find(beforeCardId) };
+}
+
+function actionTab(snapshot: DashboardSnapshot, tabId: string, changed: boolean): DashboardActionTab {
+  if (!snapshot.tabs?.some((tab) => tab.id === tabId)) throw new DashboardChangeRefused("unknown-tab");
+  return { cards: snapshot.cards.filter((card) => card.tabId === tabId), changed };
+}
+
+function actionTarget(snapshot: DashboardSnapshot, action: DashboardAction): DashboardActionTarget {
+  switch (action.type) {
+    case "move":
+      return { cards: actionCards(snapshot, action.cardId, action.beforeCardId), tabs: [] };
+    case "resize":
+    case "remove":
+      return { cards: actionCards(snapshot, action.cardId), tabs: [] };
+    case "place":
+      return {
+        cards: actionCards(snapshot, action.cardId),
+        tabs: action.tabId === null ? [] : [actionTab(snapshot, action.tabId, false)],
+      };
+    case "add-tab":
+      return { cards: null, tabs: [] };
+    case "rename-tab":
+    case "remove-tab":
+      return { cards: null, tabs: [actionTab(snapshot, action.tabId, true)] };
+    case "move-tab":
+      return {
+        cards: null,
+        tabs: [
+          actionTab(snapshot, action.tabId, true),
+          ...(action.beforeTabId === null ? [] : [actionTab(snapshot, action.beforeTabId, false)]),
+        ],
+      };
+  }
 }
 
 export class DashboardService {
@@ -48,13 +94,27 @@ export class DashboardService {
   readonly change = Effect.fn("Dashboard.change")(function* (
     this: DashboardService,
     action: DashboardAction,
-    authorize?: (cards: DashboardActionCards) => void,
+    authorize?: (target: DashboardActionTarget) => void,
   ) {
     if (authorize) {
       const snapshot = this.#sources.store.getSnapshot();
-      yield* storedSync(() => authorize(actionCards(action, snapshot)));
+      yield* storedSync(() => authorize(actionTarget(snapshot, action)));
     }
     return dashboardSnapshotView(yield* this.#sources.store.mutate(action));
+  }).bind(this);
+
+  readonly refresh = Effect.fn("Dashboard.refresh")(function* (
+    this: DashboardService,
+    cardId: string,
+    authorize?: (cards: DashboardActionCards) => void,
+  ) {
+    const card = yield* storedSync(() => {
+      const target = actionCards(this.#sources.store.getSnapshot(), cardId);
+      authorize?.(target);
+      return target.card;
+    });
+    if (!card.refresh) return { ok: true, card };
+    return { ok: (yield* this.#sources.refresher.runNow(cardId)).outcome === "ok" };
   }).bind(this);
 
   removeAgent(agentId: string): Effect.Effect<DashboardSnapshot, StoredStateFailure> {

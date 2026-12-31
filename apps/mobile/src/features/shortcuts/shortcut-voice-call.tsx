@@ -5,14 +5,13 @@ import { useVoiceDictationAvailable } from "@/features/chat/components/use-voice
 import { outboxChatKey } from "@/features/chat/model/outbox";
 import { voiceCallActivity } from "@/features/live-activity/voice-call-activity";
 import { useAgentAccessLevels } from "@/features/servers/model/use-server-roles";
-import { liveVoiceWebRtc } from "@/features/voice/model/live-voice-webrtc";
+import { useLiveVoiceMode } from "@/features/voice/model/live-voice-mode";
 import { replyVoiceReady } from "@/features/voice/model/reply-voice";
 import { speechNative } from "@/features/voice/model/speech-native";
 import { useSupertonicModel } from "@/features/voice/model/supertonic-model";
 import {
   beginVoiceCall,
   closeVoiceCall,
-  useGptLiveMissing,
   useVoiceCall,
   type VoiceCallMode,
   voiceCallRunsInBackground,
@@ -20,6 +19,7 @@ import {
 import { useVoiceSettings } from "@/features/voice/model/voice-settings";
 import { useMobileWorkspaceSelector } from "@/features/workspace/context/mobile-workspace-context";
 import { showsOnline } from "@/features/workspace/model/server-status";
+import { useAppActive } from "@/shared/lib/use-app-active";
 import { type ShortcutVoiceCallRequest, useShortcutVoiceCall } from "./model/shortcut-voice-request";
 import {
   logShortcutVoice,
@@ -66,8 +66,8 @@ function startFromIntent({ agentId, serverId }: ShortcutVoiceRequest): Promise<S
   return placeRequest(agentId, serverId, background, BACKGROUND_READY_LIMIT_MS);
 }
 
-export function startShortcutVoiceCall(agentId: string, serverId: string): void {
-  const background = AppState.currentState !== "active" && voiceCallRunsInBackground;
+export function startShortcutVoiceCall(agentId: string, serverId: string, liveActivityStarted = false): void {
+  const background = liveActivityStarted && AppState.currentState !== "active" && voiceCallRunsInBackground;
   const placed = placeRequest(agentId, serverId, background, LAUNCH_READY_LIMIT_MS);
   const own = sequence;
   void placed.then((answer) => {
@@ -123,22 +123,24 @@ function endCall(callId: string): void {
   else closeVoiceCall(callId);
 }
 
-function useAgentAccess(serverId: string, agentId: string) {
+export function useAgentAccess(serverId: string, agentId: string) {
   const access = useAgentAccessLevels(serverId);
   const level = access.level(agentId);
-  return { known: !access.limited || level !== null, viewOnly: level === "view" };
+  return {
+    known: !access.limited || level !== null,
+    viewOnly: level === "view" || level === "none",
+    denied: level === "none",
+  };
 }
 
-function useVoiceChoice(serverId: string) {
-  const serverLiveVoice = useMobileWorkspaceSelector((current) => current.canUseLiveVoice(serverId));
-  const gptLiveChosen = useVoiceSettings((state) => state.gptLive);
-  const gptLiveMissing = useGptLiveMissing(serverId);
+export function useVoiceChoice(serverId: string) {
+  const live = useLiveVoiceMode(serverId);
   const dictationAvailable = useVoiceDictationAvailable();
   const settingsReady = useVoiceSettings((state) => state.ready);
   const replyModelKnown = useSupertonicModel((state) => state.phase !== "unknown");
   return {
     ready: settingsReady && replyModelKnown,
-    gptLive: gptLiveChosen && serverLiveVoice && liveVoiceWebRtc !== null && !gptLiveMissing,
+    live,
     phoneVoice: Boolean(speechNative) && dictationAvailable,
   };
 }
@@ -213,6 +215,7 @@ function PendingVoiceCall({
   const { agentId, serverId } = request;
   const openChatRef = useRef(openChat);
   openChatRef.current = openChat;
+  const active = useAppActive();
   const agentLoaded = useMobileWorkspaceSelector((current) =>
     current.agents.some((agent) => agent.id === agentId && agent.serverId === serverId),
   );
@@ -220,8 +223,8 @@ function PendingVoiceCall({
     showsOnline(current.servers.find((server) => server.id === serverId)),
   );
   const { known: accessKnown, viewOnly } = useAgentAccess(serverId, agentId);
-  const { ready: voiceReady, gptLive, phoneVoice } = useVoiceChoice(serverId);
-  const ready = agentLoaded && online && accessKnown && voiceReady;
+  const { ready: voiceReady, live, phoneVoice } = useVoiceChoice(serverId);
+  const ready = active && agentLoaded && online && accessKnown && voiceReady;
 
   useEffect(() => {
     request.answer("started");
@@ -238,7 +241,7 @@ function PendingVoiceCall({
     finishRequest(request);
     const target: VoiceTarget = { kind: "agent", serverId, id: agentId };
     const mode: VoiceCallMode | null =
-      viewOnly || callRunsWith(target) ? null : gptLive ? "gpt" : phoneVoice && replyVoiceReady() ? "phone" : null;
+      viewOnly || callRunsWith(target) ? null : (live ?? (phoneVoice && replyVoiceReady() ? "phone" : null));
     if (mode !== "phone") releaseShortcutMicrophoneHold();
     if (viewOnly) {
       openChatRef.current(agentId, serverId);
@@ -247,7 +250,7 @@ function PendingVoiceCall({
     if (callRunsWith(target)) return;
     if (mode) beginVoiceCall(target, mode);
     else router.push("/settings/voice");
-  }, [ready, request, agentId, serverId, viewOnly, gptLive, phoneVoice]);
+  }, [ready, request, agentId, serverId, viewOnly, live, phoneVoice]);
 
   return null;
 }

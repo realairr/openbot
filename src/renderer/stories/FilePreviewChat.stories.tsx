@@ -1,12 +1,12 @@
 import { Bubble, BubbleContent } from "@openbot/ui";
+import { settingsPanelMaxWidth } from "@openbot/ui/components/SettingsPanel";
 import type { AgentMessage } from "@openbot/ui/data";
 import { MessageBody } from "@openbot/ui/features/conversation/MessageRendering";
-import { createEffect, createSignal, For, Show, untrack } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import { fn } from "storybook/test";
 import type { Meta, StoryObj } from "storybook-solidjs-vite";
 import FilePreviewPanel from "../src/features/conversation/FilePreviewPanel";
-import { INLINE_SVG_CHART, publishChatVisualPage } from "./chat-visual-fixtures";
-import { filePreviewForPath, WORKSPACE_FILE_PREVIEWS } from "./file-previews";
+import { createSignupsPage, filePreviewForPath, SIGNUPS_PREVIEW, WORKSPACE_FILE_PREVIEWS } from "./file-previews";
 import { STORY_AGENTS } from "./fixtures";
 
 const WORKSPACE = "/Users/test/OpenBot/Agents/agent-4f2c";
@@ -65,16 +65,13 @@ const MESSAGES: AgentMessage[] = [
       `- [invoice-2026-09.pdf](${WORKSPACE}/invoice-2026-09.pdf)`,
       `- [standup-recap.mp3](${WORKSPACE}/standup-recap.mp3)`,
       `- [operating-plan.xlsx](${WORKSPACE}/operating-plan.xlsx)`,
-      `- [weekly-signups.html](${WORKSPACE}/weekly-signups.html)`,
+      `- [${SIGNUPS_PREVIEW.name}](${WORKSPACE}/${SIGNUPS_PREVIEW.name})`,
     ].join("\n"),
     time: "10:09",
     status: "Done",
   },
 ];
 
-const CONVERSATION_MIN = 320;
-const PANEL_MIN = 220;
-const PANEL_MAX = 900;
 const PANEL_DEFAULT = 480;
 
 function FilePreviewChat(props: {
@@ -84,22 +81,15 @@ function FilePreviewChat(props: {
   onOpenExternally: () => void;
   onWidthChange: (width: number) => void;
 }) {
-  const [openName, setOpenName] = createSignal<string | null>(untrack(() => props.openFile ?? null));
+  const [openName, setOpenName] = createSignal(() => props.openFile ?? null);
   const [width, setWidth] = createSignal(PANEL_DEFAULT);
   let stage: HTMLDivElement | undefined;
-  const stageWidth = () => stage?.clientWidth || window.innerWidth;
   const preview = () => WORKSPACE_FILE_PREVIEWS.find((file) => file.name === openName()) ?? null;
+  const hostedPage = () => (preview()?.mimeType === "text/html" ? props.htmlPageUrl : undefined);
   const openPath = (path: string) => {
     const file = filePreviewForPath(path);
     if (file) setOpenName(file.name);
   };
-
-  createEffect(
-    () => props.openFile,
-    (name) => {
-      setOpenName(name ?? null);
-    },
-  );
 
   return (
     <div
@@ -136,9 +126,9 @@ function FilePreviewChat(props: {
         {(file) => (
           <FilePreviewPanel
             preview={file()}
-            pageUrl={file().mimeType === "text/html" ? props.htmlPageUrl : undefined}
+            pageUrl={hostedPage()}
             agents={STORY_AGENTS}
-            maxWidth={() => Math.min(PANEL_MAX, Math.max(PANEL_MIN, stageWidth() - CONVERSATION_MIN))}
+            maxWidth={() => settingsPanelMaxWidth(stage)}
             onWidthChange={(next) => {
               setWidth(next);
               props.onWidthChange(next);
@@ -179,8 +169,7 @@ export const ChatWithOpenFile: Story = {
 export const HtmlWorkspacePage: Story = {
   name: "Workspace HTML (page)",
   render: (args) => {
-    const [pageUrl, setPageUrl] = createSignal<string>();
-    void publishChatVisualPage(INLINE_SVG_CHART).then(setPageUrl);
-    return <FilePreviewChat {...args} htmlPageUrl={pageUrl()} />;
+    const url = createSignupsPage();
+    return <FilePreviewChat {...args} htmlPageUrl={url()} />;
   },
 };

@@ -33,6 +33,7 @@ import { createDragScrollStep } from "../../components/createDragScroll";
 import { createMenuSearch } from "../../components/createMenuSearch";
 import { createScrollFades } from "../../components/createScrollFades";
 import type { ComposerAgent } from "../../data";
+import { documentFocused } from "../../document-focus";
 import {
   createMotion,
   GooFilter,
@@ -74,15 +75,15 @@ import {
   DOCK_PAD,
   DOCK_WIDTH,
   dockBand,
+  dockConnector,
   dockHandlePath,
   dockHeight,
   dockPath,
   HANDLE_STROKE,
+  LIQUID_BLEED,
   LIQUID_HEIGHT,
   LIQUID_WIDTH,
   MAX_STRETCH,
-  neckCenterInBand,
-  neckPath,
   PANEL_GAP,
   PANEL_HEIGHT,
   PANEL_RADIUS,
@@ -170,6 +171,8 @@ export interface AgentDockVoiceTarget {
   setDraft: (text: string) => void;
   send: (text: string) => void;
   showError: (message: string) => void;
+  clearError: () => void;
+  replaceError: (shown: string | null, next: string | null) => void;
   focus: () => void;
 }
 
@@ -183,6 +186,7 @@ export interface AgentDockVoice {
   onStart: (target: AgentDockVoiceTarget) => void;
   onCancel: () => void;
   onFinish: () => void;
+  onLeave: (showReason: (message: string) => void) => void;
   onSend: () => void;
 }
 
@@ -201,11 +205,12 @@ export interface AgentDockProps {
   availableChannels: readonly AgentDockChannel[];
   chat: (seat: AgentDockSeatRef) => AgentDockChatModel;
   onOpenChange?: ((seat: AgentDockSeatRef | null) => void) | undefined;
+  onUnsavedDraftChange?: ((unsaved: boolean) => void) | undefined;
   onAdd: (seat: AgentDockSeatRef) => void;
   onRemove: (seat: AgentDockSeatRef) => void;
   onSend: (seat: AgentDockSeatRef, text: string, attachmentDraftIds: string[]) => Promise<AgentDockSendResult>;
   files?: AgentDockFiles | undefined;
-  onOpenInMain: (seat: AgentDockSeatRef) => void;
+  onOpenInMain: (seat: AgentDockSeatRef, threadId?: string) => void;
   onAskScreen?: ((agentId: string) => void) | undefined;
   onOpenWindow?: ((agentId: string) => void) | undefined;
   onOpenThread?: ((seat: AgentDockSeatRef, id: string) => void) | undefined;
@@ -248,6 +253,7 @@ interface ShelfCard extends AgentDockShelfItem {
   height: number;
   y: Spring;
   placed: boolean;
+  reportedY: number | null;
 }
 
 interface ShelfBlock {
@@ -302,8 +308,32 @@ const ADD_SEARCH_MIN = 9;
 const ADD_MORPH_MS = 200;
 const ADD_MORPH_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 const SHAPE_MARGIN = 14;
+const SHAPE_MOTION_THRESHOLD = SHAPE_MARGIN - 4;
 const SEAT_DRAG_START = 4;
 const SEAT_DRAG_SCROLL = 0.25;
+
+function springMoving(spring: Spring): boolean {
+  return Math.abs(spring.velocity) >= 0.01 || Math.abs(spring.value - spring.target) >= 0.005;
+}
+
+function sameShapeRects(a: readonly AgentDockShapeRect[], b: readonly AgentDockShapeRect[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const left = a[i];
+    const right = b[i];
+    if (
+      !left ||
+      !right ||
+      Math.abs(left.x - right.x) > 1 ||
+      Math.abs(left.y - right.y) > 1 ||
+      Math.abs(left.width - right.width) > 1 ||
+      Math.abs(left.height - right.height) > 1
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 export function AgentDock(props: AgentDockProps) {
   const { t, errorMessage } = useText();
@@ -361,12 +391,19 @@ export function AgentDock(props: AgentDockProps) {
   const seatFades = createScrollFades();
   onCleanup(() => seatFades.stop());
 
-  let moving = false;
+  let shapeMoving = false;
+  let lastReportedShape: readonly AgentDockShapeRect[] | null | undefined;
+  let shapeReportFrame: number | undefined;
   const motion = createMotion(
     () => render(),
     (value) => {
-      moving = value;
-      reportShape();
+      if (value) return;
+      if (shapeMoving && !dragging()) {
+        shapeMoving = false;
+        reportShape();
+        return;
+      }
+      if (!shapeMoving) scheduleReportShape();
     },
   );
   const initialCount = initialSeats.length;
@@ -386,7 +423,8 @@ export function AgentDock(props: AgentDockProps) {
   const [dragging, setDragging] = createSignal(false);
   const [pointerOn, setPointerOn] = createSignal(false);
   const windowMotion = useAmbientMotion();
-  const ambientMotion = () => windowMotion() && (pointerOn() || dragging() || state.open !== null);
+  const ambientMotion = () =>
+    windowMotion() && (pointerOn() || dragging() || (state.open !== null && documentFocused()));
   const seatMotion = new Map<string, { y: Spring; scale: Spring; revealTimer?: number }>();
 
   function seatSprings(id: string, y = PANEL_HEIGHT / 2) {
@@ -453,7 +491,7 @@ export function AgentDock(props: AgentDockProps) {
       }
     });
     drawShelf();
-    if (moved) motion.kick();
+    if (moved) kickMotion(true);
   }
 
   function drawShelf() {
@@ -478,12 +516,12 @@ export function AgentDock(props: AgentDockProps) {
       if (known?.element === item.element) return known;
       if (known) forgetShelfCard(known);
       shelfResize?.observe(item.element);
-      return { ...item, height: 0, y: motion.spring(0, WOBBLY), placed: false };
+      return { ...item, height: 0, y: motion.spring(0, WOBBLY), placed: false, reportedY: null };
     });
     for (const card of previous.values()) forgetShelfCard(card);
     measureShelf();
     placeShelf(appeared);
-    reportShape();
+    scheduleReportShape();
   }
 
   function forgetShelfCard(card: ShelfCard) {
@@ -510,16 +548,17 @@ export function AgentDock(props: AgentDockProps) {
     placeShelf();
     const open = state.open;
     if (!open) return;
-    neckY.to(seatY(open));
-    motion.kick();
+    const next = seatY(open);
+    if (next === neckY.target && !springMoving(neckY)) return;
+    neckY.to(next);
+    kickMotion(prefersReducedMotion());
   }
 
   function render() {
     const height = dockH.value;
     const pull = stretch.value;
-    const body = dockPath(height, pull);
-    dockBody.setAttribute("d", body);
-    dockEdge.setAttribute("d", body);
+    dockBody.setAttribute("d", dockPath(height, pull, LIQUID_BLEED));
+    dockEdge.setAttribute("d", dockPath(height, pull));
     const { top: bandTop, bottom: bandBottom } = dockBand(height, pull);
     const cut = LIQUID_PAD + DOCK_LEFT - 2;
     liquid.style.clipPath = `polygon(0 0, ${cut}px 0, ${cut}px ${bandTop}px, 100% ${bandTop}px, 100% ${bandBottom}px, ${cut}px ${bandBottom}px, ${cut}px 100%, 0 100%)`;
@@ -578,31 +617,122 @@ export function AgentDock(props: AgentDockProps) {
     panelContent.style.opacity = `${reveal}`;
     panelContent.style.transform = `scale(${0.96 + 0.04 * reveal})`;
 
-    const neckOpen = Math.max(0, Math.min(neckSize.value, free));
-    neck.setAttribute("d", neckPath(neckCenterInBand(neckY.value, neckOpen, height, pull), neckOpen));
+    neck.setAttribute("d", dockConnector(neckY.value, neckSize.value, free, height, pull));
 
     const r = Math.max(0, dropR.value);
     drop.style.transform = `translate(${dropX.value}px, ${dropY.value}px) translate(-50%, -50%) scale(${r / (SEAT / 2)})`;
   }
 
+  function anySpringMoving(): boolean {
+    if (
+      springMoving(dockH) ||
+      springMoving(addY) ||
+      springMoving(listH) ||
+      springMoving(panelOpen) ||
+      springMoving(closing) ||
+      springMoving(neckY) ||
+      springMoving(neckSize) ||
+      springMoving(originY) ||
+      springMoving(dropX) ||
+      springMoving(dropY) ||
+      springMoving(dropR) ||
+      springMoving(stretch) ||
+      springMoving(tuck)
+    ) {
+      return true;
+    }
+    for (const springs of seatMotion.values()) {
+      if (springMoving(springs.y) || springMoving(springs.scale)) return true;
+    }
+    for (const card of shelfCards) {
+      if (springMoving(card.y)) return true;
+    }
+    return false;
+  }
+
+  function outerShapeMoving(): boolean {
+    if (
+      springMoving(dockH) ||
+      springMoving(panelOpen) ||
+      springMoving(tuck) ||
+      springMoving(dropR) ||
+      (dropR.value > 0.01 && (springMoving(dropX) || springMoving(dropY))) ||
+      (springMoving(stretch) &&
+        (Math.abs(stretch.value) > SHAPE_MOTION_THRESHOLD || Math.abs(stretch.target) > SHAPE_MOTION_THRESHOLD))
+    ) {
+      return true;
+    }
+    if (shelf && !shelf.hidden) {
+      for (const card of shelfCards) {
+        if (!springMoving(card.y)) continue;
+        if (
+          card.reportedY === null ||
+          Math.abs(card.y.target - card.reportedY) > SHAPE_MOTION_THRESHOLD ||
+          Math.abs(card.y.value - card.reportedY) > SHAPE_MOTION_THRESHOLD
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function kickMotion(renderIfStill = true) {
+    if (!anySpringMoving()) {
+      if (renderIfStill && prefersReducedMotion()) {
+        motion.kick();
+        return;
+      }
+      if (renderIfStill) {
+        render();
+        scheduleReportShape();
+      }
+      return;
+    }
+    if (!shapeMoving && outerShapeMoving()) {
+      shapeMoving = true;
+      reportShape();
+    }
+    motion.kick();
+  }
+
+  function scheduleReportShape() {
+    if (!props.onShapeChange || shapeMoving || shapeReportFrame !== undefined) return;
+    shapeReportFrame = requestAnimationFrame(() => {
+      shapeReportFrame = undefined;
+      reportShape();
+    });
+  }
+
   function reportShape() {
+    if (shapeReportFrame !== undefined) {
+      cancelAnimationFrame(shapeReportFrame);
+      shapeReportFrame = undefined;
+    }
     const report = props.onShapeChange;
     if (!report) return;
-    if (moving) return report(null);
+    if (shapeMoving) {
+      if (lastReportedShape === null) return;
+      lastReportedShape = null;
+      report(null);
+      return;
+    }
     const parts: Element[] = [dockEdge, ...(props.onDrag ? [handleHit] : [])];
     if (panelOpen.value > 0.001) parts.push(panelEdge);
     if (shelf && !shelf.hidden) parts.push(...shelfCards.map((card) => card.element));
-    report(
-      parts
-        .map((element) => element.getBoundingClientRect())
-        .filter((rect) => rect.width > 0 && rect.height > 0)
-        .map((rect) => ({
-          x: rect.x - SHAPE_MARGIN,
-          y: rect.y - SHAPE_MARGIN,
-          width: rect.width + SHAPE_MARGIN * 2,
-          height: rect.height + SHAPE_MARGIN * 2,
-        })),
-    );
+    const rects = parts
+      .map((element) => element.getBoundingClientRect())
+      .filter((rect) => rect.width > 0 && rect.height > 0)
+      .map((rect) => ({
+        x: rect.x - SHAPE_MARGIN,
+        y: rect.y - SHAPE_MARGIN,
+        width: rect.width + SHAPE_MARGIN * 2,
+        height: rect.height + SHAPE_MARGIN * 2,
+      }));
+    for (const card of shelfCards) card.reportedY = card.y.value;
+    if (lastReportedShape && sameShapeRects(lastReportedShape, rects)) return;
+    lastReportedShape = rects;
+    report(rects);
   }
 
   const menuPlacement = (): "right-end" | "left-end" => (props.side === "left" ? "right-end" : "left-end");
@@ -711,7 +841,7 @@ export function AgentDock(props: AgentDockProps) {
       if (!still) {
         const pull = Math.max(-MAX_STRETCH, Math.min(MAX_STRETCH, speed * STRETCH_PER_SPEED));
         stretch.to(pull, undefined, Math.abs(pull) < 1 ? WOBBLY : STRETCH_FOLLOW);
-        motion.kick();
+        kickMotion(false);
       }
       frame = requestAnimationFrame(step);
     };
@@ -729,7 +859,12 @@ export function AgentDock(props: AgentDockProps) {
       drag("end");
       setDragging(false);
       stretch.to(0, undefined, WOBBLY);
-      motion.kick();
+      if (anySpringMoving()) {
+        kickMotion(false);
+      } else if (shapeMoving) {
+        shapeMoving = false;
+        reportShape();
+      }
     };
     element.addEventListener("pointermove", move);
     element.addEventListener("pointerup", end);
@@ -753,13 +888,13 @@ export function AgentDock(props: AgentDockProps) {
     });
     const open = state.open;
     if (open) move(neckY, seatY(open, seats));
-    motion.kick();
+    kickMotion(true);
   }
 
   function openChat(id: string) {
     const index = state.seats.indexOf(id);
     if (index < 0) return;
-    finishRecording(id);
+    finishRecording(id, id);
     const scroll = revealScroll(index);
     scrollSeats(scroll);
     const y = seatY(id, state.seats, scroll);
@@ -778,12 +913,13 @@ export function AgentDock(props: AgentDockProps) {
       else closing.to(0);
       panelOpen.to(1, undefined, LIQUID_OPEN);
     }
-    motion.kick();
+    kickMotion(true);
   }
 
-  function finishRecording(keepFor?: string) {
+  function finishRecording(reasonSeat: string, keepFor?: string) {
     const voice = props.voice;
-    if (voice?.phase === "recording" && voice.seatKey !== keepFor) voice.onFinish();
+    if (voice?.phase === "recording" && voice.seatKey !== keepFor)
+      voice.onLeave((message) => showError(reasonSeat, message));
   }
 
   function chatVoice(id: string): AgentDockChatVoice | undefined {
@@ -822,6 +958,14 @@ export function AgentDock(props: AgentDockProps) {
             setState((draft) => {
               draft.errors[id] = message;
             }),
+          clearError: () =>
+            setState((draft) => {
+              draft.errors[id] = null;
+            }),
+          replaceError: (shown, next) =>
+            setState((draft) => {
+              if ((draft.errors[id] ?? null) === shown) draft.errors[id] = next;
+            }),
           focus: () => {
             if (state.open === id)
               setState((draft) => {
@@ -858,12 +1002,12 @@ export function AgentDock(props: AgentDockProps) {
   function closeChat(returnFocus = true) {
     const id = state.open;
     if (!id) return;
-    finishRecording();
+    finishRecording(id);
     originY.jump(seatY(id));
     if (panelOpen.value > 0.98) closing.jump(1);
     else closing.to(1);
     panelOpen.to(0, () => neckSize.jump(0), LIQUID_CLOSE);
-    motion.kick();
+    kickMotion(true);
     setState((draft) => {
       draft.open = null;
       draft.pinned = false;
@@ -900,7 +1044,7 @@ export function AgentDock(props: AgentDockProps) {
     springs.scale.jump(0);
     springs.revealTimer = window.setTimeout(() => {
       springs.scale.to(1);
-      motion.kick();
+      kickMotion(true);
     }, 260);
     layout(seats);
   }
@@ -936,7 +1080,7 @@ export function AgentDock(props: AgentDockProps) {
     dropX.to(DOCK_LEFT - 110);
     dropR.to(0);
     springs.scale.to(0, finish);
-    motion.kick();
+    kickMotion(true);
   }
 
   function setSeats(seats: readonly string[]) {
@@ -989,7 +1133,7 @@ export function AgentDock(props: AgentDockProps) {
         layout(order);
       }
       springs.y.jump(y);
-      motion.kick();
+      kickMotion(true);
     };
     const scrollStep = createDragScrollStep();
     const scroll = (time: number) => {
@@ -1100,6 +1244,24 @@ export function AgentDock(props: AgentDockProps) {
     },
     (request) => {
       if (request) untrack(() => openChat(agentDockSeatKey(request)));
+    },
+  );
+
+  const reachableKeys = createMemo(
+    () =>
+      new Set([
+        ...props.seats.map((seat) => agentDockSeatKey(seatRef(seat))),
+        ...props.available.map((agent) => agentDockSeatKey({ kind: "agent", id: agent.id })),
+        ...props.availableChannels.map((channel) => agentDockSeatKey({ kind: "channel", id: channel.id })),
+      ]),
+  );
+  const hasUnsavedDraft = createMemo(() =>
+    Object.entries(state.drafts).some(([id, text]) => text.trim() !== "" && reachableKeys().has(id)),
+  );
+  createEffect(
+    () => ({ unsaved: hasUnsavedDraft(), report: untrack(() => props.onUnsavedDraftChange) }),
+    ({ unsaved, report }) => {
+      report?.(unsaved);
     },
   );
 
@@ -1258,25 +1420,45 @@ export function AgentDock(props: AgentDockProps) {
     },
   );
 
+  const microphoneInUse = () => {
+    const phase = props.voice?.phase;
+    return phase === "preparing" || phase === "requesting" || phase === "recording";
+  };
+
   createEffect(
     () => props.blurRequest,
     (request, previous) => {
-      if (request !== previous && previous !== undefined && !untrack(() => state.pinned))
-        untrack(() => closeChat(false));
+      if (request === previous || previous === undefined) return;
+      untrack(() => {
+        const recordsHere = microphoneInUse() && props.voice?.seatKey === state.open;
+        if (!state.pinned && !recordsHere) closeChat(false);
+      });
     },
   );
+
+  createEffect(microphoneInUse, (inUse, wasInUse) => {
+    if (inUse || !wasInUse) return;
+    untrack(() => {
+      if (props.blurRequest !== undefined && !state.pinned && !document.hasFocus()) closeChat(false);
+    });
+  });
 
   createEffect(
     () => props.tucked ?? false,
     (tucked) => {
-      tuck.to(tucked ? TUCK_DISTANCE : 0);
-      motion.kick();
+      const target = tucked ? TUCK_DISTANCE : 0;
+      if (tuck.target === target && !springMoving(tuck)) return;
+      lastReportedShape = undefined;
+      tuck.to(target);
+      kickMotion(true);
     },
   );
 
   createEffect(
     () => props.side,
-    () => reportShape(),
+    (_side, previous) => {
+      if (previous !== undefined) scheduleReportShape();
+    },
   );
 
   onSettled(() => {
@@ -1285,17 +1467,19 @@ export function AgentDock(props: AgentDockProps) {
     const resized = new ResizeObserver(() => {
       measureShelf();
       placeShelf();
-      reportShape();
+      scheduleReportShape();
     });
     shelfResize = resized;
     for (const card of shelfCards) resized.observe(card.element);
-    window.addEventListener("resize", reportShape);
+    window.addEventListener("resize", scheduleReportShape);
     return () => {
       motion.stop();
+      if (shapeReportFrame !== undefined) cancelAnimationFrame(shapeReportFrame);
+      shapeReportFrame = undefined;
       for (const springs of seatMotion.values()) clearTimeout(springs.revealTimer);
       shelfResize = undefined;
       resized.disconnect();
-      window.removeEventListener("resize", reportShape);
+      window.removeEventListener("resize", scheduleReportShape);
     };
   });
 
@@ -1607,7 +1791,6 @@ export function AgentDock(props: AgentDockProps) {
           ref={(element) => {
             shelf = element;
             element.style.right = `${STAGE_WIDTH - DOCK_LEFT + SHELF_GAP}px`;
-            motion.kick();
           }}
         />
 
@@ -1660,14 +1843,17 @@ export function AgentDock(props: AgentDockProps) {
                     }
                     onRemove={() => props.onRemove(refOfKey(id))}
                     onAdd={() => props.onAdd(refOfKey(id))}
-                    onOpenInMain={() => {
+                    onOpenInMain={(threadId) => {
                       closeChat(false);
-                      props.onOpenInMain(refOfKey(id));
+                      props.onOpenInMain(refOfKey(id), threadId);
                     }}
                     onOpenTakeover={(takeover) => {
                       closeChat(false);
                       const openTakeover = props.answers?.openTakeover;
-                      if (openTakeover) openTakeover(takeover);
+                      if (openTakeover)
+                        void Promise.resolve(openTakeover(takeover)).catch((error) =>
+                          showError(id, errorMessage(error, t("prompt.browser.openFailed"))),
+                        );
                       else props.onOpenInMain(refOfKey(id));
                     }}
                     onAskScreen={askScreenFor(id)}
@@ -1676,6 +1862,7 @@ export function AgentDock(props: AgentDockProps) {
                       props.onOpenThread ? (threadId) => props.onOpenThread?.(refOfKey(id), threadId) : undefined
                     }
                     onNewThread={props.onNewThread ? () => props.onNewThread?.(refOfKey(id)) : undefined}
+                    onRetryLoad={props.onOpenChange ? () => props.onOpenChange?.(refOfKey(id)) : undefined}
                     voice={chatVoice(id)}
                     agents={props.agents}
                     onSelectAgent={(agentId) => {

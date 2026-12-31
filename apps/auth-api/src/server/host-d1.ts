@@ -1,28 +1,267 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Effect } from "effect";
 import { tickD1Split } from "./d1-split-copy";
 import { d1SplitMain, d1SplitMode, positiveSetting } from "./d1-split-mode";
+import { type CachedSplitTruth, splitPopTruthCache } from "./d1-split-pop-cache";
 import { d1SplitSettledReads } from "./d1-split-reads";
 import { HOST_D1, hostD1QueryTables } from "./host-d1-tables";
+import { d1Source, primaryD1, withD1FailureObserver } from "./observed-d1";
 import { truthAddBackHostD1Mode } from "./truth-add-back-cuts";
 import type { WorkerBindings } from "./types";
 
-export type HostD1Mode = "off" | "shadow" | "compare" | "read";
+export type HostD1Mode = "off" | "shadow" | "compare" | "read" | "write";
+
+export type HostD1Truth = "main" | "host";
 
 export type HostD1ModeBindings = Partial<
-  Pick<WorkerBindings, "HOST_DB" | "HOST_D1_MODE" | "HOST_D1_COMPARE_SAMPLE" | "TRUTH_ADD_BACK_CUTS">
+  Pick<
+    WorkerBindings,
+    "HOST_DB" | "HOST_D1_MODE" | "HOST_D1_COMPARE_SAMPLE" | "TRUTH_ADD_BACK_CUTS" | "CF_VERSION_METADATA"
+  >
 >;
+
+export type HostD1TruthBindings = Partial<Pick<WorkerBindings, "DB">> & HostD1ModeBindings;
 
 export type HostD1CopyBindings = Pick<WorkerBindings, "DB"> &
   HostD1ModeBindings &
   Partial<Pick<WorkerBindings, "HOST_D1_BACKFILL_ROWS">>;
 
 const DEFAULT_BACKFILL_ROWS = 2000;
+const TRUTH_TTL_MS = 2_000;
+const SETTLED_TRUTH_TTL_MS = 240_000;
+const CARRIED_TRUTH_TTL_MS = 238_000;
+const CARRIED_TRUTH_HOLD_MS = 480_000;
+export const HOST_D1_MOVED_TRIES = 8;
+const MOVED_BASE_DELAY_MS = 100;
+const MOVED_MAX_DELAY_MS = 2_000;
+const CAUSE_DEPTH = 4;
+const MOVED_ERROR = `${HOST_D1.prefix}_d1_moved`;
+
+type CachedTruth = CachedSplitTruth<HostD1Truth>;
+
+const popTruthCache = splitPopTruthCache({
+  cacheName: "host-d1-truth",
+  path: "/__openbot/host-d1-truth/v1/",
+  splitTruth: "host",
+  maxTtlMs: SETTLED_TRUTH_TTL_MS,
+});
+
+interface StateRow {
+  readonly truth: string;
+  readonly closed: number;
+  readonly reverse: number;
+  readonly hold: string | null;
+  readonly updated_at: number;
+  readonly synced_at: number | null;
+}
+
+interface HostD1TruthScope {
+  readonly split: D1Database;
+  readonly truth: HostD1Truth;
+  moved: boolean;
+}
+
+const truthCache = new WeakMap<D1Database, CachedTruth>();
+const truthGeneration = new WeakMap<D1Database, number>();
+const sharedTruthCache = new Map<string, CachedTruth>();
+let sharedTruthGeneration = 0;
+let carriedTruthHeldUntil = 0;
+const truthScope = new AsyncLocalStorage<HostD1TruthScope>();
+
+function sharedTruthKey(bindings: HostD1ModeBindings, mode: "read" | "write"): string | null {
+  const version = bindings.CF_VERSION_METADATA?.id?.trim();
+  return version ? `${version}:${mode}` : null;
+}
+
+export function forgetHostD1Truth(split: D1Database | undefined): void {
+  if (!split) return;
+  const key = d1Source(split);
+  truthGeneration.set(key, (truthGeneration.get(key) ?? 0) + 1);
+  truthCache.delete(key);
+  sharedTruthGeneration += 1;
+  sharedTruthCache.clear();
+  holdCarriedTruth();
+}
+
+function holdCarriedTruth(): void {
+  carriedTruthHeldUntil = Date.now() + CARRIED_TRUTH_HOLD_MS;
+}
+
+export function settledHostD1At(bindings: HostD1ModeBindings): number | undefined {
+  if (hostD1Mode(bindings) !== "write") return undefined;
+  const sharedKey = sharedTruthKey(bindings, "write");
+  const cached = sharedKey ? sharedTruthCache.get(sharedKey) : undefined;
+  if (cached?.truth !== "host" || cached.ttl !== SETTLED_TRUTH_TTL_MS) return undefined;
+  return Date.now() - cached.at < cached.ttl ? cached.at : undefined;
+}
+
+export function noteSettledHostD1(bindings: HostD1ModeBindings, at: number | undefined): void {
+  if (typeof at !== "number" || hostD1Mode(bindings) !== "write") return;
+  const sharedKey = sharedTruthKey(bindings, "write");
+  if (!sharedKey) return;
+  const now = Date.now();
+  if (now < carriedTruthHeldUntil || !(at <= now && now - at < CARRIED_TRUTH_TTL_MS)) return;
+  const cached = sharedTruthCache.get(sharedKey);
+  if (cached && cached.at + cached.ttl >= at + CARRIED_TRUTH_TTL_MS) return;
+  sharedTruthCache.set(sharedKey, { truth: "host", at, ttl: CARRIED_TRUTH_TTL_MS });
+}
+
+function isHostD1Moved(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; depth < CAUSE_DEPTH; depth += 1) {
+    if (typeof current === "string") return current.includes(MOVED_ERROR);
+    if (!(current instanceof Error)) return false;
+    if (current.message.includes(MOVED_ERROR)) return true;
+    current = current.cause;
+  }
+  return false;
+}
+
+function movedDelay(attempt: number): number {
+  const ceiling = Math.min(MOVED_MAX_DELAY_MS, MOVED_BASE_DELAY_MS * 2 ** (attempt - 1));
+  return ceiling / 2 + Math.random() * (ceiling / 2);
+}
+
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+function isSettledTruth(mode: HostD1Mode, row: StateRow | null): boolean {
+  if (row === null || row.closed !== 0 || row.hold !== null) return false;
+  if (mode === "write") {
+    return (
+      row.truth === HOST_D1.prefix && row.reverse === 1 && row.synced_at !== null && row.updated_at <= row.synced_at
+    );
+  }
+  if (mode === "read") return row.truth === "main" && row.reverse === 0;
+  return false;
+}
+
+async function mainOpen(main: D1Database | undefined): Promise<boolean> {
+  if (!main) return false;
+  try {
+    const row = await d1Source(main)
+      .prepare(`SELECT closed FROM ${HOST_D1.prefix}_d1_capture WHERE id = 1`)
+      .first<{ closed: number }>();
+    return row?.closed !== 1;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return /no such table/i.test(message);
+  }
+}
+
+const STATE_SQL = `SELECT truth, closed, reverse, hold, updated_at, synced_at FROM ${HOST_D1.prefix}_d1_state WHERE id = 1`;
+
+async function readStateRow(source: D1Database, mode: HostD1Mode, fresh: boolean): Promise<StateRow | null> {
+  if (!fresh) {
+    const replica = await source.withSession("first-unconstrained").prepare(STATE_SQL).first<StateRow>();
+    if (isSettledTruth(mode, replica)) return replica;
+  }
+  return source.prepare(STATE_SQL).first<StateRow>();
+}
+
+export async function resolveHostD1Truth(
+  bindings: HostD1TruthBindings,
+  options?: { readonly fresh?: boolean },
+): Promise<HostD1Truth> {
+  const mode = hostD1Mode(bindings);
+  const split = bindings.HOST_DB;
+  if (!split || (mode !== "read" && mode !== "write")) return "main";
+  const key = d1Source(split);
+  const sharedKey = sharedTruthKey(bindings, mode);
+  const generation = sharedKey ? sharedTruthGeneration : (truthGeneration.get(key) ?? 0);
+  const store = (entry: CachedTruth) => {
+    if (entry.ttl === TRUTH_TTL_MS) holdCarriedTruth();
+    if (sharedKey) {
+      if (sharedTruthGeneration === generation) sharedTruthCache.set(sharedKey, entry);
+      return;
+    }
+    if ((truthGeneration.get(key) ?? 0) === generation) truthCache.set(key, entry);
+  };
+  if (!options?.fresh) {
+    const cached = sharedKey ? sharedTruthCache.get(sharedKey) : truthCache.get(key);
+    if (cached && Date.now() - cached.at < cached.ttl) return cached.truth;
+    if (sharedKey) {
+      const pop = await popTruthCache.read(sharedKey);
+      if (pop) {
+        store(pop);
+        return pop.truth;
+      }
+    }
+  }
+  try {
+    const row = await readStateRow(key, mode, options?.fresh === true);
+    const truth: HostD1Truth = row?.truth === HOST_D1.prefix ? "host" : "main";
+    const ttl = isSettledTruth(mode, row) ? SETTLED_TRUTH_TTL_MS : TRUTH_TTL_MS;
+    const entry: CachedTruth = { truth, at: Date.now(), ttl };
+    store(entry);
+    if (sharedKey && sharedTruthGeneration === generation) await popTruthCache.write(sharedKey, entry);
+    return truth;
+  } catch (error) {
+    if (sharedKey) sharedTruthCache.delete(sharedKey);
+    else truthCache.delete(key);
+    if (mode !== "read" || !(await mainOpen(bindings.DB))) throw error;
+    store({ truth: "main", at: Date.now(), ttl: TRUTH_TTL_MS });
+    return "main";
+  }
+}
+
+export interface WithHostD1TruthOptions<T> {
+  readonly canRetry?: () => boolean;
+  readonly onRetry?: (result: T | undefined) => void;
+}
+
+export async function withHostD1Truth<T>(
+  bindings: HostD1TruthBindings,
+  work: (attempt: number) => Promise<T>,
+  options?: WithHostD1TruthOptions<T>,
+): Promise<T> {
+  const mode = hostD1Mode(bindings);
+  const split = bindings.HOST_DB;
+  if (!split || (mode !== "read" && mode !== "write")) return work(1);
+  const key = d1Source(split);
+  const sharedKey = sharedTruthKey(bindings, mode);
+  for (let attempt = 1; ; attempt += 1) {
+    const truth = await resolveHostD1Truth(bindings, attempt > 1 ? { fresh: true } : undefined);
+    const scope: HostD1TruthScope = { split: key, truth, moved: false };
+    const observe = (error: unknown) => {
+      if (!isHostD1Moved(error)) return;
+      scope.moved = true;
+      forgetHostD1Truth(key);
+    };
+    try {
+      const result = await truthScope.run(scope, () => withD1FailureObserver(observe, () => work(attempt)));
+      if (scope.moved && sharedKey) {
+        await popTruthCache.delete(sharedKey);
+        forgetHostD1Truth(key);
+      }
+      if (!scope.moved || attempt >= HOST_D1_MOVED_TRIES || (options?.canRetry && !options.canRetry())) {
+        return result;
+      }
+      options?.onRetry?.(result);
+      await wait(movedDelay(attempt));
+    } catch (error) {
+      observe(error);
+      if (scope.moved && sharedKey) {
+        await popTruthCache.delete(sharedKey);
+        forgetHostD1Truth(key);
+      }
+      if (!scope.moved || attempt >= HOST_D1_MOVED_TRIES || (options?.canRetry && !options.canRetry())) {
+        throw error;
+      }
+      options?.onRetry?.(undefined);
+      await wait(movedDelay(attempt));
+    }
+  }
+}
 
 export function hostD1(bindings: Pick<WorkerBindings, "DB">): D1Database {
   return bindings.DB;
 }
 
 export function hostD1DisplayReads(bindings: Pick<WorkerBindings, "DB"> & HostD1ModeBindings): D1Database {
+  const truth = hostD1WriteTruth(bindings);
+  if (truth) return truth;
   const split = bindings.HOST_DB;
   if (!split || hostD1Mode(bindings) !== "read") return bindings.DB;
   return d1SplitSettledReads(HOST_D1, split, bindings.DB);
@@ -35,14 +274,21 @@ function hostD1Setting(bindings: HostD1ModeBindings): string | undefined {
 }
 
 export function hostD1Mode(bindings: HostD1ModeBindings): HostD1Mode {
-  const mode = d1SplitMode(bindings.HOST_DB, hostD1Setting(bindings));
-  return mode === "shadow" || mode === "compare" || mode === "read" ? mode : "off";
+  return d1SplitMode(bindings.HOST_DB, hostD1Setting(bindings));
 }
 
 export function hostD1WriteTruth(bindings: HostD1ModeBindings): D1Database | null {
-  if (bindings.HOST_D1_MODE?.trim()) return null;
-  const named = (bindings.TRUTH_ADD_BACK_CUTS ?? "").split(",").map((name) => name.trim());
-  return named.includes("host-d1-write") ? (bindings.HOST_DB ?? null) : null;
+  const split = bindings.HOST_DB;
+  if (!split) return null;
+  const mode = hostD1Mode(bindings);
+  if (mode !== "read" && mode !== "write") return null;
+  const key = d1Source(split);
+  const scoped = truthScope.getStore();
+  if (scoped && scoped.split === key) return scoped.truth === "host" ? primaryD1(split) : null;
+  const sharedKey = sharedTruthKey(bindings, mode);
+  const cached = sharedKey ? sharedTruthCache.get(sharedKey) : truthCache.get(key);
+  if (cached && Date.now() - cached.at < cached.ttl) return cached.truth === "host" ? primaryD1(split) : null;
+  return mode === "write" ? primaryD1(split) : null;
 }
 
 export function hostD1Rows(bindings: Pick<WorkerBindings, "DB"> & HostD1ModeBindings): D1Database {
@@ -70,14 +316,29 @@ export function hostD1Main(bindings: Pick<WorkerBindings, "DB"> & HostD1ModeBind
 }
 
 export const tickHostD1 = Effect.fn("HostD1.tick")(function* (bindings: HostD1CopyBindings, now: number) {
+  const mode = hostD1Mode(bindings);
+  const clearShared = () => {
+    const sharedKey = mode === "read" || mode === "write" ? sharedTruthKey(bindings, mode) : null;
+    const clearMemory = Effect.sync(() => {
+      forgetHostD1Truth(bindings.HOST_DB);
+    });
+    if (!sharedKey) return clearMemory;
+    return clearMemory.pipe(
+      Effect.andThen(Effect.promise(() => popTruthCache.delete(sharedKey))),
+      Effect.andThen(clearMemory),
+    );
+  };
   return yield* tickD1Split(
     HOST_D1,
     {
       main: bindings.DB,
       split: bindings.HOST_DB,
-      mode: hostD1Mode(bindings),
+      mode,
       backfillRows: positiveSetting(bindings.HOST_D1_BACKFILL_ROWS, DEFAULT_BACKFILL_ROWS),
     },
     now,
+  ).pipe(
+    Effect.tap((result) => (result?.step === "cutover" || result?.step === "rollback" ? clearShared() : Effect.void)),
+    Effect.tapError(() => clearShared()),
   );
 });

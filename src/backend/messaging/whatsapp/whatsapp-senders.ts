@@ -1,10 +1,11 @@
 import { randomInt } from "node:crypto";
-import { MESSAGING_LIMITS, type WhatsAppPairingRequest } from "@openbot/contracts/ipc";
+import { MESSAGING_LIMITS, type MessagingStatusTexts, type WhatsAppPairingRequest } from "@openbot/contracts/ipc";
 
 const PAIRING_REQUEST_TTL_MS = 60 * 60 * 1000;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 export interface WhatsAppSenderRules {
+  statusTexts?: MessagingStatusTexts | undefined;
   ownNumber: boolean;
   contacts: ReadonlyMap<string, string>;
   groups: ReadonlySet<string>;
@@ -27,7 +28,7 @@ export function senderDecision(rules: WhatsAppSenderRules, facts: SenderFacts): 
   if (facts.isSelfChat) return { type: "allow" };
   const allowedGroup = facts.isGroup && rules.groups.has(facts.chatJid);
   const allowedContact = !facts.isGroup && facts.contactNumber !== null && allowsContact(rules, facts.contactNumber);
-  if (facts.fromMe) return allowedGroup || allowedContact ? { type: "save" } : { type: "ignore" };
+  if (facts.fromMe && !allowedGroup) return allowedContact ? { type: "save" } : { type: "ignore" };
   if (facts.isGroup) {
     if (!allowedGroup) return { type: "ignore" };
     return rules.readOnly.has(facts.chatJid) ? { type: "save" } : { type: "allow" };
@@ -72,6 +73,14 @@ export function allowsContact(rules: WhatsAppSenderRules, number: string): boole
   return whatsAppNumberForms(number).some((form) => rules.contacts.has(form));
 }
 
+export function contactName(rules: WhatsAppSenderRules, number: string): string | null {
+  for (const form of whatsAppNumberForms(number)) {
+    const name = rules.contacts.get(form);
+    if (name) return name;
+  }
+  return null;
+}
+
 export class WhatsAppPairingRequests {
   readonly #requests = new Map<string, WhatsAppPairingRequest[]>();
   readonly #now: () => number;
@@ -100,6 +109,10 @@ export class WhatsAppPairingRequests {
     };
     this.#requests.set(workspaceId, [...live, request]);
     return { code: request.code, created: true };
+  }
+
+  find(workspaceId: string, code: string): WhatsAppPairingRequest | null {
+    return this.list(workspaceId).find((request) => request.code === code) ?? null;
   }
 
   take(workspaceId: string, code: string): WhatsAppPairingRequest | null {

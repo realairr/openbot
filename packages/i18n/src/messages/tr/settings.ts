@@ -44,6 +44,11 @@ export const messages = {
   "settings.chatLineSpacing.compact": "Sıkı",
   "settings.chatLineSpacing.regular": "Normal",
   "settings.chatLineSpacing.relaxed": "Geniş",
+  "settings.chatWidth.title": "Sohbet genişliği",
+  "settings.chatWidth.description": "Mesajların geniş bir pencerede kapladığı alan.",
+  "settings.chatWidth.narrow": "Dar",
+  "settings.chatWidth.default": "Varsayılan",
+  "settings.chatWidth.full": "Tam",
   "settings.motion.title": "Hareket",
   "settings.backgroundBlur.title": "Arka plan bulanıklığı",
   "settings.backgroundBlur.description":
@@ -54,7 +59,7 @@ export const messages = {
   "settings.iconAnimations.title": "Simge animasyonları",
   "settings.iconAnimations.description": "İşaretçiyi bir denetimin üzerine getirdiğinizde simgeler zıplar.",
   "settings.startupAnimation.title": "Açılış animasyonu",
-  "settings.startupAnimation.description": "OpenBot açılırken ajan animasyonunu gösterir.",
+  "settings.startupAnimation.description": "OpenBot açılırken bir animasyon gösterir.",
   "settings.logoColor.title": "Logo rengi",
   "settings.logoColor.description": "Dock'ta, görev çubuğunda ve Dynamic Island'da gösterilir.",
   "settings.logoColor.buildNote": "Bu derleme kendi logo rengini korur. Seçim, yayımlanan uygulamaya uygulanır.",
@@ -90,7 +95,8 @@ export const messages = {
   "settings.chatBackdrop.saveFailed": "Arka plan kaydedilmedi.",
   "settings.chatBackdrop.removeFailed": "Arka plan kaldırılmadı.",
   "settings.chatColor.title": "Sohbet rengi",
-  "settings.chatColor.description": "Mesaj balonlarınızı renklendirir. Sunucularınızdaki kişiler de görür.",
+  "settings.chatColor.description":
+    'Mesaj balonlarınızı renklendirir. Sunucularınızdaki kişiler de görür. "Yok" seçiliyse balonlarınız ajanın rengini alabilir.',
   "settings.chatColor.yours": "Sohbet renginiz",
   "settings.chatColor.agentLabel": "{name} sohbet rengi",
   "settings.chatColor.none": "Yok",
@@ -110,7 +116,7 @@ export const messages = {
   "settings.chatColor.blue": "Mavi",
   "settings.bubbleStyle.title": "Balonlarınız",
   "settings.bubbleStyle.description":
-    "Bir ajanla sohbette balonlarınız ajanın rengini alır. Bunu yalnızca siz görürsünüz.",
+    'Bir ajanla sohbette "Dolu" ve "Ton" sohbet renginizi kullanır. Renk "Yok" ise ajanın rengini kullanırlar. Bu stili yalnızca siz görürsünüz.',
   "settings.bubbleStyle.solid": "Dolu",
   "settings.bubbleStyle.tint": "Ton",
   "settings.bubbleStyle.classic": "Klasik",
@@ -127,6 +133,13 @@ export const messages = {
   "settings.keepAwake.title": "Bilgisayarı uyanık tut",
   "settings.keepAwake.description":
     "Bilgisayar prize takılıyken rutinler zamanında çalışır. Ekran yine de kapanabilir.",
+  "settings.keepAwakeOffer.title": "Bu bilgisayar prize takılıyken uyanık tutulsun mu?",
+  "settings.keepAwakeOffer.body":
+    "Telefonunuz ve üyeler ajanlarınıza yalnızca bu bilgisayar uyanıkken ulaşabilir. Ekran yine kapanabilir. Pil gücündeyken veya kapak kapalıyken bilgisayar yine uyku moduna geçebilir.",
+  "settings.keepAwakeOffer.accept": "Uyanık tut",
+  "settings.keepAwakeOffer.decline": "Hayır, teşekkürler",
+  "settings.keepAwakeOffer.accepted":
+    "Bu bilgisayar prize takılıyken uyanık kalır. Bunu Ayarlar > Uygulamanın çalışma biçimi bölümünden değiştirebilirsiniz.",
   "settings.keepAwakeOnBattery.title": "Pildeyken de",
   "settings.keepAwakeOnBattery.description": "Bilgisayarı pildeyken de uyanık tut. Pil daha hızlı biter.",
   "settings.restoreWorkspace.title": "Açılışta son çalışma alanını geri yükle",
@@ -157,6 +170,8 @@ export const messages = {
   "settings.externalLinks.useCommand": "Kullan",
   "settings.externalLinks.fallback.title": "{name} açılamadı",
   "settings.externalLinks.fallback.description": "Bağlantı varsayılan tarayıcıda açıldı.",
+  "settings.linkSource.title": "Sitelere OpenBot'tan geldiğinizi bildir",
+  "settings.linkSource.description": "Sohbetten açtığınız web bağlantılarına utm_source=openbot ekler.",
   "settings.sendShortcut.title": "Gönderme kısayolu",
   "settings.sendShortcut.description": "Bu cihazda ve tarayıcıda mesaj gönderen tuşları seçin.",
   "settings.chatOrder.description":
@@ -167,17 +182,22 @@ export const messages = {
   "settings.showAgentSteps.title": "Ajan adımlarını göster",
   "settings.showAgentSteps.description":
     "Bu cihazda ve tarayıcıda her turun düşünme sürecini, araç adımlarını ve bellek değişikliklerini varsayılan olarak açar.",
+  "settings.showAcpNotes.title": "ACP ajanlarının notlarını göster",
+  "settings.showAcpNotes.description":
+    "Bu cihazda ve tarayıcıda Gemini, Grok ve diğer ACP ajanlarının adımlar arasında yazdığı notları sohbet mesajı olarak gösterir. Bazı notlar ajanın düşünmesini içerir.",
   "settings.compactMessageActions.title": "Kompakt mesaj işlemleri",
   "settings.compactMessageActions.description":
     "Bir mesajın yanında Tepki ver, Yanıtla ve Daha fazla seçeneklerini, mesajların arasında da saati gösterir. Kapalıyken tüm işlemler ve saat her mesajın altında görünür.",
   "settings.busyMessage.title": "Ajanları çalışırken yönlendir",
   "settings.busyMessage.description":
-    "Yeni mesajlar kuyruğa değil, ajanın mevcut işine eklenir. Bunu desteklemeyen ajanlarda kuyrukta bekler.",
+    "Yeni mesajlar kuyruğa değil, ajanın mevcut işine eklenir. Bunu desteklemeyen ajanlarda kuyrukta bekler. Ajan başka bir ajanın isteği üzerinde çalışırken mesajınız kuyrukta bekler.",
   "settings.agentDefaults.title": "Varsayılanlar",
   "settings.agentDefaults.description": "Bir ajan için değiştirmediğiniz sürece ajanlar bu varsayılanları izler.",
   "settings.agentDefaults.value": "Varsayılan: {value}",
   "settings.agentDefaults.on": "Açık",
   "settings.agentDefaults.off": "Kapalı",
+  "settings.agentDefaults.viewOnly": "Salt okunur",
+  "settings.agentDefaults.full": "Tam",
   "settings.agentDefaults.followDefault": "Varsayılan ({value})",
   "settings.agentDefaults.count": "{total} içinden {on} açık",
   "settings.agentDefaults.open": "Aç: {name}",
@@ -189,6 +209,33 @@ export const messages = {
   "settings.agentDefaults.setAllLabel": "{setting}: tüm ajanlar için ayarla",
   "settings.agentDefaults.agentLabel": "{setting}: {agent}",
   "settings.agentDefaults.loadFailed": "Ajanlar okunamadı.",
+  "settings.agentModels.section": "Modeller",
+  "settings.agentModels.title": "Model ve çaba",
+  "settings.agentModels.inUse": { one: "{count} model kullanımda", other: "{count} model kullanımda" },
+  "settings.agentModels.agentLabel": "{name} için model",
+  "settings.agentModels.changeAll": "Tümünü değiştir",
+  "settings.agentModels.changeAllLabel": "Birden çok ajanın modelini değiştir",
+  "settings.agentModels.shown": { one: "Gösterilen {count} ajan", other: "Gösterilen {count} ajan" },
+  "settings.agentModels.onModel": "{model} kullanan ajanlar",
+  "settings.agentModels.changeOnModel": "{model} kullanan ajanları değiştir",
+  "settings.agentModels.change": { one: "{count} ajanı değiştir", other: "{count} ajanı değiştir" },
+  "settings.agentModels.newModel": "Yeni model",
+  "settings.agentModels.keepEffort": "Mevcut düzeyi koru",
+  "settings.agentModels.effortReplaced": {
+    one: "{model} mevcut efor düzeyini sunmadığı için {count} ajan {effort} düzeyine geçecek.",
+    other: "{model} mevcut efor düzeylerini sunmadığı için {count} ajan {effort} düzeyine geçecek.",
+  },
+  "settings.agentModels.alreadyUse": { one: "{count} ajan zaten kullanıyor.", other: "{count} ajan zaten kullanıyor." },
+  "settings.agentModels.cannotUse": {
+    one: "{count} ajan yalnızca kendi klasöründe çalışıyor ve bunu kullanamaz.",
+    other: "{count} ajan yalnızca kendi klasöründe çalışıyor ve bunu kullanamaz.",
+  },
+  "settings.agentModels.changed": {
+    one: "{count} ajan {model} modeline geçirildi",
+    other: "{count} ajan {model} modeline geçirildi",
+  },
+  "settings.agentModels.changeFailed": { one: "{count} ajan değiştirilemedi.", other: "{count} ajan değiştirilemedi." },
+  "settings.agentModels.loadFailed": "Modeller okunamadı.",
   "settings.commitCoAuthor.sectionTitle": "Git commit'leri",
   "settings.commitCoAuthor.title": "Commit'lerde OpenBot'u belirt",
   "settings.commitCoAuthor.description":
@@ -361,12 +408,18 @@ export const messages = {
   "settings.notch.xwayland.title": "Yeniden başlatma gerekli",
   "settings.notch.xwayland.description":
     "Wayland'de OpenBot, Dynamic Island'ı diğer uygulamaların üstünde göstermek için XWayland kullanmalıdır. O zamana kadar ada görünmez.",
+  "settings.notch.xwayland.unsupportedTitle": "Bu masaüstünde gösterilmiyor",
   "settings.notch.xwayland.unsupported": "Bu Wayland masaüstünde Dynamic Island diğer uygulamaların üstünde görünemez.",
   "settings.notch.xwayland.restart": "Yeniden başlat",
   "settings.notch.idle.title": "Boşta adayı göster",
   "settings.notch.idle.description": "Etkin durum yokken OpenBot logosunu ve karşılamayı göster.",
+  "settings.notch.idle.descriptionNotch":
+    "Etkin durum yokken OpenBot logosunu ve karşılamayı göster. Çentikli bir ekranda bunları görmek için işaretçiyi çentiğe getirin.",
   "settings.notch.displays.title": "Diğer ekranlarda da göster",
   "settings.notch.displays.description": "Bağlı harici ekranlarda Dynamic Island'ı gösterin.",
+  "settings.notch.position.title": "Konum",
+  "settings.notch.position.description": "Adayı ekranda istediğiniz yere sürükleyin.",
+  "settings.notch.position.reset": "Sıfırla",
   "settings.notch.haptics.title": "Titreşimli geri bildirim",
   "settings.notch.haptics.description":
     "Dynamic Island ile yapılan işlemleri Force Touch izleme dörtgeniyle onaylayın.",
@@ -374,7 +427,8 @@ export const messages = {
   "settings.notch.servers.description": "Adanın öğelerini gösterdiği sunucuları seçin.",
   "settings.notch.servers.later": "Daha sonra eklediğiniz sunucuları göster",
   "settings.notch.size.title": "Ölçü",
-  "settings.notch.size.description": "Çentikli bir ekranda ada, çentikten hiçbir zaman küçük olmaz.",
+  "settings.notch.size.description":
+    "Çentikli bir ekranda ada, çentikten hiçbir zaman küçük olmaz. En küçük genişlikte çentiğin içinde kalır ve durumu yalnızca siz açtığınızda gösterir.",
   "settings.notch.size.reset": "Öntanımlıya dön",
   "settings.notch.size.width": "En",
   "settings.notch.size.height": "Boy",
@@ -413,6 +467,8 @@ export const messages = {
     "Diğer uygulamaların üstündeki yuvanın boyutunu değiştirmek için sürükleyin. Ana pencerede yuva arayüz boyutunu izler.",
   "settings.agentDock.autoHide.title": "Kullanılmadığında gizle",
   "settings.agentDock.autoHide.description": "Yuva kenarın içine kayar. Göstermek için işaretçiyi kenara getirin.",
+  "settings.agentDock.autoHide.descriptionOverWindow":
+    "Yuva kenarın içine kayar. Göstermek için işaretçiyi kenara getirin. Geçerli “Ekran” seçimiyle, bu kapalı olsa bile OpenBot penceresi öndeyken yuva gizlenir.",
   "settings.agentDock.edgeStrip.title": "Kenarda bir şerit göster",
   "settings.agentDock.edgeStrip.description":
     "Yuvanın gizlendiği yerde ince bir şerit kalır. Yuvayı göstermek için işaretçiyi yaklaştırın. Bir ajan size bir şey sorduğunda şeritten bir renk dalgası geçer.",
@@ -438,9 +494,6 @@ export const messages = {
   "settings.telemetryOff.confirm": "Kapat",
   "settings.tab.general.title": "Genel ayarlar",
   "settings.tab.general.description": "Sohbetlerin nasıl çalışacağını ve OpenBot'un neyi paylaşacağını seçin.",
-  "settings.tab.agents.title": "Ajanlar",
-  "settings.tab.agents.description":
-    "Bir ajan için ayarlamadığınızda bu bilgisayardaki ajanların neler yapabileceğini seçin.",
   "settings.tab.notifications.title": "Bildirimler",
   "settings.tab.notifications.description": "OpenBot'un sizi nasıl uyaracağını seçin.",
   "settings.tab.voice.title": "Ses",
@@ -449,6 +502,100 @@ export const messages = {
   "settings.tab.computerUse.title": "Bilgisayar Kullanımı",
   "settings.tab.computerUse.description":
     "Bu bilgisayardaki OpenBot'un ajanlarının uygulamaları görmesine ve kullanmasına izin verin. Başka bir sunucudaki ajanlar o sunucunun bilgisayarını kullanır.",
+  "settings.tab.glide.description":
+    "Glide'ın bu bilgisayarda nasıl başlayacağını, yanıt vereceğini ve plan yapacağını seçin.",
+  "settings.glide.permissions.title": "İzinler",
+  "settings.glide.permissions.description":
+    "Glide bunları ekranı görmek, uygulamaları kullanmak ve sizi duymak için kullanır.",
+  "settings.glide.microphone.title": "Mikrofon",
+  "settings.glide.microphone.description": "Glide sesli isteklerinizi duyar.",
+  "settings.glide.start.title": "Glide açıldığında",
+  "settings.glide.talkKey.title": "Bas-konuş tuşu",
+  "settings.glide.talkKey.description":
+    "Bas konuş modunda Mac ve Windows’ta Glide açıkken herhangi bir uygulamada, Linux’ta ise Glide penceresi etkinken tuşu basılı tutun. İsteği göndermek için tuşu bırakın.",
+  "settings.glide.start.input.title": "Giriş modu",
+  "settings.glide.start.input.description":
+    "Yazma modunda mikrofon kapalı kalır. Mac ve Windows’ta bas konuş modunda konuşmak için herhangi bir uygulamada Glide kısayolunu basılı tutun.",
+  "settings.glide.start.screen.title": "Ekranı paylaş",
+  "settings.glide.start.screen.description": "Glide açılır açılmaz ekranı görür ve kullanır. Her seferinde sormaz.",
+  "settings.glide.voice.title": "Konuşma tanıma",
+  "settings.glide.voice.description": "Glide, Ses ayarlarındaki konuşma modelini ve dilleri kullanır.",
+  "settings.glide.reply.title": "Ekrandaki yanıtlar",
+  "settings.glide.replySize.title": "Metin boyutu",
+  "settings.glide.replySize.description": "Model bir boyut seçmediğinde Glide bu boyutu kullanır.",
+  "settings.glide.replySize.small": "Küçük",
+  "settings.glide.replySize.medium": "Orta",
+  "settings.glide.replySize.large": "Büyük",
+  "settings.glide.replySize.huge": "Çok büyük",
+  "settings.glide.replyColor.title": "Metin rengi",
+  "settings.glide.replyColor.description": "Model bir renk seçmediğinde Glide bu rengi kullanır.",
+  "settings.glide.replyColor.automatic": "Otomatik",
+  "settings.glide.replyColor.white": "Beyaz",
+  "settings.glide.replyColor.yellow": "Sarı",
+  "settings.glide.replyColor.blue": "Mavi",
+  "settings.glide.replyColor.green": "Yeşil",
+  "settings.glide.replyColor.orange": "Turuncu",
+  "settings.glide.replyColor.pink": "Pembe",
+  "settings.glide.speakReplies.title": "Yanıtları seslendir",
+  "settings.glide.speakReplies.description":
+    "Kısa Glide yanıtlarını sesli okur ve konuşmaya başladığınızda hemen durur.",
+  "settings.glide.choice.title": "Model ayarları",
+  "settings.glide.model.title": "Model",
+  "settings.glide.model.description": "Glide, etkin sunucudaki bir modeli kullanır. Sohbet aracısına gerek yoktur.",
+  "settings.glide.model.automatic": "Otomatik",
+  "settings.glide.fastMode.title": "Hızlı mod",
+  "settings.glide.fastMode.description": "Model daha erken yanıt verir ve planınızın kullanımından daha fazla harcar.",
+  "settings.tab.wisper.title": "Wisper",
+  "settings.tab.wisper.description": "Bu bilgisayardaki herhangi bir uygulamaya kısayolla sesli metin dikte edin.",
+  "settings.wisper.enable.title": "Wisper'ı etkinleştir",
+  "settings.wisper.enable.description":
+    "Sesinizi yazıya döküp imleç konumuna yapıştırmak için konuşma tuşunu herhangi bir yerde basılı tutun veya basın.",
+  "settings.wisper.talkKey.title": "Konuşma tuşu",
+  "settings.wisper.talkKey.description": "Herhangi bir uygulamada Wisper'ı başlatan genel tuş bileşimi.",
+  "settings.wisper.mode.title": "Etkinleştirme modu",
+  "settings.wisper.mode.description":
+    "Konuşurken tuşu basılı tutmayı ya da başlatıp durdurmak için bir kez basmayı seçin.",
+  "settings.wisper.mode.hold": "Konuşmak için basılı tut",
+  "settings.wisper.mode.toggle": "Açıp kapatmak için bas",
+  "settings.wisper.inputDevice.title": "Mikrofon",
+  "settings.wisper.inputDevice.description": "Wisper’ın kayıt yapacağı mikrofonu seçin.",
+  "settings.wisper.inputDevice.systemDefault": "Sistem varsayılanı",
+  "settings.wisper.inputDevice.unavailable": "Kullanılamayan mikrofon",
+  "settings.wisper.keepMicWarm.title": "Mikrofonu hazır tut",
+  "settings.wisper.keepMicWarm.description":
+    "İlk kelimenin kesilmemesi için ses yakalamayı kısa bir ön arabellekle hazır tutar.",
+  "settings.wisper.permissions.title": "İzinler",
+  "settings.wisper.permissions.description":
+    "Wisper sizi duymak ve etkin uygulamaya metin yapıştırmak için bunları kullanır.",
+  "settings.wisper.microphone.title": "Mikrofon",
+  "settings.wisper.microphone.description": "Wisper'ın sesinizi duymasını sağlar.",
+  "settings.wisper.model.section": "Konuşma modeli",
+  "settings.wisper.model.title": "Tanıma modeli",
+  "settings.wisper.model.description": "Ses ayarlarındaki yerel veya bulut konuşma modelinizi kullanır.",
+  "settings.wisper.overlay.section": "Katman ve yapıştırma",
+  "settings.wisper.overlayStyle.title": "Katman stili",
+  "settings.wisper.overlayStyle.description": "Dikte ederken yüzen kapsülün ne göstereceğini seçin.",
+  "settings.wisper.overlayStyle.full": "Tam",
+  "settings.wisper.overlayStyle.minimal": "Minimal",
+  "settings.wisper.idleBehavior.title": "Boştayken",
+  "settings.wisper.idleBehavior.description":
+    "Kapsülün sakin bir bekleme dalgasıyla görünür kalmasını mı yoksa alt kenara gizlenmesini mi istediğinizi seçin.",
+  "settings.wisper.idleBehavior.ambient": "Bekleme dalgası",
+  "settings.wisper.idleBehavior.hide": "Gizle",
+  "settings.wisper.doneHold.title": "Sonuç gösterim süresi",
+  "settings.wisper.doneHold.description": "Yapıştırdıktan sonra hızı okuyabilmeniz için kapsülün görünür kalma süresi.",
+  "settings.wisper.doneHold.seconds": "{seconds} sn",
+  "settings.wisper.pressEnter.title": "Yapıştırdıktan sonra Enter'a bas",
+  "settings.wisper.pressEnter.description": "Yapıştırılan metni sohbet uygulamalarında ve formlarda hemen gönderir.",
+  "settings.wisper.keepInClipboard.title": "Metni panoda tut",
+  "settings.wisper.keepInClipboard.description":
+    "Önceki pano içeriğini geri yüklemek yerine dikte edilen metni panoda bırakır.",
+  "settings.wisper.pill.sec": "sn",
+  "settings.wisper.pill.wpm": "k/dk",
+  "settings.wisper.error.microphone": "Mikrofona erişilemedi.",
+  "settings.wisper.error.accessibility": "Metin yapıştırmak için Erişilebilirlik izni verin.",
+  "settings.wisper.error.pasteFailed": "Etkin uygulamaya yapıştırılamadı.",
+  "settings.wisper.error.transcriptionFailed": "Sesiniz yazıya dökülemedi.",
   "settings.tab.profile.title": "Profilim",
   "settings.tab.profile.description": "OpenBot'ta başkalarına nasıl göründüğünüzü ayarlayın.",
   "settings.tab.mobileConnect.title": "Mobile Connect",
@@ -476,8 +623,6 @@ export const messages = {
   "settings.preferences.loadFailed": "Ayarlarınız yüklenemedi.",
   "settings.preferences.saveFailed": "Bu ayar kaydedilemedi. Tekrar deneyin.",
   "settings.agentSelect.placeholder": "Ajan seçin",
-  "settings.agentSelect.empty": "Yerel ajan bulunmuyor",
-  "settings.agentSelect.label": "Şuraya kur",
   "settings.disconnect.action": "Bağlantıyı kopar",
   "settings.disconnect.pending": "Bağlantı koparılıyor…",
   "settings.mobileConnect.phones.title": "Telefonlarınız",
@@ -648,9 +793,9 @@ export const messages = {
       "{count} plan için ödeme yapıyorsunuz. Bunları Faturalandırma'da iptal edin ve ödenmiş sürelerin bitmesini bekleyin.",
   },
   "settings.profile.deletion.sharedServers": {
-    one: "Başka kişilerin kullandığı {count} sunucunun sahibisiniz. Diğer kişileri çıkarın veya sunucuyu yeni bir sahibe devredin.",
+    one: "Başka kişilerin kullandığı {count} sunucunun sahibisiniz. Diğer kişileri Sunucunun ayarları > Katılımcılar bölümünde çıkarın. Orada “Sahipliği devret” görünüyorsa bunun yerine sunucuyu yeni bir sahibe devredebilirsiniz.",
     other:
-      "Başka kişilerin kullandığı {count} sunucunun sahibisiniz. Diğer kişileri çıkarın veya sunucuları yeni sahiplere devredin.",
+      "Başka kişilerin kullandığı {count} sunucunun sahibisiniz. Her sunucu için diğer kişileri Sunucunun ayarları > Katılımcılar bölümünde çıkarın. Orada “Sahipliği devret” görünüyorsa bunun yerine o sunucuyu yeni bir sahibe devredebilirsiniz.",
   },
   "settings.profile.deletion.openBilling": "Faturalandırma'yı aç",
   "settings.profile.deletion.action": "Hesabı sil",
@@ -679,6 +824,7 @@ export const messages = {
   "settings.profile.deletion.dialog.deletedSessions": "Tüm bilgisayar ve telefonlardaki oturumlarınız",
   "settings.profile.deletion.dialog.deletedServers":
     "Sunucularınızın OpenBot bağlantısı, üyelikleriniz ve açık davetleriniz",
+  "settings.profile.deletion.dialog.deletedSites": "Web siteleriniz ve “Keşfet” bölümündeki uygulamalarınız",
   "settings.profile.deletion.dialog.kept": "Kalanlar",
   "settings.profile.deletion.dialog.keptLocal":
     "Bilgisayarlarınızdaki ve sunucularınızdaki ajanlar, sohbetler ve dosyalar. Bunlar oradan hiç ayrılmadı.",
@@ -741,7 +887,7 @@ export const messages = {
   "settings.updates.actionFailed": "OpenBot güncellenirken bir sorun çıktı.",
   "settings.updates.autoInstall.title": "Güncellemeleri otomatik kur",
   "settings.updates.autoInstall.description":
-    "Ajanlar boştayken OpenBot, indirilmiş bir güncellemeyle yeniden başlar. Sunucularınızın üyelerinin bağlantısı kısa süre kesilir.",
+    "Siz bilgisayar başında değilken ve ajanlar boştayken OpenBot, indirilmiş bir güncellemeyle yeniden başlar. Kaydedilmemiş metin varken bekler ve hiçbir zaman parola istemez. Sunucularınızın üyelerinin bağlantısı kısa süre kesilir.",
   "settings.updates.idleRestart.title": "OpenBot'u yeniden başlat",
   "settings.updates.idleRestart.relaunchDescription":
     "Hiçbir ajan çalışmadığında OpenBot yeniden başlar. O zamana kadar rutinler çalışmaya devam eder.",
@@ -753,13 +899,16 @@ export const messages = {
   "settings.updates.allowRemote.description":
     "Oturum açmış tüm sunucu üyeleri, bu bilgisayar boştayken güncelleme isteyebilir. Sahipler ve yöneticiler yeniden başlatmayı da zorlayabilir.",
   "settings.hostedSites.title": "Yayımlanan siteler",
+  "settings.hostedSites.edits": "Yeni düzenlemeler",
+  "settings.hostedSites.paused": "Duraklatıldı",
+  "settings.hostedSites.manage": "Yönet",
+  "settings.hostedSites.manageLabel": "{title} sitesini yönet",
+  "settings.hostedSites.delete": "Siteyi sil",
   "settings.hostedSites.unavailable": "Site barındırma şu an yapılamıyor.",
   "settings.hostedSites.usage": { one: "{count} siteden {used} tanesi", other: "{count} siteden {used} tanesi" },
-  "settings.hostedSites.expiryNote":
-    "Siteler yayımlandıktan 30 gün sonra sona erer. Bir ajandan siteyi yayımlamasını veya güncellemesini isteyin.",
   "settings.hostedSites.empty": "Bu sunucunun henüz barındırılan bir sitesi yok. Bir ajandan yayımlamasını isteyin.",
-  "settings.hostedSites.expires": "{date} tarihinde sona erer",
-  "settings.hostedSites.expiryUnavailable": "Bitiş tarihi kullanılamıyor",
+  "settings.hostedSites.limitSaveFailed": "Sınır kaydedilemedi.",
+  "settings.hostedSites.slotBuyFailed": "Site yeri eklenemedi.",
   "settings.hostedSites.blocked": "Erişime kapalı",
   "settings.hostedSites.unlinked": "Bir sunucuya bağlı değil",
   "settings.hostedSites.openLabel": "Aç: {hostname}",
@@ -769,9 +918,6 @@ export const messages = {
   "settings.hostedSites.deleting": "Siliniyor",
   "settings.hostedSites.loadFailed": "Barındırılan siteler getirilemedi.",
   "settings.hostedSites.deleteFailed": "Site silinirken bir sorun çıktı.",
-  "settings.hostedSites.reloadFailed": "Barındırılan siteler tekrar getirilemedi.",
-  "settings.hostedServers.title": "Sunucularım",
-  "settings.hostedServers.description": "Her sunucunun ajanları, dosyaları ve rutinleri ayrıdır.",
   "settings.hostedServers.add": "Yeni sunucu ekle",
   "settings.hostedServers.planSpec": "{plan} · {vcpu} vCPU, {memory} GB RAM, {disk} GB disk",
   "settings.hostedServers.creating": "Hazırlanıyor…",
@@ -864,15 +1010,18 @@ export const messages = {
   "settings.voice.language.modelLanguages":
     "Konuştuğunuz dil. Bu model yalnızca bu dilleri bilir ve dili kendisi bulmaz.",
   "settings.voice.language.parakeetChoose":
-    "Parakeet konuşulan dili kendisi bulur. Yanlış dilde yazarsa dilinizi buradan seçin. Dikte bundan sonra Whisper large-v3 turbo ({size}) kullanır ve metin yalnızca durduktan sonra görünür.",
+    "Parakeet konuşulan dili kendisi bulur. Yanlış dilde yazarsa dilinizi buradan seçin. İngilizce, Parakeet Unified EN ({englishSize}) kullanır. Tayca, TinyASR ({thaiSize}) kullanır. Çince ve Kantonca, dili kendisi bulan Qwen3-ASR ({chineseSize}) kullanır. Diğer diller Whisper large-v3 turbo ({size}) kullanır. İkisi de metni yalnızca durduktan sonra gösterir.",
   "settings.voice.language.englishOnly":
     "Bark yalnızca İngilizceyi tanır. Bir dil belirlemek için Whisper, Cohere veya ElevenLabs kullanın.",
-  "settings.voice.language.parakeetUnifiedEnglishOnly":
-    "Parakeet Unified yalnızca İngilizceyi tanır. Bir dil belirlemek için Whisper, Cohere veya ElevenLabs kullanın.",
+  "settings.voice.language.parakeetEnglish":
+    "Parakeet Unified yalnızca İngilizceyi tanır. Otomatik seçenek Parakeet TDT ({automaticSize}) kullanır. Tayca, TinyASR ({thaiSize}) kullanır. Çince ve Kantonca, dili kendisi bulan Qwen3-ASR ({chineseSize}) kullanır. Diğer diller Whisper large-v3 turbo ({size}) kullanır. İkisi de metni yalnızca durduktan sonra gösterir.",
   "settings.voice.language.automatic": "Otomatik",
+  "settings.voice.smartTurn.title": "Smart Turn",
+  "settings.voice.smartTurn.description":
+    "OpenBot konuşmanızın bittiğini bu bilgisayarda algılar. Sözlerinizi aşağıdaki duraklama süresi dolmadan gönderebilir.",
   "settings.voice.pause.title": "Göndermeden önce duraklama",
   "settings.voice.pause.description":
-    "Sesli konuşmada, bu kadar süre konuşmadığınızda OpenBot sözlerinizi gönderir. Yavaş konuşuyorsanız veya düşünmek için duruyorsanız daha uzun bir duraklama seçin. Codex canlı ses sonu kendisi bulur.",
+    "Sesli konuşmada, bu kadar süre konuşmadığınızda OpenBot sözlerinizi gönderir. Yavaş konuşuyorsanız veya düşünmek için duruyorsanız daha uzun bir duraklama seçin. GPT ve Gemini canlı ses sonu kendisi bulur.",
   "settings.voice.pause.seconds": "{seconds} sn",
   "settings.voice.pause.custom": "Özel",
   "settings.voice.pause.range": "{min} ile {max} saniye arasında bir değer girin.",
@@ -897,11 +1046,11 @@ export const messages = {
   "settings.voice.speech.readReplies.title": "Yanıtları sesli oku",
   "settings.voice.speech.readReplies.description":
     "Bir mesajı dikte ettiğinizde yanıt sesli okunur. Durdurmak için yeniden dikte edin.",
-  "settings.voice.speech.codexLive.title": "Codex canlı ses",
+  "settings.voice.speech.codexLive.title": "GPT canlı ses",
   "settings.voice.speech.codexLive.description":
-    "Herhangi bir ajanla sesli konuşmalar, Codex oturumunla OpenAI canlı sesini kullanır. Sesin, isteklerin ve ajanın yanıtları OpenAI'ye gider.",
+    "Herhangi bir ajanla sesli konuşmalar, ChatGPT oturumunla OpenAI canlı sesini kullanır. Sesin, isteklerin ve ajanın yanıtları OpenAI'ye gider.",
   "settings.voice.speech.codexLive.serverDescription":
-    "Herhangi bir ajanla sesli konuşmalar, sunucunun Codex oturumuyla OpenAI canlı sesini kullanır. Sesin, isteklerin ve ajanın yanıtları OpenAI'ye gider.",
+    "Herhangi bir ajanla sesli konuşmalar, sunucunun ChatGPT oturumuyla OpenAI canlı sesini kullanır. Sesin, isteklerin ve ajanın yanıtları OpenAI'ye gider.",
   "settings.voice.geminiLive.title": "Gemini canlı ses",
   "settings.voice.geminiLive.description":
     "Herhangi bir ajanla sesli konuşmalar, Gemini API anahtarınla Gemini 4 Live'ı kullanır. Sesin, isteklerin ve ajanın yanıtları Google'a gider.",
@@ -925,8 +1074,20 @@ export const messages = {
   "settings.voice.talkKey.recording": "Tuşlara basın…",
   "settings.voice.talkKey.refused": "Lütfen bir tuş daha ekleyin",
   "settings.voice.talkKey.reset": "Başa dön",
+  "settings.voice.talkKey.typesNote":
+    "Bu tuş metin yazar. İmleç bir metin kutusundayken konuşmayı başlatmaz. Ctrl gibi bir tuş daha ekleyin veya “Başa dön” düğmesine basın.",
+  "settings.voice.talkKey.pressesNote":
+    "Bu tuş metin yazar ve düğmelere basar. İmleç bir metin kutusunda veya bir düğmedeyken konuşmayı başlatmaz. Ctrl gibi bir tuş daha ekleyin veya “Başa dön” düğmesine basın.",
   "settings.tab.keyboard.title": "Klavye",
   "settings.tab.keyboard.description": "Bu cihazdaki klavye kısayollarını değiştirin.",
+  "settings.tab.readAloud.title": "Sesli okuma",
+  "settings.tab.readAloud.description": "Bu bilgisayardaki herhangi bir uygulamada seçtiğiniz metni dinleyin.",
+  "settings.readAloud.voice.title": "Okuma sesi",
+  "settings.readAloud.cloudNotice":
+    "OpenBot, dinlediğiniz metni {provider} hizmetine gönderir. Tanıdığı parolaları ve API anahtarlarını önce kaldırır.",
+  "settings.readAloud.checkKey": "Ayarlar > Sesli okuma bölümünde {provider} API anahtarını kontrol edin.",
+  "settings.readAloud.keepLoaded.title": "Modeli yüklü tut",
+  "settings.readAloud.keepLoaded.description": "Okuma daha hızlı başlar ama OpenBot daha fazla bellek kullanır.",
   "settings.shortcuts.section": "Kısayollar",
   "settings.shortcuts.fixed.section": "Sabit kısayollar",
   "settings.shortcuts.command.readSelection": "Seçili metni sesli oku",
@@ -941,10 +1102,13 @@ export const messages = {
   "settings.shortcuts.command.newThread": "Yeni mesaj dizisi",
   "settings.shortcuts.command.previousThread": "Önceki mesaj dizisi",
   "settings.shortcuts.command.nextThread": "Sonraki mesaj dizisi",
+  "settings.shortcuts.command.previousAgent": "Önceki ajan",
+  "settings.shortcuts.command.nextAgent": "Sonraki ajan",
   "settings.shortcuts.command.newAgent": "Yeni ajan",
   "settings.shortcuts.command.globalSearch": "Her yerde ara",
   "settings.shortcuts.command.searchChat": "Sohbette ara",
   "settings.shortcuts.command.focusComposer": "Mesaj kutusuna git",
+  "settings.shortcuts.command.toggleDictation": "Dikteyi başlat veya durdur",
   "settings.shortcuts.command.back": "Geri",
   "settings.shortcuts.command.forward": "İleri",
   "settings.shortcuts.command.toggleSidebar": "Kenar çubuğunu göster veya gizle",
@@ -965,6 +1129,10 @@ export const messages = {
   "settings.voice.live.account": "Hesap",
   "settings.voice.live.accountAutomatic": "Otomatik",
   "settings.voice.live.accountDescription": "Canlı sesin kullandığı ChatGPT hesabı. Planı sesi içeren bir hesap seçin.",
+  "settings.voice.live.model": "Model",
+  "settings.voice.live.modelAutomatic": "Otomatik",
+  "settings.voice.live.modelDescription":
+    "Bir sonraki sesli konuşmanızda geçerli olur. Otomatik, standart modeli korur. Daha eski bir OpenBot sürümü kullanan sunucu da standart modeli kullanır.",
   "settings.voice.recognition.title": "Konuşma tanıma",
   "settings.voice.recognition.changeLabel": "Konuşma tanıma modelini değiştir",
   "settings.voice.replyVoice.title": "Yanıt sesi",
@@ -996,8 +1164,11 @@ export const messages = {
   "settings.voice.model.results": "Sonuçlar",
   "settings.voice.model.noMatches": "Aramayla eşleşen model yok.",
   "settings.voice.model.noSuggested": "Buradaki hiçbir model tüm dillerinizi iyi bilmiyor.",
+  "settings.voice.model.noneKnowsWell": "Buradaki hiçbir model şu dilleri henüz iyi bilmiyor: {languages}.",
   "settings.voice.model.gradeHelp":
     "Notlar, bir modelin dillerinizin her birini ne kadar iyi bildiğine dair OpenBot tahminidir; A (en iyi) ile C arasındadır. 3 veya daha fazla dilde satır en düşük notu gösterir. Tire, modelin o dili desteklemediği anlamına gelir.",
+  "settings.voice.model.tinyasr.description":
+    "En hızlı. 65 dilde dil başına küçük indirme. Konuşulan dili kendisi bulur veya bir dil seçebilirsiniz.",
   "settings.voice.model.parakeetUltra.description":
     "Aynı 25 Avrupa dilinde Parakeet TDT'den daha az hata. Konuşulan dili kendisi bulur.",
   "settings.voice.model.qwen.description":
@@ -1012,9 +1183,14 @@ export const messages = {
   "settings.voice.language.lomasubThaiOnly":
     "Lomasub-open yalnızca Taycayı tanır. Bir dil belirlemek için Whisper, Cohere veya ElevenLabs kullanın.",
   "settings.voice.languages.title": "Tercih edilen diller",
-  "settings.voice.languages.description": "Bu dilleri iyi bilen modeller, önerilen olarak en üstte gösterilir.",
+  "settings.voice.languages.tinyasrDescription":
+    "Konuştuğunuz dilleri seçin. TinyASR İngilizce ve buradaki her dil için küçük bir paket yükler ve bunları otomatik algılar.",
+  "settings.voice.languages.description":
+    "Bu dilleri iyi bilen modeller, önerilen olarak en üstte gösterilir. GPT ve Gemini canlı ses de bu dilleri duymayı bekler.",
+  "settings.voice.languages.liveDescription": "GPT ve Gemini canlı ses bu dilleri duymayı bekler.",
   "settings.voice.languages.edit": "Tercih edilen dilleri düzenle",
-  "settings.voice.languages.dialogDescription": "OpenBot bu dilleri en iyi bilen konuşma modellerini önerir.",
+  "settings.voice.languages.dialogDescription":
+    "OpenBot bu dilleri en iyi bilen konuşma modellerini önerir. GPT ve Gemini canlı ses de bu dilleri duymayı bekler.",
   "settings.voice.languages.search": "Dil ara",
   "settings.voice.languages.chosen": "Dilleriniz",
   "settings.voice.languages.all": "Tüm diller",
@@ -1054,6 +1230,7 @@ export const messages = {
     "Dışa aktarılan ajanların bulunduğu kanalların mesajları, dosyaları ve kanal rutinlerinin çalıştırma geçmişiyle birlikte.",
   "settings.transfer.part.files": "Çalışma alanı dosyaları",
   "settings.transfer.part.filesDescription": "Ajanlarınızın oluşturduğu dosyalar ve paylaşılan klasör.",
+  "settings.transfer.part.filesSize": "Ajanlarınızın oluşturduğu dosyalar ({size}) ve paylaşılan klasör.",
   "settings.transfer.part.preferences": "Sunucu tercihleri",
   "settings.transfer.part.preferencesDescription":
     "Ad, logo, saat dilimi, kişilik, ajan varsayılanları, model seçimleri, bellek ve beceri ayarları ile her kişinin bildirim düzeyleri ve sabitlemeleri.",
@@ -1064,6 +1241,7 @@ export const messages = {
   "settings.transfer.export.agentsLabel": "Dışa aktarılacak ajanlar",
   "settings.transfer.export.save": "Dışa aktarım dosyasını kaydet…",
   "settings.transfer.export.saving": "Dışa aktarılıyor…",
+  "settings.transfer.export.preparing": "Sunucu dosyayı hazırlıyor…",
   "settings.transfer.export.failed": "Dışa aktarma tamamlanmadı",
   "settings.transfer.export.saved": "Dışa aktarım kaydedildi",
   "settings.transfer.export.step1": "Dosyayı yeni sunucunun bilgisayarına kopyalayın",
@@ -1084,6 +1262,9 @@ export const messages = {
   "settings.transfer.upload.etaSoon": "Bir dakikadan az kaldı",
   "settings.transfer.upload.etaMinutes": "Yaklaşık {minutes} dk kaldı",
   "settings.transfer.upload.etaHours": "Yaklaşık {hours} sa {minutes} dk kaldı",
+  "settings.transfer.download.label": "Sunucudan indirme",
+  "settings.transfer.download.receiving": "Dosya indiriliyor…",
+  "settings.transfer.download.received": "{total} içinden {sent} indirildi",
   "settings.transfer.import.openFailed": "Dosya açılamadı",
   "settings.transfer.import.contains": "Bu dosyanın içeriği",
   "settings.transfer.import.source": "OpenBot {version} · {date} tarihinde dışa aktarıldı",
@@ -1130,12 +1311,24 @@ export const messages = {
     "Kanalları, rutin akışları, iş akışları ve paylaşılan klasör de kopyalanır. API anahtarları, oturum açma bilgileri, bağlayıcılar ve sohbet geçmişi kopyalanmaz. Bunları diğer sunucuda yeniden kurun.",
   "settings.transfer.copy.notCopiedNoFiles":
     "Kanalları, rutin akışları ve iş akışları da kopyalanır. API anahtarları, oturum açma bilgileri, bağlayıcılar ve sohbet geçmişi kopyalanmaz. Bunları diğer sunucuda yeniden kurun.",
+  "settings.transfer.copy.notCopiedWithHistory":
+    "Kanalları, rutin akışları, iş akışları ve paylaşılan klasör de kopyalanır. API anahtarları, oturum açma bilgileri ve bağlayıcılar kopyalanmaz. Bunları diğer sunucuda yeniden kurun.",
+  "settings.transfer.copy.notCopiedNoFilesWithHistory":
+    "Kanalları, rutin akışları ve iş akışları da kopyalanır. API anahtarları, oturum açma bilgileri ve bağlayıcılar kopyalanmaz. Bunları diğer sunucuda yeniden kurun.",
+  "settings.transfer.copy.historyDescription":
+    "Sohbetler, yan ileti dizileri ve kanal mesajları, dosyalarıyla birlikte. Seçilmeyen ajanların kanal mesajları kopyalanmaz. Kopyalama daha uzun sürebilir.",
   "settings.transfer.copy.submit": { one: "{count} ajanı kopyala", other: "{count} ajanı kopyala" },
   "settings.transfer.copy.duplicatesTitle": "Yinelenen ajanlar kopyalansın mı?",
   "settings.transfer.copy.duplicatesDescription":
     "{server} üzerinde bu adlara sahip ajanlar zaten var: {names}. Kopyalama her biri için ikinci bir ajan ekler. Her kopya, kendi sohbetleri, dosyaları ve bellekleri olan ayrı bir ajandır.",
   "settings.transfer.copy.duplicatesConfirm": "Yinelenenleri kopyala",
   "settings.transfer.copy.copying": "Kopyalanıyor…",
+  "settings.transfer.copy.preparing": "Ajanlar {server} üzerinde hazırlanıyor…",
+  "settings.transfer.copy.downloading": "Ajanlar {server} sunucusundan alınıyor…",
+  "settings.transfer.copy.uploading": "Ajanlar {server} sunucusuna gönderiliyor…",
+  "settings.transfer.copy.installing": "Ajanlar {server} sunucusuna ekleniyor…",
+  "settings.transfer.copy.stalled":
+    "30 saniyedir veri gelmedi. OpenBot yeniden deniyor. Sunucu yanıt vermezse kopyalama durur ve bir hata gösterir.",
   "settings.transfer.copy.done": {
     one: "{count} ajan {server} sunucusuna kopyalandı.",
     other: "{count} ajan {server} sunucusuna kopyalandı.",

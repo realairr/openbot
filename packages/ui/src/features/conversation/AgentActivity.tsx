@@ -1,14 +1,18 @@
+import type { AgentProviderRef } from "@openbot/contracts/agent-providers";
+import { isProgressBubbleItemId } from "@openbot/contracts/conversation-narration";
 import type { AgentStepActivity, TurnRetryWait } from "@openbot/contracts/ipc";
+import { markdownPreviewSource, markdownPreviewText } from "@openbot/contracts/markdown-preview-text";
 import type { AppTextKey } from "@openbot/i18n";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show, untrack } from "solid-js";
+import { useAmbientMotion } from "../../ambient-motion";
 import { Button } from "../../button";
-import type { AgentProfile } from "../../data";
+import type { AgentProfile, AgentStep } from "../../data";
 import { ChevronDown } from "../../icons";
 import { useText } from "../../text";
 import { AgentAvatar } from "../agents/AgentAvatar";
 import { ActivityShine } from "./ActivityShine";
-import { type AgentStep, AgentStepList } from "./AgentSteps";
+import { AgentStepList } from "./AgentSteps";
 
 export const AGENT_ACTIVITY_LABELS = [
   "Working on it…",
@@ -45,15 +49,17 @@ export function agentActivityLabelKey(label: AgentActivityLabel): AppTextKey {
   return AGENT_ACTIVITY_LABEL_KEYS[label];
 }
 
-export function nextAgentActivityLabel(
-  previous?: AgentActivityLabel,
-  random: () => number = Math.random,
-): AgentActivityLabel {
-  return pickActivityLabel(previous, random);
+export function nextAgentActivityLabel(previous?: AgentActivityLabel): AgentActivityLabel {
+  const pool = Math.random() >= 0.7 ? PLAYFUL_ACTIVITY_LABELS : FACTUAL_ACTIVITY_LABELS;
+  const choices = pool.filter((label) => label !== previous);
+  const selected = choices[Math.floor(Math.random() * choices.length)];
+  if (selected === undefined) throw new Error("Agent activity options are empty.");
+  return selected;
 }
 
 const ELAPSED_VISIBLE_AFTER_MS = 5_000;
 const PLAIN_ELAPSED_VISIBLE_AFTER_MS = 60_000;
+const THINKING_PREVIEW_LIMIT = 400;
 
 export function AgentBackgroundShells(props: { shells: readonly string[] | undefined }) {
   const { t } = useText();
@@ -80,18 +86,22 @@ export function AgentActivityIndicator(props: {
   runningShells?: readonly string[] | undefined;
   label: AgentActivityLabel;
   phase?: "active" | "exiting";
+  arrived?: boolean | undefined;
   since?: number;
   steps?: readonly AgentStep[] | undefined;
+  latestStepInChat?: boolean | undefined;
   stepsOpenByDefault?: boolean | undefined;
   waitingFor?: string | null | undefined;
   plain?: boolean | undefined;
-  outputShown?: boolean | undefined;
   activity?: AgentStepActivity | null | undefined;
   thinkingAfterStep?: boolean | undefined;
   retry?: TurnRetryWait | undefined;
   providerName?: string | undefined;
+  stepProvider?: AgentProviderRef | undefined;
+  onStopBackgroundWork?: (() => void) | undefined;
 }) {
   const { t, format } = useText();
+  const arrived = untrack(() => props.arrived);
   const retryClock = createElapsed(() => (props.phase === "exiting" ? undefined : props.retry?.startedAt));
   const duration = (ms: number) => {
     const total = Math.max(1, Math.ceil(ms / 1_000));
@@ -118,16 +128,23 @@ export function AgentActivityIndicator(props: {
     if (props.activity === "reviewing") reviewDetail = props.detail;
     return previous && props.detail && props.detail === reviewDetail ? previous : props.detail;
   });
+  const thinking = createMemo(() => {
+    if (!props.plain || props.retry || props.waitingFor || (props.detail && props.activity !== "reviewing"))
+      return null;
+    if (props.latestStepInChat) return null;
+    const step = props.steps?.at(-1);
+    if (step?.kind !== "thinking" || isProgressBubbleItemId(step.id, props.stepProvider ?? props.agent?.provider))
+      return null;
+    return markdownPreviewText(markdownPreviewSource(step.text, THINKING_PREVIEW_LIMIT)) || null;
+  });
   const label = () => {
     const retry = retryLabel();
     if (retry) return retry;
     const provider = props.waitingFor;
     if (provider) return t("chat.activity.waitingFor", { provider });
-    return detail() ?? t(agentActivityLabelKey(props.label));
+    return thinking() || detail() || t(agentActivityLabelKey(props.label));
   };
-  const plainGeneralLabel = () => props.plain && !props.retry && !props.waitingFor && !detail();
-  const hiddenPlainGeneralLabel = () => plainGeneralLabel() && !props.thinkingAfterStep;
-  const shownLabel = () => (hiddenPlainGeneralLabel() && props.outputShown ? null : label());
+  const transitionLabel = () => (props.plain && !thinking() ? label() : null);
   const statusLabel = () => {
     const name = props.agent?.name ?? t("chat.activity.agentFallback");
     const provider = props.waitingFor ?? (props.retry ? props.providerName : undefined);
@@ -140,15 +157,20 @@ export function AgentActivityIndicator(props: {
   const waiting = () => (providerWait() ? "true" : undefined);
   const plain = () => (props.plain ? "true" : undefined);
   const avatarActivity = () => (props.plain && !providerWait() ? (props.activity ?? null) : undefined);
-  const shownSteps = () => props.steps;
   const elapsedMs = createElapsed(() => (props.phase === "exiting" ? undefined : props.since));
+  const ambientMotion = useAmbientMotion();
+  const shownEarlySince = createMemo<number | undefined>((shownFor) => {
+    const since = props.since;
+    if (!props.plain || since === undefined || elapsedMs() < ELAPSED_VISIBLE_AFTER_MS) return undefined;
+    return shownFor === since || !ambientMotion() ? since : undefined;
+  });
   const elapsed = createMemo(() => {
     const retrying = retryElapsed();
     if (retrying) return retrying;
     const ms = elapsedMs();
-    const plainDelay = props.plain && !props.thinkingAfterStep;
+    const plainDelay = props.plain && !props.thinkingAfterStep && shownEarlySince() === undefined;
     if (ms < (plainDelay ? PLAIN_ELAPSED_VISIBLE_AFTER_MS : ELAPSED_VISIBLE_AFTER_MS)) return null;
-    if (props.plain && (hiddenPlainGeneralLabel() || (!props.waitingFor && detail() !== props.detail))) return null;
+    if (props.plain && !props.waitingFor && !thinking() && detail() !== props.detail) return null;
     const total = Math.floor(ms / 1_000);
     const seconds = format.number(total % 60, { style: "unit", unit: "second", unitDisplay: "narrow" });
     if (total < 60) return seconds;
@@ -161,39 +183,54 @@ export function AgentActivityIndicator(props: {
       data-state={props.phase ?? "active"}
       data-waiting={waiting()}
       data-plain={plain()}
+      data-arrived={arrived ? "" : undefined}
     >
       <span class="sr-only" role="status" aria-live="polite" aria-atomic="true" aria-label={statusLabel()} />
       <AgentActivityBody
-        steps={shownSteps()}
+        steps={props.steps}
         stepsOpenByDefault={props.stepsOpenByDefault}
         live={props.phase !== "exiting"}
       >
         <AgentAvatar agent={props.agent} mood={mood()} activity={avatarActivity()} class="agent-activity-avatar" />
         <Show
-          when={plain()}
+          when={transitionLabel()}
+          keyed
           fallback={
-            <Show when={shownLabel()}>
-              {(text) => (
-                <span class="agent-activity-label">
-                  {text()}
-                  <ActivityShine text={text()} />
-                </span>
-              )}
-            </Show>
+            <span class="agent-activity-label">
+              {label()}
+              <ActivityShine text={label()} />
+            </span>
           }
         >
-          <Show when={shownLabel()} keyed>
-            {(text) => (
-              <span class="agent-activity-label">
-                {text}
-                <ActivityShine text={text} />
-              </span>
-            )}
-          </Show>
+          {(text) => (
+            <span class="agent-activity-label">
+              {text}
+              <ActivityShine text={text} />
+            </span>
+          )}
         </Show>
         <Show when={elapsed()}>{(time) => <span class="agent-activity-elapsed">{time()}</span>}</Show>
+        <Show when={props.onStopBackgroundWork}>
+          {(stop) => (
+            <Button type="button" variant="ghost" size="xs" class="agent-activity-stop" onClick={() => stop()()}>
+              <span class="agent-activity-stop-label">{t("chat.activity.stopBackgroundWork")}</span>
+            </Button>
+          )}
+        </Show>
       </AgentActivityBody>
       <AgentBackgroundShells shells={props.runningShells} />
+    </div>
+  );
+}
+
+export function AgentActivityArrival(props: { agent: AgentProfile | undefined; phase: "active" | "exiting" }) {
+  return (
+    <div class="agent-activity-entry" data-state={props.phase} data-arrived="" aria-hidden="true">
+      <div class="agent-activity-body">
+        <div class="agent-activity-content">
+          <AgentAvatar agent={props.agent} mood="idle" class="agent-activity-avatar" />
+        </div>
+      </div>
     </div>
   );
 }
@@ -250,28 +287,31 @@ function createElapsed(since: () => number | undefined) {
     () => since(),
     (from) => {
       if (from === undefined) return;
-      setNow(Date.now());
-      const clock = window.setInterval(() => setNow(Date.now()), 1_000);
-      return () => window.clearInterval(clock);
+      let clock: number | undefined;
+      const stop = () => {
+        if (clock !== undefined) window.clearInterval(clock);
+        clock = undefined;
+      };
+      const sync = () => {
+        if (document.hidden) {
+          stop();
+          return;
+        }
+        setNow(Date.now());
+        clock ??= window.setInterval(() => setNow(Date.now()), 1_000);
+      };
+      sync();
+      document.addEventListener("visibilitychange", sync);
+      window.addEventListener("focus", sync);
+      return () => {
+        stop();
+        document.removeEventListener("visibilitychange", sync);
+        window.removeEventListener("focus", sync);
+      };
     },
   );
   return createMemo(() => {
     const from = since();
     return from === undefined ? 0 : Math.max(0, now() - from);
   });
-}
-
-function pickDifferent<T>(items: readonly T[], previous: T | undefined, random: () => number): T {
-  const choices = previous === undefined ? items : items.filter((item) => item !== previous);
-  const value = random();
-  const normalized = Number.isFinite(value) ? Math.min(Math.max(value, 0), 0.999_999) : 0;
-  const selected = choices[Math.floor(normalized * choices.length)];
-  if (selected === undefined) throw new Error("Agent activity options are empty.");
-  return selected;
-}
-
-function pickActivityLabel(previous: AgentActivityLabel | undefined, random: () => number): AgentActivityLabel {
-  const tone = random();
-  const pool = Number.isFinite(tone) && tone >= 0.7 ? PLAYFUL_ACTIVITY_LABELS : FACTUAL_ACTIVITY_LABELS;
-  return pickDifferent(pool, previous, random);
 }

@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer, type Server as HttpServer } from "node:http";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +9,6 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import {
   CallToolRequestSchema,
   type CallToolResult,
@@ -24,7 +22,9 @@ import { z } from "zod";
 import { codexMcpServers, GITHUB_TEXT_PAGES_HEADER, usableMcpServers } from "../src/backend/mcp-provider-shapes";
 import { GitHubMcpProxy } from "../src/main/github-mcp-proxy";
 import { GITHUB_PAGE_TOOL, GITHUB_RESULT_BYTES } from "../src/main/github-mcp-results";
-import { withoutElectronRuntimeFlags } from "./electron-spawn-env";
+import { browserLauncher, sourceRevision } from "./browser-fixture";
+import { listenOnLoopback } from "./electron-fixture";
+import { asTransport, mcpServerConfig } from "./mcp-e2e-support";
 
 const projectRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const buildRoot = await mkdtemp(join(tmpdir(), "openbot-tool-result-size-"));
@@ -39,30 +39,18 @@ const UPSTREAM_TEXT = Array.from(
 
 try {
   await mkdir(dirname(reportPath), { recursive: true });
-  const entry = join(dirname(reportPath), "tool-result-size.mjs");
-  await run(process.execPath, [
-    "build",
-    join(projectRoot, "scripts/tool-result-size-electron.ts"),
-    "--target=node",
-    "--format=esm",
-    "--external=electron",
-    "--external=quickjs-emscripten-core",
-    "--external=@jitl/quickjs-wasmfile-release-sync",
-    `--outfile=${entry}`,
+  const runner = browserLauncher({
+    timeoutMs: 120_000,
+    failure: (code, signal) => `Tool result size process failed (${code ?? signal}).`,
+  });
+  const entry = await runner.entry("tool-result-size", dirname(reportPath), true);
+  const sourceSha = await sourceRevision("Unable to read the source SHA.");
+  await runner.launch(entry, [
+    `--fixture-root=${buildRoot}`,
+    `--report-path=${reportPath}`,
+    `--source-sha=${sourceSha}`,
+    `--run-id=${runId}`,
   ]);
-  const sourceSha = (await output("git", ["rev-parse", "HEAD"])).trim();
-  await run(
-    join(projectRoot, "node_modules/.bin/electron"),
-    [
-      ...(process.platform === "linux" ? ["--no-sandbox"] : []),
-      entry,
-      `--fixture-root=${buildRoot}`,
-      `--report-path=${reportPath}`,
-      `--source-sha=${sourceSha}`,
-      `--run-id=${runId}`,
-    ],
-    true,
-  );
   const report = z
     .object({
       status: z.literal("browser-complete"),
@@ -95,6 +83,8 @@ function expectations(measurements: Record<string, Measurement>): string[] {
     emulatedLargerThanView: hits("emulatedLargerThanView"),
     emulatedScale3: hits("emulatedScale3"),
     emulatedMobilePreset: hits("emulatedMobilePreset"),
+    emulatedMobileResizeKeepsShape: measurements.emulatedMobileResizeKeepsShape === true,
+    closedViewerKeepsPageWidth: measurements.closedViewerKeepsPageWidth === true,
     evaluateResultChars: under("evaluateResultChars", 16_500),
     evaluateOver64KbSaysHow: measurements.evaluateOver64KbSaysHow === true,
     runScriptResultChars: under("runScriptResultChars", 16_500),
@@ -117,19 +107,7 @@ async function waitForUpstream(signal: Promise<void>, request: Promise<unknown>)
 async function codexHeaders(url: string) {
   const servers = await Effect.runPromise(
     usableMcpServers([
-      {
-        id: GITHUB_CONNECTOR_MCP_SERVER_ID,
-        name: GITHUB_CONNECTOR_MCP_SERVER_NAME,
-        transport: "http",
-        enabled: true,
-        command: "",
-        args: [],
-        env: [],
-        envPassthrough: [],
-        workingDirectory: "",
-        url,
-        headers: [],
-      },
+      mcpServerConfig({ id: GITHUB_CONNECTOR_MCP_SERVER_ID, name: GITHUB_CONNECTOR_MCP_SERVER_NAME, url }),
     ]),
   );
   const [github] = Object.values(codexMcpServers(servers).servers);
@@ -225,7 +203,7 @@ async function measureGitHubProxy(): Promise<Record<string, number>> {
     await transport.handleRequest(request, response, message);
   });
   const proxy = new GitHubMcpProxy({
-    upstreamUrl: `http://127.0.0.1:${await listen(upstream)}/mcp`,
+    upstreamUrl: `http://127.0.0.1:${await listenOnLoopback(upstream)}/mcp`,
     secret: () => "bench-secret",
     userToken: () => Effect.succeed(token),
     repositoryToken: (owner, name) => repositoryTokens.get(`${owner}/${name}`.toLowerCase()) ?? null,
@@ -410,7 +388,13 @@ async function measureGitHubProxy(): Promise<Record<string, number>> {
       assert.ok(old.cursor);
       if (renew) expiredSession = "immediate";
       rejectCall = true;
-      await assert.rejects(read("list_issues", otherRepo));
+      const refused = await read("list_issues", otherRepo);
+      assert.ok(
+        refused.result.isError === true &&
+          !refused.cursor &&
+          refused.texts.some((text) => text.includes("refused the GitHub sign-in")),
+        "HTTP 401 must return a sign-in refusal error result.",
+      );
       assert.equal((await next(old.cursor)).result.isError, true, "HTTP 401 must invalidate the old pages.");
       assert.ok((await next(first.cursor)).cursor);
     }
@@ -473,7 +457,13 @@ async function measureGitHubProxy(): Promise<Record<string, number>> {
       assert.equal(fresh.texts.join(""), "Refreshed");
       if (write.scenario === "revoked") {
         rejectCall = true;
-        await assert.rejects(read("list_issues", otherRepo));
+        const refused = await read("list_issues", otherRepo);
+        assert.ok(
+          refused.result.isError === true &&
+            !refused.cursor &&
+            refused.texts.some((text) => text.includes("refused the GitHub sign-in")),
+          "HTTP 401 must return a sign-in refusal error result.",
+        );
       }
       write.release.resolve();
       const created = await writing;
@@ -511,75 +501,4 @@ async function measureGitHubProxy(): Promise<Record<string, number>> {
     upstream.closeAllConnections();
     await new Promise<void>((resolve) => upstream.close(() => resolve()));
   }
-}
-
-async function listen(server: HttpServer): Promise<number> {
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const address = server.address();
-  if (!address || typeof address !== "object") throw new Error("Loopback server address missing.");
-  return address.port;
-}
-
-async function run(command: string, args: string[], electron = false): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(command, args, {
-      cwd: projectRoot,
-      stdio: "inherit",
-      env: electron ? withoutElectronRuntimeFlags(process.env) : process.env,
-    });
-    let force: NodeJS.Timeout | undefined;
-    const timeout = setTimeout(() => {
-      child.kill("SIGTERM");
-      force = setTimeout(() => child.kill("SIGKILL"), 3_000);
-    }, 120_000);
-    child.once("error", (error) => {
-      clearTimeout(timeout);
-      clearTimeout(force);
-      reject(error);
-    });
-    child.once("exit", (code, signal) => {
-      clearTimeout(timeout);
-      clearTimeout(force);
-      if (code === 0 && signal === null) resolve();
-      else reject(new Error(`Tool result size process failed (${code ?? signal}).`));
-    });
-  });
-}
-
-async function output(command: string, args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: projectRoot, stdio: ["ignore", "pipe", "inherit"] });
-    let text = "";
-    child.stdout.on("data", (chunk: Buffer) => {
-      text += chunk.toString("utf8");
-    });
-    child.once("error", reject);
-    child.once("exit", (code) => (code === 0 ? resolve(text) : reject(new Error("Unable to read the source SHA."))));
-  });
-}
-
-function asTransport(inner: {
-  start(): Promise<void>;
-  send: Transport["send"];
-  close(): Promise<void>;
-  onclose?: (() => void) | undefined;
-  onerror?: ((error: Error) => void) | undefined;
-  onmessage?: Transport["onmessage"] | undefined;
-  setProtocolVersion?: ((version: string) => void) | undefined;
-}): Transport {
-  const transport: Transport = {
-    start: () => {
-      inner.onclose = () => transport.onclose?.();
-      inner.onerror = (error) => transport.onerror?.(error);
-      inner.onmessage = (message, extra) => transport.onmessage?.(message, extra);
-      return inner.start();
-    },
-    send: (message, options) => inner.send(message, options),
-    close: () => inner.close(),
-    setProtocolVersion: (version) => inner.setProtocolVersion?.(version),
-  };
-  return transport;
 }

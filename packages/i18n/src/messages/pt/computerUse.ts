@@ -12,6 +12,8 @@ export const messages = {
   "computerUse.permission.accessibility.stillMissing":
     "Se a chave já estiver ativada, remova o OpenBot de Acessibilidade com − e adicione-o de novo.",
   "computerUse.permission.accessibility.pane": "Acessibilidade",
+  "computerUse.permission.accessibility.newName":
+    "No macOS 27, “Acessibilidade” se chama “Ignorar Proteção do Sistema e dos Apps”.",
   "computerUse.error.check": "O OpenBot não pôde verificar o Uso do computador.",
   "computerUse.error.openSettings": "O OpenBot não pôde abrir os Ajustes do Sistema.",
   "computerUse.error.startDriver": "O OpenBot não conseguiu iniciar o driver do Uso do computador.",
@@ -20,6 +22,9 @@ export const messages = {
   "computerUse.unavailable.title": "O Uso do computador ainda está indisponível",
   "computerUse.permissions.title": "Permissões de sistema",
   "computerUse.permissions.description": "O macOS gerencia as permissões.",
+  "computerUse.browserProfileAccess.title": "Usar perfis do navegador com sessão iniciada",
+  "computerUse.browserProfileAccess.description":
+    "Todos os agentes com permissão para usar este computador podem acessar suas contas no Chrome e em outros navegadores compatíveis por meio da depuração remota. Alterar esta configuração reinicia o uso do computador.",
   "computerUse.ready.title": "O Uso do computador já pode ser usado",
   "computerUse.ready.description":
     "O OpenBot pode ver e interagir com os apps neste computador. Este sistema não pede nenhuma permissão extra.",
@@ -38,8 +43,14 @@ export const messages = {
   "computerUse.manageLabel": "Gerenciar {permission}",
   "computerUse.grantLabel": "Permitir {permission}",
   "computerUse.help.title": "Ative {permission}",
+  "computerUse.help.macos27Title": "Permitir {name}",
   "computerUse.help.enabled": "Permissão de {permission} ativada",
   "computerUse.help.enableApp": "Ative a chave ao lado de {name}.",
+  "computerUse.help.macos27Drag": "Arraste {name} para “Ignorar Proteção do Sistema e dos Apps”.",
+  "computerUse.help.alreadyListed": "Já está na lista?",
+  "computerUse.help.resetEntry": "Redefinir entrada",
+  "computerUse.help.resetDone": "Entrada limpa. Agora arraste {name} para a lista.",
+  "computerUse.help.resetFailed": "O OpenBot não conseguiu redefinir a entrada de permissão.",
   "computerUse.help.ifMissing": "Se o app não estiver na lista, arraste-o para ela.",
   "computerUse.help.select": "Pressione {shortcut} para selecionar uma área.",
   "computerUse.help.reopen": "Se o macOS solicitar, encerre e abra {name} novamente.",

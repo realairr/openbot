@@ -52,10 +52,12 @@ const TRUST_FLUSH_MILLISECONDS = 250;
 const TRUST_BATCH_LIMIT = 5_000;
 const HANDOFF_BODY_BYTES_LIMIT = 64 * 1024 * 1024;
 const INGRESS_GONE_WAIT_MILLISECONDS = 5_000;
+const QUEUE_SEAL_WAIT_MILLISECONDS = 2_000;
 const DRAIN_EXIT_GRACE_MILLISECONDS = 10_000;
 const DISCORD_RELEASE_MILLISECONDS_LIMIT = 5_000;
 const ALONE_CLOSE_WAIT_MILLISECONDS = 2_000;
 const WAVE_MILLISECONDS = 1_000;
+const HOST_WAVE_MILLISECONDS = 100;
 const INGRESS_DRAIN_MILLISECONDS_LIMIT = 900_000;
 const HOP_HEADERS = new Set(["host", "connection", "content-length", "transfer-encoding", "keep-alive"]);
 
@@ -70,7 +72,6 @@ export type JoinResult =
 type PeerAnswer = Response | "refused" | "failed";
 
 export interface HandoffDependencies {
-  readonly healthPort: number;
   readonly mainPort: number;
   readonly peerPort: number | null;
   readonly token: string | null;
@@ -171,7 +172,8 @@ export class SignalHandoff {
     isOld: () => this.#role === "new",
     forwarded: (request) => this.#forwarded(request),
     address: (request) => (this.#forwarded(request) ? request.headers.get(ADDRESS_HEADER) : null),
-    forward: (request, body, remoteAddress) => this.#forward(request, body, remoteAddress),
+    forward: (request, body, remoteAddress, timeoutMilliseconds) =>
+      this.#forward(request, body, remoteAddress, timeoutMilliseconds),
     authEvent: (body) => this.#post("/handoff/auth-event", body, SYNC_TIMEOUT_MILLISECONDS).then(okAnswer),
     discordCall: (contentType, body) => this.#discordCall(contentType, body),
   };
@@ -318,6 +320,7 @@ export class SignalHandoff {
     request: Request,
     body: Uint8Array<ArrayBuffer>,
     remoteAddress: string | undefined,
+    timeoutMilliseconds = FORWARD_TIMEOUT_MILLISECONDS,
   ): Promise<Response | null> {
     if (this.#role === null) return null;
     const url = new URL(request.url);
@@ -329,7 +332,7 @@ export class SignalHandoff {
     }
     headers.set(TARGET_HEADER, `${url.pathname}${url.search}`);
     if (remoteAddress) headers.set(ADDRESS_HEADER, remoteAddress);
-    const answer = await this.#request("/handoff/forward", body, FORWARD_TIMEOUT_MILLISECONDS, headers);
+    const answer = await this.#request("/handoff/forward", body, timeoutMilliseconds, headers);
     if (typeof answer === "string") return null;
     if (answer.headers.get(HANDOFF_NOT_HELD_HEADER) === HANDOFF_NOT_HELD) {
       await answer.body?.cancel();
@@ -590,11 +593,11 @@ export class SignalHandoff {
       Date.now() +
       drainWindowMilliseconds(groups.ingress.length, ingressWave, this.#dependencies.drainSeconds) +
       DRAIN_EXIT_GRACE_MILLISECONDS;
-    const waves = Math.max(1, Math.floor(windowMilliseconds / WAVE_MILLISECONDS));
+    const waves = Math.max(1, Math.floor(windowMilliseconds / HOST_WAVE_MILLISECONDS));
     const perWave = Math.max(1, Math.ceil(groups.hosts.length / waves));
     const [ingressWaves, hostWaves] = await Promise.all([
       this.#drainIngress(groups.ingress, ingressWave, report),
-      this.#closeInWaves(groups.hosts, perWave, report),
+      this.#closeInWaves(groups.hosts, perWave, HOST_WAVE_MILLISECONDS, report),
     ]);
     report.waves += ingressWaves + hostWaves;
     await this.#waitForSockets(deadline + report.pausedMilliseconds, (counts) => totalSockets(counts) === 0);
@@ -608,17 +611,23 @@ export class SignalHandoff {
   }
 
   async #drainIngress(groups: string[][], perWave: number, report: DrainReport): Promise<number> {
-    const waves = await this.#closeInWaves(groups, perWave, report);
+    const waves = await this.#closeInWaves(groups, perWave, WAVE_MILLISECONDS, report);
     await this.#waitForSockets(Date.now() + INGRESS_GONE_WAIT_MILLISECONDS, (counts) => counts.ingress === 0);
     report.discordHandedOver = await this.#handOverDiscord();
+    await this.#waitForQueueSeals(Date.now() + QUEUE_SEAL_WAIT_MILLISECONDS);
     report.queueHandedOver += await this.#handOverQueue();
     return waves;
   }
 
-  async #closeInWaves(groups: string[][], perWave: number, report: DrainReport): Promise<number> {
+  async #closeInWaves(
+    groups: string[][],
+    perWave: number,
+    waveMilliseconds: number,
+    report: DrainReport,
+  ): Promise<number> {
     let waves = 0;
     for (let index = 0; index < groups.length; index += perWave) {
-      if (waves > 0) await wait(WAVE_MILLISECONDS);
+      if (waves > 0) await wait(waveMilliseconds);
       await this.#waitUntilPeerKeepsUp(report);
       this.#dependencies.signal.closeForHandoff(groups.slice(index, index + perWave).flat());
       waves += 1;
@@ -650,6 +659,10 @@ export class SignalHandoff {
     const paused = Date.now() - startedAt;
     report.pausedMilliseconds += paused;
     console.log(`OpenBot Signal continues the drain after a pause of ${paused} ms.`);
+  }
+
+  async #waitForQueueSeals(deadline: number): Promise<void> {
+    while (Date.now() < deadline && this.#dependencies.signal.sealsQueuedDelivery) await wait(10);
   }
 
   async #waitForSockets(deadline: number, done: (counts: SignalSocketCounts) => boolean): Promise<void> {

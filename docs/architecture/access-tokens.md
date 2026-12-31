@@ -31,6 +31,12 @@ client change:
 
 `bun run test:account-access-token` checks both rows with the real client.
 
+If a token request returns 429, 500 or 503 with a delay in `Retry-After`, the client waits
+before it requests a token for that session again. It accepts whole seconds up to 5 minutes.
+Other sessions can still get tokens. The client can use the current access token until it
+expires. Then it uses the session token. A 401 on refresh clears the old access token.
+The client ignores a late token reply after sign-out.
+
 Clients that use the shared client: desktop (`src/main/central-auth-manager.ts`), mobile
 (`apps/mobile/src/features/auth/api/account-fetch.ts`) and the Chrome extension (through
 `RemoteTeamDirectoryClient` in `packages/team-client/src/remote-directory.ts`). The web client uses
@@ -65,7 +71,7 @@ The 120 s bound of the session cache comes from its change list (`session-cache.
 reads the list again after 30 s, and reads it from the D1 primary when its last primary read is
 120 s old or older (110 s with `SESSION_FEED_SHARED` `on`). A replica read uses the bookmark of the last primary read, so it is never older
 than that read. With `SESSION_FEED_SHARED` `on`, one isolate in a location reads the list for all
-of them, with the same bound. See [Shared session change feed](session-feed-shared.md).
+of them, keeping the same 120-second revocation bound.
 
 ## Deployment and rollback
 

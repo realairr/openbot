@@ -4,11 +4,14 @@ import type {
   AgentStatus,
   ClientAgentSummary,
   HostProviderAccounts,
+  ServerSummary,
 } from "@openbot/contracts/ipc";
 import type { ProviderAccountsReload } from "@openbot/contracts/team-protocol/provider-accounts-events-v1";
+import { PROVIDER_ACCOUNTS_CAPABILITY } from "@openbot/contracts/team-protocol/provider-accounts-v1";
 import type { AgentProfile } from "@openbot/ui/data";
 import { type Accessor, createEffect, createSignal, onCleanup, untrack } from "solid-js";
 import { createScopeGuard } from "../../scope-lifetime";
+import { remoteAdminServer } from "../servers/server-capabilities";
 import { createAccountReloads } from "./host-account-reloads";
 
 export function withHostAccounts(
@@ -37,16 +40,38 @@ export function withHostAccounts(
   };
 }
 
+const hostAgentAccountsCache = new WeakMap<HostProviderAccounts, Map<string, string>>();
+
 function hostAgentAccount(host: HostProviderAccounts, agentId: string): string | undefined {
-  return host.agents.find((agent) => agent.agentId === agentId)?.accountId;
+  let byAgent = hostAgentAccountsCache.get(host);
+  if (!byAgent) {
+    byAgent = new Map(host.agents.map((agent) => [agent.agentId, agent.accountId]));
+    hostAgentAccountsCache.set(host, byAgent);
+  }
+  return byAgent.get(agentId);
 }
 
-export function withHostAgentAccount(agent: ClientAgentSummary, host: HostProviderAccounts | null): ClientAgentSummary {
+type AgentAccount = Pick<ClientAgentSummary, "id" | "providerAccountId">;
+
+export function withHostAgentAccount<Agent extends AgentAccount>(
+  agent: Agent,
+  host: HostProviderAccounts | null,
+): Omit<Agent, "providerAccountId"> & Pick<AgentAccount, "providerAccountId"> {
   if (!host) return agent;
   const accountId = hostAgentAccount(host, agent.id);
   if (accountId === agent.providerAccountId) return agent;
   const { providerAccountId: _released, ...rest } = agent;
   return accountId ? { ...rest, providerAccountId: accountId } : rest;
+}
+
+export async function listAgentsWithAccounts<Agent extends AgentAccount>(
+  server: ServerSummary | undefined,
+  listAgents: () => Promise<readonly Agent[]>,
+  readAccounts: (reload: ProviderAccountsReload, serverId: string) => Promise<HostProviderAccounts>,
+) {
+  const serverId = remoteAdminServer(server, PROVIDER_ACCOUNTS_CAPABILITY)?.id;
+  const [agents, host] = await Promise.all([listAgents(), serverId ? readAccounts(["accounts"], serverId) : null]);
+  return agents.map((agent) => withHostAgentAccount(agent, host));
 }
 
 export function withHostProfileAccount(profile: AgentProfile, host: HostProviderAccounts): AgentProfile {

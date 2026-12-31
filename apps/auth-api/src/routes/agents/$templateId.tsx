@@ -2,9 +2,9 @@ import type { AgentTemplateDetail } from "@openbot/contracts/ipc";
 import { createFileRoute, notFound } from "@tanstack/solid-router";
 import { AgentTemplateNotSharedPage } from "../../components/agents/AgentTemplateNotSharedPage";
 import { AgentTemplatePage } from "../../components/agents/AgentTemplatePage";
-import { agentTemplatePath } from "../../lib/agent-template-path";
+import { agentTemplateHead } from "../../lib/agent-template-head";
 import { readAgentTemplate } from "../../lib/agent-templates";
-import { OPENBOT_SOCIAL_IMAGE_ALT, OPENBOT_SOCIAL_IMAGE_URL } from "../../lib/site-metadata";
+import { openBotNotFoundSocialMeta } from "../../lib/site-metadata";
 
 async function loadAgentTemplate(templateId: string): Promise<AgentTemplateDetail> {
   const template = await readAgentTemplate({ data: templateId });
@@ -12,56 +12,21 @@ async function loadAgentTemplate(templateId: string): Promise<AgentTemplateDetai
   return template;
 }
 
-async function agentTemplateHead(template: AgentTemplateDetail, siteUrl: string) {
-  const { AGENT_TEMPLATE_CARD } = await import("@openbot/contracts/ipc");
-  const { markdownPreviewText } = await import("@openbot/contracts/markdown-preview-text");
-  const url = new URL(agentTemplatePath(template.id), siteUrl).toString();
-  const title = `${template.name} — OpenBot agent`;
-  const description = template.title || markdownPreviewText(template.description).slice(0, 200);
-  const card = template.cardUrl
-    ? {
-        url: new URL(template.cardUrl, siteUrl).toString(),
-        alt: `${template.name}, an OpenBot agent by ${template.creatorName}`,
-      }
-    : { url: OPENBOT_SOCIAL_IMAGE_URL, alt: OPENBOT_SOCIAL_IMAGE_ALT };
+function notSharedHead(siteUrl: string) {
   return {
     meta: [
-      { title },
-      { name: "description", content: description },
+      { title: "Agent no longer shared — OpenBot" },
       { name: "robots", content: "noindex, nofollow" },
-      { property: "og:type", content: "website" },
-      { property: "og:site_name", content: "OpenBot" },
-      { property: "og:url", content: url },
-      { property: "og:title", content: title },
-      { property: "og:description", content: description },
-      { property: "og:image", content: card.url },
-      { property: "og:image:alt", content: card.alt },
-      ...(template.cardUrl
-        ? [
-            { property: "og:image:type", content: "image/png" },
-            { property: "og:image:width", content: String(AGENT_TEMPLATE_CARD.width) },
-            { property: "og:image:height", content: String(AGENT_TEMPLATE_CARD.height) },
-          ]
-        : []),
-      { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:title", content: title },
-      { name: "twitter:description", content: description },
-      { name: "twitter:image", content: card.url },
-      { name: "twitter:image:alt", content: card.alt },
+      ...openBotNotFoundSocialMeta(siteUrl),
     ],
-    links: [{ rel: "canonical", href: url }],
   };
 }
-
-const NOT_SHARED_HEAD = {
-  meta: [{ title: "Agent no longer shared — OpenBot" }, { name: "robots", content: "noindex, nofollow" }],
-};
 
 export const Route = createFileRoute("/agents/$templateId")({
   loader: ({ params }) => loadAgentTemplate(params.templateId),
   head: ({ loaderData, match }) => {
     if (loaderData) return agentTemplateHead(loaderData, match.context.siteUrl);
-    return match.status === "notFound" ? NOT_SHARED_HEAD : {};
+    return match.status === "notFound" ? notSharedHead(match.context.siteUrl) : {};
   },
   headers: () => ({ "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "private, no-store" }),
   component: AgentTemplateRoute,

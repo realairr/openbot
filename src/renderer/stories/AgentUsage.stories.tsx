@@ -9,9 +9,10 @@ import { onCleanup } from "solid-js";
 import { fn } from "storybook/test";
 import type { Meta, StoryObj } from "storybook-solidjs-vite";
 import { AgentUsagePanel } from "../src/features/usage/AgentUsagePanel";
+import { forgetUsageReports } from "../src/features/usage/usage-report-cache";
 import { PlatformProvider } from "../src/platform";
 import { mockHostAnalytics } from "../src/preview/mock-agent-analytics";
-import { createMockOpenBot } from "./mock-openbot";
+import { useMockOpenBot } from "./use-mock-openbot";
 
 type UsageStoryState =
   | "ready"
@@ -60,9 +61,8 @@ function UsageStory(props: {
   agentId?: string;
   machine?: "normal" | "high";
 }) {
-  const previous = window.openbot;
-  const mock = createMockOpenBot();
-  window.openbot = mock.api;
+  forgetUsageReports("local");
+  const mock = useMockOpenBot();
   mock.api.agent.getHostAnalytics = async (input) => {
     if (props.state === "error") throw new Error("Host is offline.");
     if (props.state === "unsupported") return null;
@@ -92,10 +92,7 @@ function UsageStory(props: {
       return { ...data, totals: emptyAnalyticsTotals(), models: [], daily: [], agents: [], providerDaily: [] };
     return data;
   };
-  onCleanup(() => {
-    mock.dispose();
-    if (window.openbot === mock.api) window.openbot = previous;
-  });
+  onCleanup(() => forgetUsageReports("local"));
   const machine = () => {
     const load = props.machine;
     return load && <UsageMachineMeter metrics={machineMetrics(load)} onOpenStorage={fn()} />;

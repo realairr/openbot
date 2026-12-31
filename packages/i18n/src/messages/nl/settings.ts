@@ -44,6 +44,11 @@ export const messages = {
   "settings.chatLineSpacing.compact": "Compact",
   "settings.chatLineSpacing.regular": "Normaal",
   "settings.chatLineSpacing.relaxed": "Ruim",
+  "settings.chatWidth.title": "Chatbreedte",
+  "settings.chatWidth.description": "Hoeveel ruimte berichten in een breed venster gebruiken.",
+  "settings.chatWidth.narrow": "Smal",
+  "settings.chatWidth.default": "Standaard",
+  "settings.chatWidth.full": "Volledig",
   "settings.motion.title": "Beweging",
   "settings.backgroundBlur.title": "Achtergrondvervaging",
   "settings.backgroundBlur.description":
@@ -55,7 +60,7 @@ export const messages = {
   "settings.iconAnimations.description":
     "Pictogrammen springen op als je de aanwijzer over een bedieningselement beweegt.",
   "settings.startupAnimation.title": "Startanimatie",
-  "settings.startupAnimation.description": "Toon de agentanimatie terwijl OpenBot opent.",
+  "settings.startupAnimation.description": "Toon een animatie terwijl OpenBot opent.",
   "settings.logoColor.title": "Logokleur",
   "settings.logoColor.description": "Te zien in het Dock, de taakbalk en het Dynamic Island.",
   "settings.logoColor.buildNote": "Deze build houdt een eigen logokleur. De keuze geldt voor de release-app.",
@@ -91,7 +96,8 @@ export const messages = {
   "settings.chatBackdrop.saveFailed": "De achtergrond is niet opgeslagen.",
   "settings.chatBackdrop.removeFailed": "De achtergrond is niet verwijderd.",
   "settings.chatColor.title": "Chatkleur",
-  "settings.chatColor.description": "Geeft de ballonnen van je berichten een tint. Mensen op je servers zien hem ook.",
+  "settings.chatColor.description":
+    "Geeft de ballonnen van je berichten een tint. Mensen op je servers zien hem ook. Met 'Geen' kunnen je ballonnen de kleur van de agent krijgen.",
   "settings.chatColor.yours": "Jouw chatkleur",
   "settings.chatColor.agentLabel": "Chatkleur van {name}",
   "settings.chatColor.none": "Geen",
@@ -111,7 +117,7 @@ export const messages = {
   "settings.chatColor.blue": "Blauw",
   "settings.bubbleStyle.title": "Jouw ballonnen",
   "settings.bubbleStyle.description":
-    "In een chat met een agent krijgen je ballonnen de kleur van de agent. Alleen jij ziet dit.",
+    "In een chat met een agent gebruiken 'Vol' en 'Tint' jouw chatkleur. Staat die op 'Geen', dan gebruiken ze de kleur van de agent. Alleen jij ziet deze stijl.",
   "settings.bubbleStyle.solid": "Vol",
   "settings.bubbleStyle.tint": "Tint",
   "settings.bubbleStyle.classic": "Klassiek",
@@ -129,6 +135,13 @@ export const messages = {
   "settings.keepAwake.title": "Houd deze computer wakker",
   "settings.keepAwake.description":
     "Routines starten op tijd zolang de computer op netstroom is aangesloten. Het scherm kan nog steeds uitgaan.",
+  "settings.keepAwakeOffer.title": "Deze computer wakker houden als hij aan de stroom hangt?",
+  "settings.keepAwakeOffer.body":
+    "Je telefoon en leden kunnen je agents alleen bereiken als deze computer wakker is. Het scherm kan nog steeds uitgaan. Op de accu of met de klep dicht kan de computer nog steeds in slaap gaan.",
+  "settings.keepAwakeOffer.accept": "Wakker houden",
+  "settings.keepAwakeOffer.decline": "Nee, bedankt",
+  "settings.keepAwakeOffer.accepted":
+    "Deze computer blijft wakker als hij aan de stroom hangt. Je kunt dit wijzigen in Instellingen > Gedrag van de app.",
   "settings.keepAwakeOnBattery.title": "Ook op batterij",
   "settings.keepAwakeOnBattery.description":
     "Houd de computer ook op batterijstroom wakker. De batterij loopt dan sneller leeg.",
@@ -160,6 +173,8 @@ export const messages = {
   "settings.externalLinks.useCommand": "Gebruik",
   "settings.externalLinks.fallback.title": "Kan {name} niet openen",
   "settings.externalLinks.fallback.description": "De link is in de standaardbrowser geopend.",
+  "settings.linkSource.title": "Sites laten weten dat je van OpenBot komt",
+  "settings.linkSource.description": "Voegt utm_source=openbot toe aan weblinks die je vanuit een chat opent.",
   "settings.sendShortcut.title": "Sneltoets voor verzenden",
   "settings.sendShortcut.description": "Kies de toetsen die een bericht verzenden op dit apparaat en in deze browser.",
   "settings.chatOrder.description":
@@ -170,17 +185,22 @@ export const messages = {
   "settings.showAgentSteps.title": "Toon stappen van agents",
   "settings.showAgentSteps.description":
     "Open standaard het denkwerk, de toolstappen en de geheugenwijzigingen van elke beurt op dit apparaat en in deze browser.",
+  "settings.showAcpNotes.title": "Notities van ACP-agents tonen",
+  "settings.showAcpNotes.description":
+    "Toont de notities die Gemini, Grok en andere ACP-agents tussen stappen schrijven als chatberichten op dit apparaat en in deze browser. Sommige notities bevatten het denken van de agent.",
   "settings.compactMessageActions.title": "Compacte berichtacties",
   "settings.compactMessageActions.description":
     "Toont Reageren, Beantwoorden en Meer naast een bericht, en de tijd tussen berichten. Als dit uit staat, staan alle acties en de tijd onder elk bericht.",
   "settings.busyMessage.title": "Stuur agents bij terwijl ze werken",
   "settings.busyMessage.description":
-    "Nieuwe berichten gaan naar het huidige werk van de agent, niet naar de wachtrij. Bij agents die dit niet kunnen, wachten ze in de wachtrij.",
+    "Nieuwe berichten gaan naar het huidige werk van de agent, niet naar de wachtrij. Bij agents die dit niet kunnen, wachten ze in de wachtrij. Terwijl de agent aan een verzoek van een andere agent werkt, wacht je bericht in de wachtrij.",
   "settings.agentDefaults.title": "Standaarden",
   "settings.agentDefaults.description": "Agents volgen deze standaarden, tenzij je ze voor een agent wijzigt.",
   "settings.agentDefaults.value": "Standaard: {value}",
   "settings.agentDefaults.on": "Aan",
   "settings.agentDefaults.off": "Uit",
+  "settings.agentDefaults.viewOnly": "Alleen lezen",
+  "settings.agentDefaults.full": "Volledig",
   "settings.agentDefaults.followDefault": "Standaard ({value})",
   "settings.agentDefaults.count": "{on} van {total} aan",
   "settings.agentDefaults.open": "Open {name}",
@@ -192,6 +212,39 @@ export const messages = {
   "settings.agentDefaults.setAllLabel": "Stel {setting} in voor alle agents",
   "settings.agentDefaults.agentLabel": "{setting} voor {agent}",
   "settings.agentDefaults.loadFailed": "De agents konden niet worden gelezen.",
+  "settings.agentModels.section": "Modellen",
+  "settings.agentModels.title": "Model en inspanning",
+  "settings.agentModels.inUse": { one: "{count} model in gebruik", other: "{count} modellen in gebruik" },
+  "settings.agentModels.agentLabel": "Model voor {name}",
+  "settings.agentModels.changeAll": "Alles wijzigen",
+  "settings.agentModels.changeAllLabel": "Het model van meerdere agents wijzigen",
+  "settings.agentModels.shown": { one: "{count} agent getoond", other: "{count} agents getoond" },
+  "settings.agentModels.onModel": "Agents op {model}",
+  "settings.agentModels.changeOnModel": "Agents op {model} wijzigen",
+  "settings.agentModels.change": { one: "{count} agent wijzigen", other: "{count} agents wijzigen" },
+  "settings.agentModels.newModel": "Nieuw model",
+  "settings.agentModels.keepEffort": "Huidig behouden",
+  "settings.agentModels.effortReplaced": {
+    one: "{count} agent krijgt {effort}, omdat {model} het huidige denkniveau niet heeft.",
+    other: "{count} agents krijgen {effort}, omdat {model} hun huidige denkniveau niet heeft.",
+  },
+  "settings.agentModels.alreadyUse": {
+    one: "{count} agent gebruikt het al.",
+    other: "{count} agents gebruiken het al.",
+  },
+  "settings.agentModels.cannotUse": {
+    one: "{count} agent werkt alleen in zijn eigen map en kan het niet gebruiken.",
+    other: "{count} agents werken alleen in hun eigen map en kunnen het niet gebruiken.",
+  },
+  "settings.agentModels.changed": {
+    one: "{count} agent gewijzigd naar {model}",
+    other: "{count} agents gewijzigd naar {model}",
+  },
+  "settings.agentModels.changeFailed": {
+    one: "{count} agent kon niet worden gewijzigd.",
+    other: "{count} agents konden niet worden gewijzigd.",
+  },
+  "settings.agentModels.loadFailed": "De modellen konden niet worden gelezen.",
   "settings.commitCoAuthor.sectionTitle": "Git-commits",
   "settings.commitCoAuthor.title": "OpenBot vermelden in commits",
   "settings.commitCoAuthor.description":
@@ -366,12 +419,18 @@ export const messages = {
   "settings.notch.xwayland.title": "Herstart nodig",
   "settings.notch.xwayland.description":
     "Onder Wayland moet OpenBot XWayland gebruiken om het Dynamic Island boven andere apps te tonen. Tot dan is het eiland niet te zien.",
+  "settings.notch.xwayland.unsupportedTitle": "Niet zichtbaar op deze desktop",
   "settings.notch.xwayland.unsupported": "Op deze Wayland-desktop kan het Dynamic Island niet boven andere apps staan.",
   "settings.notch.xwayland.restart": "Herstarten",
   "settings.notch.idle.title": "Toon inactief eiland",
   "settings.notch.idle.description": "Toon het OpenBot-logo en een begroeting wanneer er geen status actief is.",
+  "settings.notch.idle.descriptionNotch":
+    "Toon het OpenBot-logo en een begroeting wanneer er geen status actief is. Op een scherm met een notch beweeg je de aanwijzer naar de notch om ze te zien.",
   "settings.notch.displays.title": "Toon op extra schermen",
   "settings.notch.displays.description": "Toon het Dynamic Island op aangesloten externe schermen.",
+  "settings.notch.position.title": "Positie",
+  "settings.notch.position.description": "Sleep het eiland naar elke plek op het scherm.",
+  "settings.notch.position.reset": "Herstellen",
   "settings.notch.haptics.title": "Haptische feedback",
   "settings.notch.haptics.description":
     "Gebruik het Force Touch-trackpad om interacties met het Dynamic Island te bevestigen.",
@@ -379,7 +438,8 @@ export const messages = {
   "settings.notch.servers.description": "Kies de servers die items in het eiland tonen.",
   "settings.notch.servers.later": "Toon servers die je later toevoegt",
   "settings.notch.size.title": "Grootte",
-  "settings.notch.size.description": "Op een scherm met een notch is het eiland nooit kleiner dan de notch.",
+  "settings.notch.size.description":
+    "Op een scherm met een notch is het eiland nooit kleiner dan de notch. Bij de kleinste breedte blijft het in de notch en toont het de status pas als je het opent.",
   "settings.notch.size.reset": "Standaard herstellen",
   "settings.notch.size.width": "Breedte",
   "settings.notch.size.height": "Hoogte",
@@ -420,6 +480,8 @@ export const messages = {
   "settings.agentDock.autoHide.title": "Verbergen als het niet wordt gebruikt",
   "settings.agentDock.autoHide.description":
     "Het dock schuift in de rand. Beweeg de aanwijzer naar de rand om het te tonen.",
+  "settings.agentDock.autoHide.descriptionOverWindow":
+    "Het dock schuift in de rand. Beweeg de aanwijzer naar de rand om het te tonen. Met de huidige keuze bij ‘Scherm’ verbergt het dock zich zolang het OpenBot-venster vooraan staat, ook als dit uit staat.",
   "settings.agentDock.edgeStrip.title": "Een strook aan de rand tonen",
   "settings.agentDock.edgeStrip.description":
     "Een smalle strook blijft waar het dock verdwijnt. Beweeg de aanwijzer ernaartoe om het dock te tonen. Een kleurgolf gaat door de strook als een agent je iets vraagt.",
@@ -445,9 +507,6 @@ export const messages = {
   "settings.telemetryOff.confirm": "Uitzetten",
   "settings.tab.general.title": "Algemeen",
   "settings.tab.general.description": "Bepaal hoe chats werken en wat OpenBot deelt.",
-  "settings.tab.agents.title": "Agents",
-  "settings.tab.agents.description":
-    "Kies wat de agents op deze computer kunnen doen wanneer je het niet voor een agent instelt.",
   "settings.tab.notifications.title": "Meldingen",
   "settings.tab.notifications.description": "Kies hoe OpenBot je waarschuwt.",
   "settings.tab.voice.title": "Spraak",
@@ -456,6 +515,101 @@ export const messages = {
   "settings.tab.computerUse.title": "PC-besturing",
   "settings.tab.computerUse.description":
     "Laat agents in de OpenBot van deze computer de apps ervan zien en gebruiken. Agents op een andere server gebruiken de computer van die server.",
+  "settings.tab.glide.description": "Kies hoe Glide op deze computer start, antwoordt en plant.",
+  "settings.glide.permissions.title": "Toestemmingen",
+  "settings.glide.permissions.description":
+    "Glide gebruikt deze om het scherm te zien, de apps te gebruiken en je te horen.",
+  "settings.glide.microphone.title": "Microfoon",
+  "settings.glide.microphone.description": "Laat Glide je gesproken verzoeken horen.",
+  "settings.glide.start.title": "Als Glide opent",
+  "settings.glide.talkKey.title": "Praattoets",
+  "settings.glide.talkKey.description":
+    "Houd in de modus ‘Druk om te praten’ op Mac en Windows de toets ingedrukt in elke app zolang Glide open is, of op Linux als Glide de focus heeft. Laat de toets los om je verzoek te versturen.",
+  "settings.glide.start.input.title": "Invoermodus",
+  "settings.glide.start.input.description":
+    "In de typemodus blijft de microfoon uit. Houd in de modus ‘Druk om te praten’ op Mac en Windows de Glide-sneltoets in een willekeurige app ingedrukt om te praten.",
+  "settings.glide.start.screen.title": "Scherm delen",
+  "settings.glide.start.screen.description":
+    "Glide ziet en gebruikt het scherm zodra het opent. Het vraagt niet elke keer.",
+  "settings.glide.voice.title": "Spraakherkenning",
+  "settings.glide.voice.description": "Glide gebruikt het spraakmodel en de talen uit de spraakinstellingen.",
+  "settings.glide.reply.title": "Antwoorden op het scherm",
+  "settings.glide.replySize.title": "Tekstgrootte",
+  "settings.glide.replySize.description": "Glide gebruikt deze grootte als het model er geen kiest.",
+  "settings.glide.replySize.small": "Klein",
+  "settings.glide.replySize.medium": "Normaal",
+  "settings.glide.replySize.large": "Groot",
+  "settings.glide.replySize.huge": "Heel groot",
+  "settings.glide.replyColor.title": "Tekstkleur",
+  "settings.glide.replyColor.description": "Glide gebruikt deze kleur als het model er geen kiest.",
+  "settings.glide.replyColor.automatic": "Automatisch",
+  "settings.glide.replyColor.white": "Wit",
+  "settings.glide.replyColor.yellow": "Geel",
+  "settings.glide.replyColor.blue": "Blauw",
+  "settings.glide.replyColor.green": "Groen",
+  "settings.glide.replyColor.orange": "Oranje",
+  "settings.glide.replyColor.pink": "Roze",
+  "settings.glide.speakReplies.title": "Antwoorden voorlezen",
+  "settings.glide.speakReplies.description": "Lees korte Glide-antwoorden voor en stop zodra je spreekt.",
+  "settings.glide.choice.title": "Modelinstellingen",
+  "settings.glide.model.title": "Model",
+  "settings.glide.model.description": "Glide gebruikt een model op de actieve server. Je hebt geen chatagent nodig.",
+  "settings.glide.model.automatic": "Automatisch",
+  "settings.glide.fastMode.title": "Snelle modus",
+  "settings.glide.fastMode.description":
+    "Het model antwoordt eerder en gebruikt meer van het gebruik van je abonnement.",
+  "settings.tab.wisper.title": "Wisper",
+  "settings.tab.wisper.description": "Dicteer tekst in elke app op deze computer met een sneltoets.",
+  "settings.wisper.enable.title": "Wisper inschakelen",
+  "settings.wisper.enable.description":
+    "Houd de spreektoets overal ingedrukt of druk erop om je stem te transcriberen en bij de cursor te plakken.",
+  "settings.wisper.talkKey.title": "Spreektoets",
+  "settings.wisper.talkKey.description": "Globale toetscombinatie die Wisper in elke app start.",
+  "settings.wisper.mode.title": "Activatiemodus",
+  "settings.wisper.mode.description":
+    "Kies of je de toets ingedrukt houdt tijdens het spreken of één keer drukt om te starten en stoppen.",
+  "settings.wisper.mode.hold": "Ingedrukt houden",
+  "settings.wisper.mode.toggle": "Drukken om te wisselen",
+  "settings.wisper.inputDevice.title": "Microfoon",
+  "settings.wisper.inputDevice.description": "Kies met welke microfoon Wisper opneemt.",
+  "settings.wisper.inputDevice.systemDefault": "Systeemstandaard",
+  "settings.wisper.inputDevice.unavailable": "Microfoon niet beschikbaar",
+  "settings.wisper.keepMicWarm.title": "Microfoon opgewarmd houden",
+  "settings.wisper.keepMicWarm.description":
+    "Houd audio-opname klaar met een korte pre-rollbuffer zodat je eerste woord nooit wordt afgekapt.",
+  "settings.wisper.permissions.title": "Machtigingen",
+  "settings.wisper.permissions.description":
+    "Wisper gebruikt deze om je te horen en tekst in de actieve app te plakken.",
+  "settings.wisper.microphone.title": "Microfoon",
+  "settings.wisper.microphone.description": "Laat Wisper je stem horen.",
+  "settings.wisper.model.section": "Spraakmodel",
+  "settings.wisper.model.title": "Herkenningsmodel",
+  "settings.wisper.model.description": "Gebruikt je lokale of cloud-spraakmodel uit de Spraak-instellingen.",
+  "settings.wisper.overlay.section": "Overlay en plakken",
+  "settings.wisper.overlayStyle.title": "Overlaystijl",
+  "settings.wisper.overlayStyle.description": "Kies wat de zwevende balk toont terwijl je dicteert.",
+  "settings.wisper.overlayStyle.full": "Volledig",
+  "settings.wisper.overlayStyle.minimal": "Minimaal",
+  "settings.wisper.idleBehavior.title": "Wanneer inactief",
+  "settings.wisper.idleBehavior.description":
+    "Kies of de pil zichtbaar blijft met een rustige golf of verdwijnt in de onderrand.",
+  "settings.wisper.idleBehavior.ambient": "Rustige golf",
+  "settings.wisper.idleBehavior.hide": "Verbergen",
+  "settings.wisper.doneHold.title": "Weergavetijd resultaat",
+  "settings.wisper.doneHold.description":
+    "Hoe lang de pil zichtbaar blijft na het plakken zodat je de snelheid kunt lezen.",
+  "settings.wisper.doneHold.seconds": "{seconds} s",
+  "settings.wisper.pressEnter.title": "Enter drukken na plakken",
+  "settings.wisper.pressEnter.description": "Verzend de geplakte tekst direct in chatapps en formulieren.",
+  "settings.wisper.keepInClipboard.title": "Tekst op klembord bewaren",
+  "settings.wisper.keepInClipboard.description":
+    "Laat de gedicteerde tekst op je klembord staan in plaats van het vorige te herstellen.",
+  "settings.wisper.pill.sec": "sec",
+  "settings.wisper.pill.wpm": "wpm",
+  "settings.wisper.error.microphone": "Geen toegang tot de microfoon.",
+  "settings.wisper.error.accessibility": "Sta Toegankelijkheid toe om tekst te plakken.",
+  "settings.wisper.error.pasteFailed": "Plakken in de actieve app is mislukt.",
+  "settings.wisper.error.transcriptionFailed": "Kan je stem niet transcriberen.",
   "settings.tab.profile.title": "Profiel",
   "settings.tab.profile.description": "Beheer hoe je in OpenBot verschijnt.",
   "settings.tab.mobileConnect.title": "Mobile Connect",
@@ -483,8 +637,6 @@ export const messages = {
   "settings.preferences.loadFailed": "Kan je instellingen niet laden.",
   "settings.preferences.saveFailed": "Kan deze instelling niet opslaan. Probeer het opnieuw.",
   "settings.agentSelect.placeholder": "Kies een agent",
-  "settings.agentSelect.empty": "Geen lokale agents",
-  "settings.agentSelect.label": "Installeren bij",
   "settings.disconnect.action": "Verbreken",
   "settings.disconnect.pending": "Verbreken…",
   "settings.mobileConnect.phones.title": "Je telefoons",
@@ -655,9 +807,9 @@ export const messages = {
     other: "Je betaalt voor {count} abonnementen. Zeg ze op in Facturering en wacht tot hun betaalde periode afloopt.",
   },
   "settings.profile.deletion.sharedServers": {
-    one: "Je bent eigenaar van {count} server die andere mensen gebruiken. Verwijder de andere mensen of draag de server over aan een nieuwe eigenaar.",
+    one: "Je bent eigenaar van {count} server die andere mensen gebruiken. Verwijder de andere mensen in Serverinstellingen > Leden. Als daar “Eigendom overdragen” staat, kun je de server in plaats daarvan overdragen aan een nieuwe eigenaar.",
     other:
-      "Je bent eigenaar van {count} servers die andere mensen gebruiken. Verwijder de andere mensen of draag de servers over aan nieuwe eigenaren.",
+      "Je bent eigenaar van {count} servers die andere mensen gebruiken. Verwijder voor elke server de andere mensen in Serverinstellingen > Leden. Als daar “Eigendom overdragen” staat, kun je die server in plaats daarvan overdragen aan een nieuwe eigenaar.",
   },
   "settings.profile.deletion.openBilling": "Facturering openen",
   "settings.profile.deletion.action": "Account verwijderen",
@@ -687,6 +839,7 @@ export const messages = {
   "settings.profile.deletion.dialog.deletedSessions": "Je aanmeldingen op alle computers en telefoons",
   "settings.profile.deletion.dialog.deletedServers":
     "De verbinding van je servers met OpenBot, je lidmaatschappen en je openstaande uitnodigingen",
+  "settings.profile.deletion.dialog.deletedSites": "Je websites en je apps in ‘Ontdekken’",
   "settings.profile.deletion.dialog.kept": "Behouden",
   "settings.profile.deletion.dialog.keptLocal":
     "Agents, chats en bestanden op je computers en servers. Ze hebben die nooit verlaten.",
@@ -751,7 +904,7 @@ export const messages = {
   "settings.updates.actionFailed": "Kan OpenBot niet bijwerken.",
   "settings.updates.autoInstall.title": "Installeer updates automatisch",
   "settings.updates.autoInstall.description":
-    "OpenBot start opnieuw met een gedownloade update wanneer de agents inactief zijn. Leden van je servers worden kort losgekoppeld.",
+    "OpenBot start opnieuw met een gedownloade update wanneer je niet achter de computer zit en de agents inactief zijn. OpenBot wacht zolang er niet-opgeslagen tekst is en vraagt nooit om een wachtwoord. Leden van je servers worden kort losgekoppeld.",
   "settings.updates.idleRestart.title": "OpenBot opnieuw starten",
   "settings.updates.idleRestart.relaunchDescription":
     "OpenBot start opnieuw op als geen enkele agent aan het werk is. Routines blijven tot dan draaien.",
@@ -763,13 +916,16 @@ export const messages = {
   "settings.updates.allowRemote.description":
     "Alle ingelogde serverleden kunnen een update aanvragen wanneer deze computer inactief is. Eigenaars en beheerders kunnen ook een herstart afdwingen.",
   "settings.hostedSites.title": "Gepubliceerde sites",
+  "settings.hostedSites.edits": "Nieuwe wijzigingen",
+  "settings.hostedSites.paused": "Gepauzeerd",
+  "settings.hostedSites.manage": "Beheren",
+  "settings.hostedSites.manageLabel": "{title} beheren",
+  "settings.hostedSites.delete": "Site verwijderen",
   "settings.hostedSites.unavailable": "Sitehosting is niet beschikbaar.",
   "settings.hostedSites.usage": { one: "{used} van {count} site", other: "{used} van {count} sites" },
-  "settings.hostedSites.expiryNote":
-    "Sites verlopen 30 dagen na publicatie. Vraag een agent om een site te publiceren of bij te werken.",
   "settings.hostedSites.empty": "Deze server heeft nog geen gehoste site. Vraag een agent er een te publiceren.",
-  "settings.hostedSites.expires": "Verloopt op {date}",
-  "settings.hostedSites.expiryUnavailable": "Vervaldatum niet beschikbaar",
+  "settings.hostedSites.limitSaveFailed": "Kan de limiet niet opslaan.",
+  "settings.hostedSites.slotBuyFailed": "Kan geen siteplek toevoegen.",
   "settings.hostedSites.blocked": "Geblokkeerd",
   "settings.hostedSites.unlinked": "Niet gekoppeld aan een server",
   "settings.hostedSites.openLabel": "Open {hostname}",
@@ -779,9 +935,6 @@ export const messages = {
   "settings.hostedSites.deleting": "Verwijderen…",
   "settings.hostedSites.loadFailed": "Kan gehoste sites niet laden.",
   "settings.hostedSites.deleteFailed": "Kan de site niet verwijderen.",
-  "settings.hostedSites.reloadFailed": "Kan gehoste sites niet opnieuw laden.",
-  "settings.hostedServers.title": "Je servers",
-  "settings.hostedServers.description": "Elke server heeft eigen agents, bestanden en routines.",
   "settings.hostedServers.add": "Server toevoegen",
   "settings.hostedServers.planSpec": "{plan} · {vcpu} vCPU, {memory} GB geheugen, {disk} GB opslag",
   "settings.hostedServers.creating": "Maken…",
@@ -866,15 +1019,18 @@ export const messages = {
   "settings.voice.language.modelLanguages":
     "De taal die je spreekt. Dit model kent alleen deze talen en herkent de taal niet zelf.",
   "settings.voice.language.parakeetChoose":
-    "Parakeet herkent zelf de gesproken taal. Schrijft het de verkeerde taal, kies hier dan je taal. Dicteren gebruikt dan Whisper large-v3 turbo ({size}), en de tekst verschijnt pas na het stoppen.",
+    "Parakeet herkent zelf de gesproken taal. Schrijft het de verkeerde taal, kies dan hier je taal. Engels gebruikt Parakeet Unified EN ({englishSize}). Thai gebruikt TinyASR ({thaiSize}). Chinees en Kantonees gebruiken Qwen3-ASR ({chineseSize}), dat zelf de taal herkent. Andere talen gebruiken Whisper large-v3 turbo ({size}). Beide tonen de tekst pas na het stoppen.",
   "settings.voice.language.englishOnly":
     "Bark herkent alleen Engels. Gebruik Whisper, Cohere of ElevenLabs om een taal in te stellen.",
-  "settings.voice.language.parakeetUnifiedEnglishOnly":
-    "Parakeet Unified herkent alleen Engels. Gebruik Whisper, Cohere of ElevenLabs om een taal in te stellen.",
+  "settings.voice.language.parakeetEnglish":
+    "Parakeet Unified herkent alleen Engels. Automatisch gebruikt Parakeet TDT ({automaticSize}). Thai gebruikt TinyASR ({thaiSize}). Chinees en Kantonees gebruiken Qwen3-ASR ({chineseSize}), dat zelf de taal herkent. Andere talen gebruiken Whisper large-v3 turbo ({size}). Beide tonen de tekst pas na het stoppen.",
   "settings.voice.language.automatic": "Automatisch",
+  "settings.voice.smartTurn.title": "Smart Turn",
+  "settings.voice.smartTurn.description":
+    "OpenBot herkent op deze computer wanneer je klaar bent met praten. Het kan je woorden versturen voordat de pauze hieronder voorbij is.",
   "settings.voice.pause.title": "Pauze voor verzenden",
   "settings.voice.pause.description":
-    "In een spraakgesprek verstuurt OpenBot je woorden als je zo lang niet spreekt. Kies een langere pauze als je langzaam spreekt of stopt om na te denken. Codex live spraak vindt het einde zelf.",
+    "In een spraakgesprek verstuurt OpenBot je woorden als je zo lang niet spreekt. Kies een langere pauze als je langzaam spreekt of stopt om na te denken. GPT en Gemini live spraak vinden het einde zelf.",
   "settings.voice.pause.seconds": "{seconds} s",
   "settings.voice.pause.custom": "Aangepast",
   "settings.voice.pause.range": "Voer een waarde van {min} tot {max} seconden in.",
@@ -899,11 +1055,11 @@ export const messages = {
   "settings.voice.speech.readReplies.title": "Lees antwoorden voor",
   "settings.voice.speech.readReplies.description":
     "Als je een bericht dicteert, wordt het antwoord voorgelezen. Dicteer opnieuw om het te stoppen.",
-  "settings.voice.speech.codexLive.title": "Codex live spraak",
+  "settings.voice.speech.codexLive.title": "GPT live spraak",
   "settings.voice.speech.codexLive.description":
-    "Spraakgesprekken met elke agent gebruiken live spraak van OpenAI met je Codex-aanmelding. Je stem, je verzoeken en de antwoorden van de agent gaan naar OpenAI.",
+    "Spraakgesprekken met elke agent gebruiken live spraak van OpenAI met je ChatGPT-aanmelding. Je stem, je verzoeken en de antwoorden van de agent gaan naar OpenAI.",
   "settings.voice.speech.codexLive.serverDescription":
-    "Spraakgesprekken met elke agent gebruiken live spraak van OpenAI met de Codex-aanmelding van de server. Je stem, je verzoeken en de antwoorden van de agent gaan naar OpenAI.",
+    "Spraakgesprekken met elke agent gebruiken live spraak van OpenAI met de ChatGPT-aanmelding van de server. Je stem, je verzoeken en de antwoorden van de agent gaan naar OpenAI.",
   "settings.voice.geminiLive.title": "Gemini live spraak",
   "settings.voice.geminiLive.description":
     "Spraakgesprekken met elke agent gebruiken Gemini 4 Live met je Gemini API-sleutel. Je stem, je verzoeken en de antwoorden van de agent gaan naar Google.",
@@ -927,8 +1083,20 @@ export const messages = {
   "settings.voice.talkKey.recording": "Druk de toetsen in",
   "settings.voice.talkKey.refused": "Voeg een extra toets toe",
   "settings.voice.talkKey.reset": "Opnieuw instellen",
+  "settings.voice.talkKey.typesNote":
+    "Deze toets typt tekst. Hij start het praten niet terwijl de cursor in een tekstvak staat. Voeg een extra toets toe, zoals Ctrl, of stel hem opnieuw in.",
+  "settings.voice.talkKey.pressesNote":
+    "Deze toets typt tekst en drukt op knoppen. Hij start het praten niet terwijl de cursor in een tekstvak of op een knop staat. Voeg een extra toets toe, zoals Ctrl, of stel hem opnieuw in.",
   "settings.tab.keyboard.title": "Toetsenbord",
   "settings.tab.keyboard.description": "Wijzig de sneltoetsen op dit apparaat.",
+  "settings.tab.readAloud.title": "Voorlezen",
+  "settings.tab.readAloud.description": "Luister naar tekst die je selecteert in een app op deze computer.",
+  "settings.readAloud.voice.title": "Voorleesstem",
+  "settings.readAloud.cloudNotice":
+    "OpenBot stuurt de tekst waarnaar je luistert naar {provider}. Herkende wachtwoorden en API-sleutels worden eerst verwijderd.",
+  "settings.readAloud.checkKey": "Controleer de API-sleutel van {provider} in Instellingen > Voorlezen.",
+  "settings.readAloud.keepLoaded.title": "Model geladen houden",
+  "settings.readAloud.keepLoaded.description": "Het voorlezen begint sneller, maar OpenBot gebruikt meer geheugen.",
   "settings.shortcuts.section": "Sneltoetsen",
   "settings.shortcuts.fixed.section": "Vaste sneltoetsen",
   "settings.shortcuts.command.readSelection": "Geselecteerde tekst voorlezen",
@@ -944,10 +1112,13 @@ export const messages = {
   "settings.shortcuts.command.newThread": "Nieuwe thread",
   "settings.shortcuts.command.previousThread": "Vorige thread",
   "settings.shortcuts.command.nextThread": "Volgende thread",
+  "settings.shortcuts.command.previousAgent": "Vorige agent",
+  "settings.shortcuts.command.nextAgent": "Volgende agent",
   "settings.shortcuts.command.newAgent": "Nieuwe agent",
   "settings.shortcuts.command.globalSearch": "Alles doorzoeken",
   "settings.shortcuts.command.searchChat": "Zoeken in chat",
   "settings.shortcuts.command.focusComposer": "Naar het berichtvak",
+  "settings.shortcuts.command.toggleDictation": "Dicteren starten of stoppen",
   "settings.shortcuts.command.back": "Terug",
   "settings.shortcuts.command.forward": "Vooruit",
   "settings.shortcuts.command.toggleSidebar": "Zijbalk tonen of verbergen",
@@ -969,6 +1140,10 @@ export const messages = {
   "settings.voice.live.accountAutomatic": "Automatisch",
   "settings.voice.live.accountDescription":
     "Het ChatGPT-account dat live spraak gebruikt. Kies een account waarvan het abonnement spraak bevat.",
+  "settings.voice.live.model": "Model",
+  "settings.voice.live.modelAutomatic": "Automatisch",
+  "settings.voice.live.modelDescription":
+    "Geldt voor je volgende spraakgesprek. Automatisch behoudt het standaardmodel. Een server met een oudere OpenBot-versie gebruikt ook het standaardmodel.",
   "settings.voice.recognition.title": "Spraakherkenning",
   "settings.voice.recognition.changeLabel": "Spraakherkenningsmodel wijzigen",
   "settings.voice.replyVoice.title": "Antwoordstem",
@@ -1000,8 +1175,11 @@ export const messages = {
   "settings.voice.model.results": "Resultaten",
   "settings.voice.model.noMatches": "Geen model past bij de zoekopdracht.",
   "settings.voice.model.noSuggested": "Geen model hier kent al je talen goed.",
+  "settings.voice.model.noneKnowsWell": "Nog geen model hier kent deze talen goed: {languages}.",
   "settings.voice.model.gradeHelp":
     "De cijfers zijn de schatting van OpenBot van hoe goed een model elk van je talen kent, van A (best) tot C. Met 3 of meer talen toont de rij het zwakste cijfer. Een streepje betekent dat het model de taal niet ondersteunt.",
+  "settings.voice.model.tinyasr.description":
+    "Het snelst. Kleine download per taal, voor 65 talen. Herkent de gesproken taal zelf, of je kunt er een kiezen.",
   "settings.voice.model.parakeetUltra.description":
     "Minder fouten dan Parakeet TDT, in dezelfde 25 Europese talen. Herkent zelf de gesproken taal.",
   "settings.voice.model.qwen.description":
@@ -1016,9 +1194,14 @@ export const messages = {
   "settings.voice.language.lomasubThaiOnly":
     "Lomasub-open herkent alleen Thai. Gebruik Whisper, Cohere of ElevenLabs om een taal in te stellen.",
   "settings.voice.languages.title": "Voorkeurstalen",
-  "settings.voice.languages.description": "Modellen die deze talen goed kennen, staan bovenaan, als voorgesteld.",
+  "settings.voice.languages.tinyasrDescription":
+    "Kies de talen die je spreekt. TinyASR installeert Engels en een klein pakket voor elke taal hier en herkent ze automatisch.",
+  "settings.voice.languages.description":
+    "Modellen die deze talen goed kennen, staan bovenaan, als voorgesteld. GPT en Gemini live spraak verwachten ook deze talen.",
+  "settings.voice.languages.liveDescription": "GPT en Gemini live spraak verwachten deze talen.",
   "settings.voice.languages.edit": "Voorkeurstalen bewerken",
-  "settings.voice.languages.dialogDescription": "OpenBot stelt de spraakmodellen voor die deze talen het best kennen.",
+  "settings.voice.languages.dialogDescription":
+    "OpenBot stelt de spraakmodellen voor die deze talen het best kennen. GPT en Gemini live spraak verwachten ook deze talen.",
   "settings.voice.languages.search": "Talen zoeken",
   "settings.voice.languages.chosen": "Jouw talen",
   "settings.voice.languages.all": "Alle talen",
@@ -1058,6 +1241,7 @@ export const messages = {
     "De berichten van de kanalen waarin de geëxporteerde agents zitten, met hun bestanden en de rungeschiedenis van de kanaalroutines.",
   "settings.transfer.part.files": "Werkruimtebestanden",
   "settings.transfer.part.filesDescription": "Bestanden die je agents hebben gemaakt, en de map Shared.",
+  "settings.transfer.part.filesSize": "{size} aan bestanden die je agents hebben gemaakt, plus de map Shared.",
   "settings.transfer.part.preferences": "Servervoorkeuren",
   "settings.transfer.part.preferencesDescription":
     "Naam, logo, tijdzone, persoonlijkheid, standaarden voor agents, modelkeuzes, instellingen voor herinneringen en vaardigheden, en de meldingsniveaus en vastgezette items van elke persoon.",
@@ -1068,6 +1252,7 @@ export const messages = {
   "settings.transfer.export.agentsLabel": "Agents om te exporteren",
   "settings.transfer.export.save": "Exportbestand opslaan…",
   "settings.transfer.export.saving": "Exporteren…",
+  "settings.transfer.export.preparing": "De server maakt het bestand klaar…",
   "settings.transfer.export.failed": "De export is niet voltooid",
   "settings.transfer.export.saved": "Export opgeslagen",
   "settings.transfer.export.step1": "Kopieer het bestand naar de computer van de nieuwe server",
@@ -1089,6 +1274,9 @@ export const messages = {
   "settings.transfer.upload.etaSoon": "Minder dan een minuut over",
   "settings.transfer.upload.etaMinutes": "Nog ongeveer {minutes} min",
   "settings.transfer.upload.etaHours": "Nog ongeveer {hours} u {minutes} min",
+  "settings.transfer.download.label": "Download van de server",
+  "settings.transfer.download.receiving": "Bestand downloaden…",
+  "settings.transfer.download.received": "{sent} van {total} gedownload",
   "settings.transfer.import.openFailed": "Het bestand kon niet worden geopend",
   "settings.transfer.import.contains": "Dit bestand bevat",
   "settings.transfer.import.source": "OpenBot {version} · geëxporteerd op {date}",
@@ -1129,12 +1317,24 @@ export const messages = {
     "Hun kanalen, routineflows, workflows en de map Shared worden ook gekopieerd. API-sleutels, aanmeldingen, connectors en chatgeschiedenis worden niet gekopieerd. Stel ze opnieuw in op de andere server.",
   "settings.transfer.copy.notCopiedNoFiles":
     "Hun kanalen, routineflows en workflows worden ook gekopieerd. API-sleutels, aanmeldingen, connectors en chatgeschiedenis worden niet gekopieerd. Stel ze opnieuw in op de andere server.",
+  "settings.transfer.copy.notCopiedWithHistory":
+    "Hun kanalen, routineflows, workflows en de map Shared worden ook gekopieerd. API-sleutels, aanmeldingen en connectors worden niet gekopieerd. Stel ze opnieuw in op de andere server.",
+  "settings.transfer.copy.notCopiedNoFilesWithHistory":
+    "Hun kanalen, routineflows en workflows worden ook gekopieerd. API-sleutels, aanmeldingen en connectors worden niet gekopieerd. Stel ze opnieuw in op de andere server.",
+  "settings.transfer.copy.historyDescription":
+    "De chats, zijthreads en kanaalberichten, met hun bestanden. Kanaalberichten van niet-geselecteerde agents worden niet gekopieerd. Het kopiëren kan langer duren.",
   "settings.transfer.copy.submit": { one: "Kopieer {count} agent", other: "Kopieer {count} agents" },
   "settings.transfer.copy.duplicatesTitle": "Dubbele agents kopiëren?",
   "settings.transfer.copy.duplicatesDescription":
     "{server} heeft al agents met deze namen: {names}. De kopie voegt voor elk een tweede agent toe. Elke kopie is een aparte agent met eigen chats, bestanden en herinneringen.",
   "settings.transfer.copy.duplicatesConfirm": "Dubbele kopiëren",
   "settings.transfer.copy.copying": "Kopiëren…",
+  "settings.transfer.copy.preparing": "Agents voorbereiden op {server}…",
+  "settings.transfer.copy.downloading": "Agents ontvangen van {server}…",
+  "settings.transfer.copy.uploading": "Agents verzenden naar {server}…",
+  "settings.transfer.copy.installing": "Agents toevoegen aan {server}…",
+  "settings.transfer.copy.stalled":
+    "Al 30 seconden komen er geen gegevens. OpenBot probeert het opnieuw. Als de server niet antwoordt, stopt de kopie met een fout.",
   "settings.transfer.copy.done": {
     one: "{count} agent gekopieerd naar {server}.",
     other: "{count} agents gekopieerd naar {server}.",

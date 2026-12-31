@@ -1,7 +1,18 @@
 import { useText } from "@openbot/ui/text";
-import { Loading, Match, Show, Switch } from "solid-js";
-import { AgentUsagePanel, CrmPage, DashboardPage, EmailPage, LibraryPanel, WorkflowsPage } from "../../lazy-views";
+import { Match, Show, Switch } from "solid-js";
+import { LatePage } from "../../LateScreen";
+import {
+  AgentUsagePanel,
+  CrmPage,
+  DashboardPage,
+  EmailPage,
+  GameStudioPage,
+  LibraryPanel,
+  TablesPage,
+  WorkflowsPage,
+} from "../../lazy-views";
 import { SkillsMarketplace } from "../../WorkspaceOverlays";
+import type { FollowUpSearch } from "../follow-ups/FollowUps";
 import { SchedulePanel } from "../schedule/SchedulePanel";
 import { useServers } from "../servers/servers-context";
 import { UsageMachine } from "../usage/UsageMachine";
@@ -10,7 +21,7 @@ import { CreditsPage } from "./CreditsPage";
 import { SettingsPage } from "./SettingsPage";
 import { type SettingsKind, useWindowPage } from "./window-page-context";
 
-export function WindowPageView(props: { onFollowUps: (() => void) | undefined }) {
+export function WindowPageView(props: { followUps: FollowUpSearch | undefined }) {
   const { t } = useText();
   const windowPage = useWindowPage();
   const usage = useUsage();
@@ -32,14 +43,14 @@ export function WindowPageView(props: { onFollowUps: (() => void) | undefined })
           when={settingsKind() ? null : usage.state.serverId}
           fallback={
             <Show when={settingsKind()} keyed fallback={<SkillsMarketplace />}>
-              {(kind) => <SettingsPage kind={kind} onFollowUps={props.onFollowUps} />}
+              {(kind) => <SettingsPage kind={kind} followUps={props.followUps} />}
             </Show>
           }
         >
           {(serverId) => (
             <Switch
               fallback={
-                <Loading>
+                <LatePage onClose={usage.closeUsage}>
                   <AgentUsagePanel
                     serverId={serverId()}
                     hostName={hostName(serverId())}
@@ -47,36 +58,50 @@ export function WindowPageView(props: { onFollowUps: (() => void) | undefined })
                     onBack={usage.closeUsage}
                     machine={<UsageMachine serverId={serverId()} />}
                   />
-                </Loading>
+                </LatePage>
               }
             >
               <Match when={usage.state.view === "schedule"}>
                 <SchedulePanel serverId={serverId()} hostName={hostName(serverId())} onBack={usage.closeUsage} />
               </Match>
               <Match when={usage.state.view === "workflows"}>
-                <Loading>
+                <LatePage onClose={usage.closeUsage}>
                   <WorkflowsPage serverId={serverId()} />
-                </Loading>
+                </LatePage>
               </Match>
               <Match when={usage.state.view === "library"}>
-                <Loading>
+                <LatePage onClose={usage.closeUsage}>
                   <LibraryPanel serverId={serverId()} />
-                </Loading>
+                </LatePage>
+              </Match>
+              <Match when={usage.state.view === "game-studio"}>
+                <Show when={serverId()} keyed>
+                  {(id) => (
+                    <LatePage onClose={usage.closeUsage}>
+                      <GameStudioPage serverId={id} />
+                    </LatePage>
+                  )}
+                </Show>
               </Match>
               <Match when={usage.state.view === "crm"}>
-                <Loading>
+                <LatePage onClose={usage.closeUsage}>
                   <CrmPage serverId={serverId()} />
-                </Loading>
+                </LatePage>
+              </Match>
+              <Match when={usage.state.view === "tables"}>
+                <LatePage onClose={usage.closeUsage}>
+                  <TablesPage serverId={serverId()} />
+                </LatePage>
               </Match>
               <Match when={usage.state.view === "dashboard"}>
-                <Loading>
+                <LatePage onClose={usage.closeUsage}>
                   <DashboardPage serverId={serverId()} />
-                </Loading>
+                </LatePage>
               </Match>
               <Match when={usage.state.view === "email"}>
-                <Loading>
+                <LatePage onClose={usage.closeUsage}>
                   <EmailPage serverId={serverId()} />
-                </Loading>
+                </LatePage>
               </Match>
             </Switch>
           )}

@@ -1,4 +1,5 @@
 import type { MobileTranslate } from "@openbot/i18n/mobile";
+import { BlurTargetView } from "expo-blur";
 import type { Href } from "expo-router";
 import { Typography } from "heroui-native";
 import {
@@ -7,15 +8,14 @@ import {
   type PropsWithChildren,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { Pressable, ScrollView, View, type ViewStyle } from "react-native";
+import { Pressable, ScrollView, View, type ViewInstance, type ViewStyle } from "react-native";
 import Animated, {
-  cubicBezier,
-  Easing,
   Extrapolation,
   interpolate,
   useAnimatedStyle,
@@ -26,7 +26,10 @@ import { useCSSVariable, useUniwind } from "uniwind";
 import { showFailureAlert } from "@/features/analytics/failure-reports";
 import type { MobileSession } from "@/features/auth/api/mobile-auth";
 import { mobileUserName } from "@/features/auth/api/mobile-user-name";
+import { useEmailEntry } from "@/features/email/hooks/use-email-access";
+import { emailInboxUnread, useEmailOverview } from "@/features/email/hooks/use-email-overview";
 import { hostedServerCalls } from "@/features/servers/api/hosted-servers";
+import { DRAWER_PAGES } from "@/features/servers/model/drawer-navigation";
 import {
   type DrawerToolId,
   isDrawerToolId,
@@ -49,12 +52,14 @@ import { devFeatureOverride } from "@/shared/lib/dev-feature-overrides";
 import { haptics } from "@/shared/lib/haptics";
 import { refreshMobileFeatures, useMobileFeature } from "@/shared/lib/mobile-features";
 import { useReducedMotion } from "@/shared/lib/motion";
+import { EASE_OUT, EASE_OUT_CSS } from "@/shared/lib/motion-values";
 import { isAndroid, longPressDelay } from "@/shared/lib/platform";
 import { showConfirmSheet } from "@/shared/lib/state-feedback";
 import { currentText, useText } from "@/shared/lib/text";
 import { MIRROR_IN_RTL } from "@/shared/lib/text-direction";
 import { typeScale } from "@/shared/lib/type-scale";
 import {
+  Bot,
   CalendarClock,
   ChartArea,
   Check,
@@ -64,6 +69,7 @@ import {
   GalleryVerticalEnd,
   LayoutDashboard,
   ListChecks,
+  Mail,
   Monitor,
   type OpenBotIcon,
   Pin,
@@ -77,19 +83,21 @@ import {
 } from "@/shared/ui/icons";
 import { SERVER_AVATAR_CORNER_RATIO } from "../model/server-logo";
 import { DrawerCredits } from "./drawer-credits";
-import { DrawerHeaderBlur } from "./drawer-header-blur";
+import { DRAWER_EDGE_OVERLAP, DrawerEdgeBlur } from "./drawer-edge-blur";
+import { DrawerPullContext, DrawerPulled, DrawerRowFill, DrawerStretched, ServerRowFill } from "./drawer-pull";
 import { ServerAvatar } from "./server-avatar";
 import { ServerDrawerIconButton } from "./server-drawer-icon-button";
 import { SERVER_ROW_HEIGHT, SortableServerList } from "./sortable-server-list";
 import { useDrawerMemberCount, useDrawerServerValues } from "./use-drawer-server-values";
 
-const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 const SERVER_LIST_MOTION = { duration: 240, easing: EASE_OUT };
 const SERVER_AVATAR_SIZE = 40;
 const HEADER_AVATAR_SIZE = 48;
-const HEADER_FADE_START = 16;
-const HEADER_EDGE = 16;
 const LIST_TOP_GAP = 8;
+const EDGE_ROW_INSET = 24;
+const LIST_ROW_INSET = 12;
+const HEADER_ORDER = -1;
+const FOOTER_ORDER = 14;
 const DRAWER_ROW_HEIGHT = 46;
 const UNPINNED_OPACITY = 0.5;
 const UNAVAILABLE_OPACITY = 0.45;
@@ -97,13 +105,17 @@ const PROFILE_ROW_OVERHANG = 12;
 
 interface ServerDrawerContentProps {
   activeServerId: string;
+  selectedPage: string | null;
   muted: ViewStyle["backgroundColor"];
   open: boolean;
   servers: MobileServer[];
   session: MobileSession;
+  bottomInset: number;
   sideInset: number;
+  endReach: number;
   topInset: number;
   onNavigate: (href: Href) => void;
+  onServerUnavailable: (serverId: string) => void;
   onLeave: (serverId: string) => Promise<void>;
   onRemove: (serverId: string) => Promise<void>;
   onDelete: (serverId: string) => Promise<void>;
@@ -163,13 +175,17 @@ function serverKindLabel(server: MobileServer, t: MobileTranslate): string {
 
 export const ServerDrawerContent = memo(function ServerDrawerContent({
   activeServerId,
+  selectedPage,
   muted,
   open,
   servers,
   session,
+  bottomInset,
   sideInset,
+  endReach,
   topInset,
   onNavigate,
+  onServerUnavailable,
   onLeave,
   onRemove,
   onDelete,
@@ -186,12 +202,15 @@ export const ServerDrawerContent = memo(function ServerDrawerContent({
   const avatarUrl = session.user.avatarUrl ? new URL(session.user.avatarUrl, session.apiUrl).toString() : null;
   const mutedColor = String(muted);
   const controlColor = useCSSVariable("--openbot-bg-control");
+  const { focus: pullFocus } = useContext(DrawerPullContext);
   const [editing, setEditing] = useState(false);
   const [editingTools, setEditingTools] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [headerHeight, setHeaderHeight] = useState(0);
+  const [footerHeight, setFooterHeight] = useState(0);
+  const blurTarget = useRef<ViewInstance>(null);
   const [rowWidth, setRowWidth] = useState<number>();
   const visibleServers = servers.filter((server) => !server.hidden);
   const hiddenServers = servers.filter((server) => server.hidden);
@@ -266,6 +285,7 @@ export const ServerDrawerContent = memo(function ServerDrawerContent({
     exiting.current = true;
     try {
       await (exit === "leave" ? onLeave : exit === "remove" ? onRemove : onDelete)(server.id);
+      onServerUnavailable(server.id);
       void haptics.notification("success");
     } catch (error) {
       const text = currentText();
@@ -285,6 +305,7 @@ export const ServerDrawerContent = memo(function ServerDrawerContent({
     exiting.current = true;
     try {
       await onSetHidden(server.id, visibility === "hide");
+      if (visibility === "hide") onServerUnavailable(server.id);
       void haptics.notification("success");
     } catch (error) {
       const text = currentText();
@@ -339,6 +360,11 @@ export const ServerDrawerContent = memo(function ServerDrawerContent({
     if (next.join("\n") !== serverIds.join("\n")) reorderVisible(next);
   }
 
+  function selectServer(serverId: string, order: number) {
+    pullFocus.set(order);
+    onSelectServer(serverId);
+  }
+
   function renderRow(serverItem: MobileServer, width?: number) {
     const selected = serverItem.id === activeServerId;
     const listIndex = serverIds.indexOf(serverItem.id);
@@ -371,8 +397,8 @@ export const ServerDrawerContent = memo(function ServerDrawerContent({
           if (action === "moveUp") move(serverItem.id, listIndex - 1);
           if (action === "moveDown") move(serverItem.id, listIndex + 1);
         }}
-        className={`flex-row items-center gap-3 rounded-2xl px-3 ${selected ? "bg-control" : ""}`}
-        onPress={editing || serverItem.hidden ? undefined : () => onSelectServer(serverItem.id)}
+        className="flex-row items-center gap-3 rounded-2xl px-3"
+        onPress={editing || serverItem.hidden ? undefined : () => selectServer(serverItem.id, listIndex)}
         delayLongPress={longPressDelay}
         onLongPress={
           editing
@@ -385,6 +411,7 @@ export const ServerDrawerContent = memo(function ServerDrawerContent({
         }
         style={({ pressed }) => ({ height: SERVER_ROW_HEIGHT - 4, opacity: pressed ? 0.58 : 1, width })}
       >
+        <ServerRowFill serverId={serverItem.id} selected={selected} order={listIndex} color={String(controlColor)} />
         <ServerAvatar server={serverItem} size={SERVER_AVATAR_SIZE} />
         <View className="min-w-0 flex-1">
           <Typography.Paragraph
@@ -459,61 +486,61 @@ export const ServerDrawerContent = memo(function ServerDrawerContent({
     : null;
 
   return (
-    <>
-      <View className="flex-1">
-        <View
-          className="absolute top-0 right-0 left-0 z-20 pr-6 pb-1"
-          style={{ paddingTop: Math.max(topInset, 16) }}
-          onLayout={(event) => {
-            const measured = event.nativeEvent.layout.height;
-            setHeaderHeight((current) => (current === measured ? current : measured));
-          }}
-        >
-          <View className="min-h-14 flex-row items-center justify-between gap-2 pl-3">
-            {activeServer ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityHint={t("mobile.server.drawer.serverListHint")}
-                accessibilityState={{ expanded: showsList }}
-                className="min-w-0 shrink flex-row items-center gap-3"
-                disabled={editing || editingTools}
-                hitSlop={8}
-                style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-                onPress={() => {
-                  void haptics.selection();
-                  setListOpen((current) => !current);
-                }}
-              >
-                <ServerAvatar server={activeServer} size={HEADER_AVATAR_SIZE} />
-                <View className="min-w-0 shrink">
-                  <View className="min-w-0 flex-row items-center gap-1">
-                    <Typography.Heading className="font-bold shrink" numberOfLines={1} style={typeScale.drawerTitle}>
-                      {activeServer.name}
-                    </Typography.Heading>
-                    <Animated.View
-                      style={{
-                        marginTop: 3,
-                        transform: [{ rotate: showsList ? "180deg" : "0deg" }],
-                        transitionProperty: "transform",
-                        transitionDuration: reducedMotion ? 0 : 240,
-                        transitionTimingFunction: cubicBezier(0.23, 1, 0.32, 1),
-                      }}
-                    >
-                      <ChevronDown color={mutedColor} size={20} />
-                    </Animated.View>
-                  </View>
-                  {subtitle ? (
-                    <Typography.Paragraph className="text-text-secondary" numberOfLines={1} style={typeScale.caption}>
-                      {subtitle}
-                    </Typography.Paragraph>
-                  ) : null}
+    <View className="flex-1">
+      <View
+        className="absolute top-0 right-0 left-0 z-20 pb-1"
+        style={{ paddingTop: Math.max(topInset, 16), paddingEnd: endReach + EDGE_ROW_INSET }}
+        onLayout={(event) => {
+          const measured = event.nativeEvent.layout.height;
+          setHeaderHeight((current) => (current === measured ? current : measured));
+        }}
+      >
+        <View className="min-h-14 flex-row items-center justify-between gap-2 pl-3">
+          {activeServer ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityHint={t("mobile.server.drawer.serverListHint")}
+              accessibilityState={{ expanded: showsList }}
+              className="min-w-0 shrink flex-row items-center gap-3"
+              disabled={editing || editingTools}
+              hitSlop={8}
+              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+              onPress={() => {
+                void haptics.selection();
+                setListOpen((current) => !current);
+              }}
+            >
+              <ServerAvatar server={activeServer} size={HEADER_AVATAR_SIZE} />
+              <View className="min-w-0 shrink">
+                <View className="min-w-0 flex-row items-center gap-1">
+                  <Typography.Heading className="font-bold shrink" numberOfLines={1} style={typeScale.drawerTitle}>
+                    {activeServer.name}
+                  </Typography.Heading>
+                  <Animated.View
+                    style={{
+                      marginTop: 3,
+                      transform: [{ rotate: showsList ? "180deg" : "0deg" }],
+                      transitionProperty: "transform",
+                      transitionDuration: reducedMotion ? 0 : 240,
+                      transitionTimingFunction: EASE_OUT_CSS,
+                    }}
+                  >
+                    <ChevronDown color={mutedColor} size={20} />
+                  </Animated.View>
                 </View>
-              </Pressable>
-            ) : (
-              <Typography.Heading className="font-bold shrink" numberOfLines={1} style={typeScale.drawerTitle}>
-                {t("mobile.server.drawer.title")}
-              </Typography.Heading>
-            )}
+                {subtitle ? (
+                  <Typography.Paragraph className="text-text-secondary" numberOfLines={1} style={typeScale.caption}>
+                    {subtitle}
+                  </Typography.Paragraph>
+                ) : null}
+              </View>
+            </Pressable>
+          ) : (
+            <Typography.Heading className="font-bold shrink" numberOfLines={1} style={typeScale.drawerTitle}>
+              {t("mobile.server.drawer.title")}
+            </Typography.Heading>
+          )}
+          <DrawerPulled order={HEADER_ORDER}>
             {editing || editingTools ? (
               <ServerDrawerIconButton
                 accessibilityLabel={
@@ -535,18 +562,18 @@ export const ServerDrawerContent = memo(function ServerDrawerContent({
                 <Settings color={mutedColor} size={18} />
               </ServerDrawerIconButton>
             ) : null}
-          </View>
+          </DrawerPulled>
         </View>
+      </View>
 
-        <DrawerHeaderBlur
-          left={-sideInset}
-          solidHeight={Math.max(0, headerHeight - HEADER_FADE_START)}
-          fadeHeight={headerHeight === 0 ? 0 : HEADER_FADE_START + HEADER_EDGE}
-        />
+      <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
         <ScrollView
           className="flex-1"
-          contentContainerClassName="pr-3 pb-4"
-          contentContainerStyle={{ paddingTop: headerHeight + LIST_TOP_GAP }}
+          contentContainerStyle={{
+            paddingEnd: endReach + LIST_ROW_INSET,
+            paddingTop: headerHeight + LIST_TOP_GAP,
+            paddingBottom: footerHeight + DRAWER_EDGE_OVERLAP,
+          }}
           contentInsetAdjustmentBehavior="never"
           scrollEnabled={!dragging}
           showsVerticalScrollIndicator={false}
@@ -634,7 +661,7 @@ export const ServerDrawerContent = memo(function ServerDrawerContent({
                       transform: [{ rotate: showsHidden ? "180deg" : "0deg" }],
                       transitionProperty: "transform",
                       transitionDuration: reducedMotion ? 0 : 240,
-                      transitionTimingFunction: cubicBezier(0.23, 1, 0.32, 1),
+                      transitionTimingFunction: EASE_OUT_CSS,
                     }}
                   >
                     <ChevronDown color={mutedColor} size={18} />
@@ -645,13 +672,25 @@ export const ServerDrawerContent = memo(function ServerDrawerContent({
                 </ServerListCollapse>
               </>
             ) : null}
-            {activeServer ? <DrawerDivider /> : null}
+            {activeServer ? <DrawerDivider order={serverIds.length} /> : null}
           </ServerListCollapse>
 
+          <View className="pt-1.5">
+            <DrawerRow
+              icon={Bot}
+              label={t("mobile.server.route.agents")}
+              href="/connected"
+              selected={selectedPage === "/connected"}
+              order={serverIds.length + 1}
+              onNavigate={onNavigate}
+            />
+          </View>
           {activeServer ? (
             <DrawerServerTools
               server={activeServer}
+              selectedPage={selectedPage}
               open={open}
+              order={serverIds.length + 2}
               editing={editingTools}
               color={mutedColor}
               onEdit={editTools}
@@ -660,10 +699,15 @@ export const ServerDrawerContent = memo(function ServerDrawerContent({
             />
           ) : null}
         </ScrollView>
-      </View>
-
-      <View className="mr-6 pt-2">
-        <DrawerCredits server={activeServer ?? null} open={open} onNavigate={onNavigate} />
+      </BlurTargetView>
+      <DrawerEdgeBlur edge="top" left={-sideInset} target={blurTarget} barHeight={headerHeight} />
+      <DrawerEdgeBlur edge="bottom" left={-sideInset} target={blurTarget} barHeight={footerHeight} />
+      <View
+        className="absolute bottom-0 right-0 left-0 z-20 pt-2"
+        style={{ paddingBottom: Math.max(bottomInset, 12), paddingEnd: endReach + EDGE_ROW_INSET }}
+        onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}
+      >
+        <DrawerCredits server={activeServer ?? null} open={open} order={FOOTER_ORDER} onNavigate={onNavigate} />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${displayName}, ${session.user.email}`}
@@ -679,7 +723,7 @@ export const ServerDrawerContent = memo(function ServerDrawerContent({
             onNavigate("/settings");
           }}
         >
-          <ProfileAvatar neutral name={displayName} imageUrl={avatarUrl} size={36} />
+          <ProfileAvatar name={displayName} imageUrl={avatarUrl} size={36} />
           <View className="min-w-0 flex-1">
             <Typography.Paragraph className="font-semibold" numberOfLines={1} style={typeScale.preview}>
               {displayName}
@@ -688,10 +732,12 @@ export const ServerDrawerContent = memo(function ServerDrawerContent({
               {session.user.email}
             </Typography.Paragraph>
           </View>
-          <ChevronRight color={mutedColor} size={18} style={MIRROR_IN_RTL} />
+          <DrawerPulled order={FOOTER_ORDER}>
+            <ChevronRight color={mutedColor} size={18} style={MIRROR_IN_RTL} />
+          </DrawerPulled>
         </Pressable>
       </View>
-    </>
+    </View>
   );
 });
 
@@ -705,7 +751,9 @@ interface DrawerTool {
 
 function DrawerServerTools({
   server,
+  selectedPage,
   open,
+  order,
   editing,
   color,
   onEdit,
@@ -713,14 +761,16 @@ function DrawerServerTools({
   onNavigate,
 }: {
   server: MobileServer;
+  selectedPage: string | null;
   open: boolean;
+  order: number;
   editing: boolean;
   color: string;
   onEdit: () => void;
   onDragActive: (active: boolean) => void;
   onNavigate: (href: Href) => void;
 }) {
-  const { t } = useText();
+  const { t, format } = useText();
   const values = useDrawerServerValues(server, open);
   const serverId = server.id;
   const workflows = useDrawerWorkflows(serverId, open);
@@ -732,15 +782,19 @@ function DrawerServerTools({
   const workflowsRow = useMobileWorkspaceSelector((current) =>
     serverRowState(current, serverId, (checks) => checks.canUseWorkflows(serverId)),
   );
+  const emailRow = useEmailEntry(serverId);
+  const emailOverview = useEmailOverview(serverId, { enabled: open && emailRow === "enabled" }).data;
+  const emailUnread = emailOverview ? emailInboxUnread(emailOverview) : 0;
   const routes = useMemo(
-    (): Record<DrawerToolId, Href> => ({
-      tasks: { pathname: "/server-tasks", params: { serverId } },
-      routines: { pathname: "/server-routines", params: { serverId } },
-      workflows: { pathname: "/server-workflows", params: { serverId } },
-      dashboard: { pathname: "/server-dashboard", params: { serverId } },
-      marketplace: { pathname: "/server-marketplace", params: { serverId } },
-      usage: { pathname: "/server-usage", params: { serverId } },
-      library: { pathname: "/server-library", params: { serverId } },
+    (): Record<DrawerToolId, Extract<Href, object>> => ({
+      tasks: { pathname: DRAWER_PAGES.tasks, params: { serverId } },
+      email: { pathname: DRAWER_PAGES.email, params: { serverId } },
+      routines: { pathname: DRAWER_PAGES.routines, params: { serverId } },
+      workflows: { pathname: DRAWER_PAGES.workflows, params: { serverId } },
+      dashboard: { pathname: DRAWER_PAGES.dashboard, params: { serverId } },
+      marketplace: { pathname: DRAWER_PAGES.marketplace, params: { serverId } },
+      usage: { pathname: DRAWER_PAGES.usage, params: { serverId } },
+      library: { pathname: DRAWER_PAGES.library, params: { serverId } },
       providers: { pathname: "/server-settings/providers", params: { serverId } },
       remoteDesktop: { pathname: "/remote-desktop/[serverId]", params: { serverId } },
       members: { pathname: "/server-settings/members", params: { serverId } },
@@ -754,6 +808,15 @@ function DrawerServerTools({
       value: values.tasks?.value,
       accentValue: values.tasks?.needsYou,
     },
+    email:
+      emailRow === "hidden"
+        ? null
+        : {
+            icon: Mail,
+            label: t("mobile.email.title"),
+            value: emailUnread > 0 ? format.number(emailUnread) : null,
+            disabled: emailRow === "disabled",
+          },
     routines: { icon: CalendarClock, label: t("mobile.app.route.schedule"), value: values.nextRoutine },
     workflows: workflows.supported
       ? {
@@ -769,7 +832,7 @@ function DrawerServerTools({
     marketplace: { icon: Store, label: t("mobile.app.route.marketplace") },
     usage: { icon: ChartArea, label: t("mobile.app.route.usage"), value: values.usage },
     library: { icon: GalleryVerticalEnd, label: t("mobile.app.route.library") },
-    providers: { icon: Sparkles, label: t("mobile.server.route.providers") },
+    providers: { icon: Sparkles, label: t("mobile.server.settings.providers") },
     remoteDesktop:
       remoteDesktop === "hidden"
         ? null
@@ -790,7 +853,7 @@ function DrawerServerTools({
   );
 
   return (
-    <View className="pt-1.5" onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}>
+    <View onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}>
       {editing ? (
         <>
           <SortableServerList
@@ -827,7 +890,7 @@ function DrawerServerTools({
           </Typography.Paragraph>
         </>
       ) : (
-        shown.map((id) => {
+        shown.map((id, index) => {
           const tool = tools[id];
           if (!tool) return null;
           return (
@@ -840,6 +903,8 @@ function DrawerServerTools({
                 accentValue={tool.accentValue}
                 unavailable={tool.disabled}
                 href={routes[id]}
+                selected={selectedPage === routes[id].pathname}
+                order={order + index}
                 width={rowWidth}
                 onAction={onToolAction}
                 onNavigate={onNavigate}
@@ -1020,11 +1085,13 @@ function ServerListCollapse({
   );
 }
 
-function DrawerDivider() {
-  return <View accessibilityElementsHidden className="mx-3 mt-2.5 mb-1 h-px bg-grouped-border" />;
+function DrawerDivider({ order }: { order: number }) {
+  return <DrawerStretched order={order} className="mx-3 mt-2.5 mb-1 h-px bg-grouped-border" />;
 }
 
 interface DrawerRowProps {
+  selected: boolean;
+  order: number;
   icon: OpenBotIcon;
   label: string;
   value?: string | null;
@@ -1035,6 +1102,8 @@ interface DrawerRowProps {
 }
 
 const DrawerRow = memo(function DrawerRow({
+  selected,
+  order,
   icon: Icon,
   label,
   value,
@@ -1052,22 +1121,21 @@ const DrawerRow = memo(function DrawerRow({
   onAccessibilityAction?: (name: string) => void;
   onLongPress?: () => void;
 }) {
-  const [secondary, control] = useCSSVariable(["--openbot-text-secondary", "--openbot-bg-control"]);
+  const [secondary, control, active] = useCSSVariable([
+    "--openbot-text-secondary",
+    "--openbot-bg-control",
+    "--openbot-bg-control-active",
+  ]);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={value ? `${label}, ${value}` : label}
       accessibilityActions={accessibilityActions}
       onAccessibilityAction={(event) => onAccessibilityAction?.(event.nativeEvent.actionName)}
-      accessibilityState={{ disabled: unavailable }}
+      accessibilityState={{ disabled: unavailable, selected }}
       className="flex-row items-center gap-3 rounded-2xl px-3"
       disabled={unavailable}
-      style={({ pressed }) => ({
-        height: DRAWER_ROW_HEIGHT,
-        width,
-        opacity: unavailable ? UNAVAILABLE_OPACITY : 1,
-        backgroundColor: pressed ? String(control) : undefined,
-      })}
+      style={{ height: DRAWER_ROW_HEIGHT, width, opacity: unavailable ? UNAVAILABLE_OPACITY : 1 }}
       onPress={() => {
         void haptics.impact("soft");
         onNavigate(href);
@@ -1075,19 +1143,31 @@ const DrawerRow = memo(function DrawerRow({
       delayLongPress={longPressDelay}
       onLongPress={onLongPress}
     >
-      <Icon color={String(secondary)} size={20} />
-      <Typography.Paragraph className="min-w-0 flex-1" numberOfLines={1} style={typeScale.rowTitle}>
-        {label}
-      </Typography.Paragraph>
-      {value ? (
-        <Typography.Paragraph
-          className={accentValue ? "font-medium text-accent-text" : "text-text-secondary"}
-          numberOfLines={1}
-          style={typeScale.preview}
-        >
-          {value}
-        </Typography.Paragraph>
-      ) : null}
+      {({ pressed }) => (
+        <>
+          {pressed || selected ? <DrawerRowFill order={order} color={String(pressed ? control : active)} /> : null}
+          <Icon color={String(secondary)} size={20} />
+          <Typography.Paragraph
+            className="min-w-0 flex-1"
+            weight={selected ? "semibold" : undefined}
+            numberOfLines={1}
+            style={typeScale.rowTitle}
+          >
+            {label}
+          </Typography.Paragraph>
+          {value ? (
+            <DrawerPulled order={order}>
+              <Typography.Paragraph
+                className={accentValue ? "font-medium text-accent-text" : "text-text-secondary"}
+                numberOfLines={1}
+                style={typeScale.preview}
+              >
+                {value}
+              </Typography.Paragraph>
+            </DrawerPulled>
+          ) : null}
+        </>
+      )}
     </Pressable>
   );
 });

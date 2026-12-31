@@ -10,10 +10,14 @@ import { Effect, Exit, Schema, Scope, Semaphore } from "effect";
 import { cliPathEnvironment, cliSpawnTarget, loginSearchPath, windowsRegistryPathFolders } from "../backend/cli";
 import { causeHelpers } from "../backend/effect-boundary";
 import {
+  isWebProtocol,
   type PasswordVault,
   PasswordVaultError,
+  type SkippedVaultLogin,
   type VaultLogin,
+  type VaultLoginReport,
   websiteMatchesOrigin,
+  websiteOnSite,
   websiteUrl,
 } from "../backend/password-vault";
 import { stopWindowsProcessTree } from "../backend/windows-process-tree";
@@ -56,6 +60,10 @@ const itemSchema = Schema.Struct({
   ),
 });
 type Item = typeof itemSchema.Type;
+const decodeFolders = Schema.decodeUnknownSync(foldersSchema);
+const decodeCliStatus = Schema.decodeUnknownSync(cliStatusSchema);
+const decodeItem = Schema.decodeUnknownSync(itemSchema);
+const decodeItems = Schema.decodeUnknownSync(Schema.Array(itemSchema));
 interface Session {
   executable: string;
   host: boolean;
@@ -211,21 +219,35 @@ function serverAddress(value: string): string | null {
   }
 }
 
-function matches(item: Item, folderId: string, origin: string): boolean {
-  if (
-    item.type !== 1 ||
-    item.folderId !== folderId ||
-    (item.reprompt !== undefined && item.reprompt !== 0) ||
-    item.deletedDate
-  )
-    return false;
-  return (
-    item.login?.uris?.some((entry) => {
-      if (!entry.uri || (entry.match != null && entry.match !== 0 && entry.match !== 1)) return false;
-      if (websiteUrl(entry.uri)?.protocol !== "https:") return false;
-      return websiteMatchesOrigin({ url: entry.uri, autofill: entry.match === 1 ? "exact" : "anywhere" }, origin);
-    }) ?? false
-  );
+function defaultMatch(match: number | null): boolean {
+  return match === null || match === 0 || match === 1;
+}
+
+function uriSkipReason(
+  entry: { uri: string; match: number | null },
+  origin: string,
+): SkippedVaultLogin["reason"] | null {
+  const website = websiteUrl(entry.uri);
+  if (!website || !isWebProtocol(website) || !websiteOnSite(website, origin)) return null;
+  if (entry.match === 2 || entry.match === 3 || entry.match === 4) return "matchRule";
+  return website.protocol === "http:" && (entry.match === null || entry.match === 0) ? "httpWebsite" : null;
+}
+
+function itemFit(item: Item, folderId: string, origin: string): "fits" | SkippedVaultLogin["reason"] | null {
+  if (item.type !== 1 || item.folderId !== folderId || item.deletedDate) return null;
+  let skipReason: SkippedVaultLogin["reason"] | null = null;
+  for (const entry of item.login?.uris ?? []) {
+    if (!entry.uri) continue;
+    const match = entry.match ?? null;
+    if (
+      defaultMatch(match) &&
+      websiteMatchesOrigin({ url: entry.uri, autofill: match === 1 ? "exact" : "anywhere" }, origin) &&
+      (match !== 1 || websiteUrl(entry.uri)?.host === websiteUrl(origin)?.host)
+    )
+      return item.reprompt !== undefined && item.reprompt !== 0 ? "reprompt" : "fits";
+    skipReason ??= uriSkipReason({ uri: entry.uri, match }, origin);
+  }
+  return skipReason && item.reprompt !== undefined && item.reprompt !== 0 ? "reprompt" : skipReason;
 }
 
 export class BitwardenConnectorService implements PasswordVault {
@@ -385,10 +407,10 @@ export class BitwardenConnectorService implements PasswordVault {
     yield* Effect.tryPromise({ try: () => Promise.allSettled([...this.#running]), catch: failure });
   }).bind(this);
 
-  readonly loginsFor = Effect.fn("BitwardenConnector.loginsFor")(function* (
+  readonly loginReport = Effect.fn("BitwardenConnector.loginReport")(function* (
     this: BitwardenConnectorService,
     origin: string,
-  ): Effect.fn.Return<VaultLogin[] | null, PasswordVaultError> {
+  ): Effect.fn.Return<VaultLoginReport | null, PasswordVaultError> {
     const session = yield* this.#ready();
     if (!session) return null;
     const items = yield* this.#reported(
@@ -397,19 +419,32 @@ export class BitwardenConnectorService implements PasswordVault {
         yield* this.#call(session, ["sync"]);
         const output = yield* this.#call(session, ["list", "items", "--folderid", session.folderId]);
         return yield* Effect.try({
-          try: () => Schema.decodeUnknownSync(Schema.Array(itemSchema))(JSON.parse(output)),
+          try: () => decodeItems(JSON.parse(output)),
           catch: failure,
         });
       }),
     );
-    return items
-      .filter((item) => matches(item, session.folderId, origin))
-      .map((item) => ({
-        id: item.id,
-        title: item.name,
-        username: item.login?.username ?? null,
-        hasOneTimePassword: Boolean(item.login?.totp),
-      }));
+    const logins: VaultLogin[] = [];
+    const skipped: SkippedVaultLogin[] = [];
+    for (const item of items) {
+      const result = itemFit(item, session.folderId, origin);
+      if (result === "fits")
+        logins.push({
+          id: item.id,
+          title: item.name,
+          username: item.login?.username ?? null,
+          hasOneTimePassword: Boolean(item.login?.totp),
+        });
+      else if (result) skipped.push({ title: item.name, reason: result });
+    }
+    return { logins, skipped };
+  }).bind(this);
+
+  readonly loginsFor = Effect.fn("BitwardenConnector.loginsFor")(function* (
+    this: BitwardenConnectorService,
+    origin: string,
+  ): Effect.fn.Return<VaultLogin[] | null, PasswordVaultError> {
+    return (yield* this.loginReport(origin))?.logins ?? null;
   }).bind(this);
 
   readonly secretFor = Effect.fn("BitwardenConnector.secretFor")(function* (
@@ -427,10 +462,10 @@ export class BitwardenConnectorService implements PasswordVault {
         yield* this.#call(session, ["sync"]);
         const output = yield* this.#call(session, ["get", "item", id]);
         const item = yield* Effect.try({
-          try: () => Schema.decodeUnknownSync(itemSchema)(JSON.parse(output)),
+          try: () => decodeItem(JSON.parse(output)),
           catch: failure,
         });
-        if (item.id !== id || !matches(item, session.folderId, origin)) return null;
+        if (item.id !== id || itemFit(item, session.folderId, origin) !== "fits") return null;
         if (kind === "password") return item.login?.password ?? null;
         const savedKey = item.login?.totp;
         if (!savedKey) return null;
@@ -443,7 +478,7 @@ export class BitwardenConnectorService implements PasswordVault {
       }),
     );
     if (!value) return null;
-    registerSecretValue(value, { allowShort: true });
+    registerSecretValue(value, { allowShort: true, oneTimeCode: kind === "totp" });
     return value;
   }).bind(this);
 
@@ -502,7 +537,7 @@ export class BitwardenConnectorService implements PasswordVault {
     return yield* Effect.gen({ self: this }, function* () {
       const output = yield* this.#call(session, ["status"]);
       const cli = yield* Effect.try({
-        try: () => Schema.decodeUnknownSync(cliStatusSchema)(JSON.parse(output)),
+        try: () => decodeCliStatus(JSON.parse(output)),
         catch: failure,
       });
       if (cli.status === "unauthenticated" || cli.serverUrl !== record.serverUrl) {
@@ -549,7 +584,7 @@ export class BitwardenConnectorService implements PasswordVault {
     yield* this.#call(session, ["sync"]);
     const output = yield* this.#call(session, ["list", "folders"]);
     const folders = yield* Effect.try({
-      try: () => Schema.decodeUnknownSync(foldersSchema)(JSON.parse(output)),
+      try: () => decodeFolders(JSON.parse(output)),
       catch: failure,
     });
     const shared = folders.filter((folder) => folder.name === "Shared with OpenBot");

@@ -5,6 +5,7 @@ import {
   type AgentApproval,
   type AgentImportPreview,
   type AgentMemory,
+  type AgentMemoryArchiveInput,
   type AgentMemorySelectionState,
   type AgentTask,
   type AgentTaskInput,
@@ -14,12 +15,17 @@ import {
   type AgentTaskWindow,
   type ApplyAgentImportInput,
   type ApplyInstanceTransferInput,
+  type ArchiveAgentTasksInput,
+  type ArchivedAgentMemory,
+  type ArchivedAgentTaskIds,
   type ArchivedAgentTasksPage,
   type AttachmentSummary,
   BROWSER_SECRET_RESPONSE_PATH,
   type BranchAgentTaskInput,
   type CancelQueuedMessageInput,
   type ConversationSnapshot,
+  type CreateRoutineInput,
+  copyRoutineModel,
   decodeChannel,
   decodeChannelMemories,
   decodeChannelMemory,
@@ -47,6 +53,8 @@ import {
   isAgentTaskReadState,
   isAgentTasksSnapshot,
   isAgentTaskWindow,
+  isArchivedAgentMemory,
+  isArchivedAgentTaskIds,
   isArchivedAgentTasksPage,
   isAttachmentSummary,
   isConversationSnapshot,
@@ -70,13 +78,17 @@ import {
   type RespondToBrowserTakeoverInput,
   type RetryTurnInput,
   type Routine,
+  type RoutineEnded,
   type RoutineRunPlace,
+  type RoutineSchedule,
   remoteBrowserSecretResponse,
   type SetAgentMemoryInclusionInput,
   type SetMessagePinnedInput,
+  type SetThreadModelInput,
   type StartAgentTaskInput,
   type SteerQueuedMessageInput,
   type StopRoutineRunInput,
+  type ThreadModelChoice,
   type UpdateQueuedMessageInput,
   type UpdateRoutineInput,
 } from "@openbot/contracts/ipc";
@@ -96,6 +108,12 @@ import {
   AGENT_MEMORY_INCLUSION_ROUTE,
   AGENT_MEMORY_SELECTION_PAGE_ROUTE,
 } from "@openbot/contracts/team-protocol/agent-memories-v1";
+import {
+  AGENT_MEMORY_ARCHIVE_ROUTE,
+  AGENT_MEMORY_ARCHIVED_PAGE_ROUTE,
+  AGENT_MEMORY_ARCHIVED_PAGE_SIZE,
+  AGENT_MEMORY_RESTORE_ROUTE,
+} from "@openbot/contracts/team-protocol/agent-memory-archive-v1";
 import { AGENT_QUEUE_TASK_ROUTES } from "@openbot/contracts/team-protocol/agent-queue-task-v1";
 import { AGENT_TASKS_ROUTES } from "@openbot/contracts/team-protocol/agent-tasks-v1";
 import {
@@ -108,6 +126,7 @@ import { AGENT_THREAD_PAGES_ROUTES } from "@openbot/contracts/team-protocol/agen
 import { AGENT_THREAD_READS_ROUTES } from "@openbot/contracts/team-protocol/agent-thread-reads-v1";
 import { AGENT_THREAD_REPLIES_ROUTES } from "@openbot/contracts/team-protocol/agent-thread-replies-v1";
 import { AGENT_THREAD_UNREAD_ROUTE } from "@openbot/contracts/team-protocol/agent-thread-unread-v1";
+import { AGENT_THREADS_ARCHIVE_ROUTES } from "@openbot/contracts/team-protocol/agent-threads-archive-v1";
 import { AGENT_THREADS_ROUTES } from "@openbot/contracts/team-protocol/agent-threads-v1";
 import {
   ATTENTION_QUEUE_ROUTES,
@@ -115,6 +134,7 @@ import {
   decodeAttentionQueueResponse,
 } from "@openbot/contracts/team-protocol/attention-queue-v1";
 import { BROWSER_SECRET_VAULT_ROUTES } from "@openbot/contracts/team-protocol/browser-secret-vault-v1";
+import { CHANNEL_THREADS_ROUTES } from "@openbot/contracts/team-protocol/channel-threads-v1";
 import { CHANNEL_ROUTES } from "@openbot/contracts/team-protocol/channels-v1";
 import { CONTEXT_RESET_ROUTES } from "@openbot/contracts/team-protocol/context-reset-v1";
 import {
@@ -123,6 +143,7 @@ import {
   GEMINI_LIVE_VOICE_ROUTES,
   type GeminiLiveVoiceAskRequest,
   type GeminiLiveVoiceSessionResponse,
+  type GeminiLiveVoiceStartRequest,
   type GeminiLiveVoiceStatus,
 } from "@openbot/contracts/team-protocol/gemini-live-voice-v1";
 import {
@@ -138,6 +159,7 @@ import {
 } from "@openbot/contracts/team-protocol/instance-transfer-v1";
 import {
   decodeLiveVoiceSessionResponse,
+  decodeLiveVoiceStopResponse,
   LIVE_VOICE_ROUTES,
   type LiveVoiceSessionResponse,
   type LiveVoiceStartRequest,
@@ -156,6 +178,17 @@ import {
   type RoutineCheckScriptEntry,
 } from "@openbot/contracts/team-protocol/routine-check-scripts-v1";
 import {
+  decodeRoutineEndTime,
+  decodeRoutineEndTimes,
+  ROUTINE_END_TIMES_ROUTES,
+  type RoutineEndTimeEntry,
+} from "@openbot/contracts/team-protocol/routine-end-times-v1";
+import {
+  decodeRoutineFailureHolds,
+  ROUTINE_FAILURE_HOLDS_ROUTES,
+  type RoutineFailureHoldEntry,
+} from "@openbot/contracts/team-protocol/routine-failure-holds-v1";
+import {
   decodeRoutinePauseReasons,
   ROUTINE_PAUSE_REASONS_ROUTES,
   type RoutinePauseReasonEntry,
@@ -166,14 +199,15 @@ import {
   ROUTINE_RUN_PLACE_ROUTES,
   type RoutineRunPlaceEntry,
 } from "@openbot/contracts/team-protocol/routine-run-place-v1";
+import { decodeThreadModel, THREAD_MODELS_ROUTES } from "@openbot/contracts/team-protocol/thread-models-v1";
 import { decodeTeamProtocolV2Json, type TeamProtocolV2Json } from "@openbot/contracts/team-protocol/v2";
 import { VOICE_AGENT_PREPARE_ROUTE } from "@openbot/contracts/team-protocol/voice-agent-prepare-v1";
-import { WORKFLOW_BUILDER_ROUTES } from "@openbot/contracts/team-protocol/workflow-builder-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect, Schema } from "effect";
 import { base64ToBytes, bytesToBase64 } from "./base64";
+import { decodeChannelThreadPage, readChannelThreadPages } from "./channel-thread-pages";
 import type { RemoteFileUpload, RemoteFileUploadSource } from "./file-upload";
-import { copyTransfer } from "./instance-transfer-copy";
+import { copyTransfer, type TransferFileReader, withMessagesLeftOutNotice } from "./instance-transfer-copy";
 import {
   createOnceAgentRoutine,
   createOnceChannelRoutine,
@@ -185,7 +219,6 @@ import {
   updateAgentRoutineOnce,
   updateChannelRoutineOnce,
 } from "./routines-once";
-import { decodeRemoteWorkflowBuilderSession } from "./workflow-decoding";
 
 export class TeamRequestError extends Schema.TaggedError<TeamRequestError>()("TeamRequestError", {
   cause: Schema.Defect(),
@@ -313,8 +346,8 @@ export const startLiveVoice = Effect.fn("TeamClient.startLiveVoice")(function* (
 export const stopLiveVoice = Effect.fn("TeamClient.stopLiveVoice")(function* (
   request: TeamApiRequest,
   sessionId: string,
-): Effect.fn.Return<void, TeamRequestError> {
-  return yield* teamCall(() => request("POST", LIVE_VOICE_ROUTES.stop, ignoreResponse, { sessionId }));
+): Effect.fn.Return<string | undefined, TeamRequestError> {
+  return yield* teamCall(() => request("POST", LIVE_VOICE_ROUTES.stop, decodeLiveVoiceStopResponse, { sessionId }));
 });
 
 export const getGeminiLiveVoiceStatus = Effect.fn("TeamClient.getGeminiLiveVoiceStatus")(function* (
@@ -332,10 +365,10 @@ export const setGeminiLiveVoiceKey = Effect.fn("TeamClient.setGeminiLiveVoiceKey
 
 export const startGeminiLiveVoice = Effect.fn("TeamClient.startGeminiLiveVoice")(function* (
   request: TeamApiRequest,
-  agentId: string,
+  input: GeminiLiveVoiceStartRequest,
 ): Effect.fn.Return<GeminiLiveVoiceSessionResponse, TeamRequestError> {
   return yield* teamCall(() =>
-    request("POST", GEMINI_LIVE_VOICE_ROUTES.start, decodeGeminiLiveVoiceSession, { agentId }),
+    request("POST", GEMINI_LIVE_VOICE_ROUTES.start, decodeGeminiLiveVoiceSession, { ...input }),
   );
 });
 
@@ -366,6 +399,7 @@ const decodeTaskConversation = guardedDecoder(isConversationSnapshot, "task conv
 const decodeTaskPage = guardedDecoder(isAgentTaskPage, "thread page response");
 const decodeTaskWindow = guardedDecoder(isAgentTaskWindow, "thread part response");
 const decodeTaskReceipt = guardedDecoder(isQueuedMessageReceipt, "task message receipt");
+const decodeArchivedTaskIds = guardedDecoder(isArchivedAgentTaskIds, "thread archive response");
 const decodeArchivedTasks = guardedDecoder(isArchivedAgentTasksPage, "archived threads response");
 
 export const listAgentTasks = Effect.fn("TeamClient.listAgentTasks")(function* (
@@ -447,8 +481,18 @@ export const setMessagePinned = Effect.fn("TeamClient.setMessagePinned")(functio
 
 export const startAgentTask = Effect.fn("TeamClient.startAgentTask")(function* (
   request: TeamApiRequest,
-  { agentId, text, attachmentDraftIds, clientMessageId }: StartAgentTaskInput,
+  { agentId, text, attachmentDraftIds, clientMessageId, model }: StartAgentTaskInput,
 ): Effect.fn.Return<AgentTask, TeamRequestError> {
+  if (model)
+    return yield* teamCall(() =>
+      request("POST", THREAD_MODELS_ROUTES.start, decodeAgentTask, {
+        agentId,
+        text,
+        attachmentDraftIds: attachmentDraftIds ?? [],
+        model: copyRoutineModel(model),
+        ...(clientMessageId === undefined ? {} : { clientMessageId }),
+      }),
+    );
   return yield* teamCall(() =>
     attachmentDraftIds?.length
       ? request("POST", AGENT_THREAD_FILES_ROUTES.start, decodeAgentTask, {
@@ -465,22 +509,18 @@ export const startAgentTask = Effect.fn("TeamClient.startAgentTask")(function* (
   );
 });
 
-export function workflowBuilderRequests(
+export const setThreadModel = Effect.fn("TeamClient.setThreadModel")(function* (
   request: TeamApiRequest,
-  supported: () => boolean,
-): Pick<OpenBotDesktopApi["workflows"], "builderOpen" | "builderSend" | "builderRuntime"> {
-  const post = <T>(path: string, decode: (value: unknown) => T, body: TeamProtocolV2Json): Promise<T> => {
-    if (!supported()) return Promise.reject(new Error(sourceText("error.workflow.serverTooOld")));
-    return request("POST", path, decode, body);
-  };
-  return {
-    builderOpen: ({ workflowId }) =>
-      post(WORKFLOW_BUILDER_ROUTES.open, decodeRemoteWorkflowBuilderSession, { workflowId }),
-    builderSend: (input) => post(WORKFLOW_BUILDER_ROUTES.send, decodeAgentTask, decodeTeamProtocolV2Json(input)),
-    builderRuntime: (input) =>
-      post(WORKFLOW_BUILDER_ROUTES.runtime, decodeRemoteWorkflowBuilderSession, decodeTeamProtocolV2Json(input)),
-  };
-}
+  { agentId, taskId, model }: SetThreadModelInput,
+): Effect.fn.Return<ThreadModelChoice | null, TeamRequestError> {
+  return yield* teamCall(() =>
+    request("POST", THREAD_MODELS_ROUTES.set, decodeThreadModel, {
+      agentId,
+      taskId,
+      model: model && copyRoutineModel(model),
+    }),
+  );
+});
 
 export const runQueuedMessageAsAgentTask = Effect.fn("TeamClient.runQueuedMessageAsAgentTask")(function* (
   request: TeamApiRequest,
@@ -555,6 +595,15 @@ export const renameAgentThread = Effect.fn("TeamClient.renameAgentThread")(funct
 ): Effect.fn.Return<void, TeamRequestError> {
   return yield* teamCall(() =>
     request("POST", AGENT_THREADS_ROUTES.rename, ignoreResponse, { agentId, taskId, title }),
+  );
+});
+
+export const archiveAgentThreads = Effect.fn("TeamClient.archiveAgentThreads")(function* (
+  request: TeamApiRequest,
+  { agentId, taskIds }: ArchiveAgentTasksInput,
+): Effect.fn.Return<ArchivedAgentTaskIds, TeamRequestError> {
+  return yield* teamCall(() =>
+    request("POST", AGENT_THREADS_ARCHIVE_ROUTES.archive, decodeArchivedTaskIds, { agentId, taskIds }),
   );
 });
 
@@ -722,18 +771,23 @@ export const downloadInstanceTransfer = Effect.fn("TeamClient.downloadInstanceTr
   );
 });
 
-export function copiedTransferUpload(upload: RemoteFileUpload): RemoteFileUpload | null {
-  const { base64 } = upload;
+function uploadReader({ base64 }: RemoteFileUpload): TransferFileReader {
   const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
   const read = (offset: number, length: number) => {
     const first = Math.floor(offset / 3);
     const bytes = base64ToBytes(base64.slice(first * 4, Math.ceil((offset + length) / 3) * 4));
     return bytes.subarray(offset - first * 3, offset - first * 3 + length);
   };
-  const copy = copyTransfer({ size: Math.floor((base64.length * 3) / 4) - padding, read });
+  return { size: Math.floor((base64.length * 3) / 4) - padding, read };
+}
+
+export function copiedTransferUpload(upload: RemoteFileUpload): RemoteFileUpload | null {
+  const { base64 } = upload;
+  const file = uploadReader(upload);
+  const copy = copyTransfer(file);
   if (!copy) return null;
   const kept = Math.floor(copy.offset / 3);
-  const rest = read(kept * 3, copy.offset - kept * 3);
+  const rest = file.read(kept * 3, copy.offset - kept * 3);
   const changed = new Uint8Array(rest.length + copy.tail.length);
   changed.set(rest);
   changed.set(copy.tail, rest.length);
@@ -836,7 +890,9 @@ export interface TransferFileParts {
   readBytes(offset: number, length: number): Promise<Uint8Array>;
 }
 
-const decodeUploadState = (value: unknown): { uploadId: string; chunkBytes: number; received: number[] } => {
+export const decodeInstanceTransferUploadState = (
+  value: unknown,
+): { uploadId: string; chunkBytes: number; received: number[] } => {
   if (
     !isDynamicRecord(value) ||
     !isString(value.uploadId) ||
@@ -869,7 +925,7 @@ export const stageInstanceTransferInParts = Effect.fn("TeamClient.stageInstanceT
     request(
       "POST",
       large ? INSTANCE_TRANSFER_LARGE_ROUTES.uploadBegin : INSTANCE_TRANSFER_CHUNKS_ROUTES.uploadBegin,
-      decodeUploadState,
+      decodeInstanceTransferUploadState,
       {
         size: file.size,
         sha256: hex(whole.digest()),
@@ -915,6 +971,16 @@ export const stageInstanceTransfer = Effect.fn("TeamClient.stageInstanceTransfer
     }),
   );
 });
+
+export const stageInstanceTransferWithoutMessages = Effect.fn("TeamClient.stageInstanceTransferWithoutMessages")(
+  function* (
+    request: TeamApiRequest,
+    upload: RemoteFileUpload,
+  ): Effect.fn.Return<InstanceTransferPreview, TeamRequestError> {
+    const preview = yield* stageInstanceTransfer(request, upload);
+    return withMessagesLeftOutNotice(preview, uploadReader(upload));
+  },
+);
 
 export const applyInstanceTransferFullCopy = Effect.fn("TeamClient.applyInstanceTransferFullCopy")(function* (
   request: TeamApiRequest,
@@ -1019,6 +1085,8 @@ export type TeamChannelsApi = Pick<
   | "listChannels"
   | "readChannel"
   | "channelCommand"
+  | "listChannelThreads"
+  | "channelThreadCommand"
   | "listChannelMemories"
   | "createChannelMemory"
   | "updateChannelMemory"
@@ -1053,6 +1121,9 @@ export function teamChannelsApi(
       return { ...page, channel: image(page.channel) };
     },
     channelCommand: async (command) => image(await post(CHANNEL_ROUTES.command, decodeChannel, command)),
+    listChannelThreads: () =>
+      readChannelThreadPages((input) => post(CHANNEL_THREADS_ROUTES.list, decodeChannelThreadPage, input)),
+    channelThreadCommand: (command) => post(CHANNEL_THREADS_ROUTES.command, ignoreResponse, command),
     listChannelMemories: (channelId) => post(CHANNEL_ROUTES.memories, decodeChannelMemories, { channelId }),
     createChannelMemory: (input) => post(CHANNEL_ROUTES.memoryCreate, decodeChannelMemory, input),
     updateChannelMemory: (input) => post(CHANNEL_ROUTES.memoryUpdate, decodeChannelMemory, input),
@@ -1115,6 +1186,56 @@ export function withRoutineCheckScripts<R extends { id: string; checkScript?: st
   });
 }
 
+export function withRoutineEndTimes<R extends { id: string; endsAt?: string; ended?: RoutineEnded }>(
+  routines: readonly R[],
+  endTimes: readonly RoutineEndTimeEntry[],
+): R[] {
+  if (endTimes.length === 0) return [...routines];
+  const endOf = new Map(endTimes.map((entry) => [entry.routineId, entry]));
+  return routines.map((routine) => {
+    const entry = endOf.get(routine.id);
+    if (!entry) return routine;
+    return {
+      ...routine,
+      ...(entry.endsAt ? { endsAt: entry.endsAt } : {}),
+      ...(entry.ended ? { ended: entry.ended } : {}),
+    };
+  });
+}
+
+export function withRoutineEndTime<R extends { active: boolean; endsAt?: string; ended?: RoutineEnded }>(
+  routine: R,
+  entry: RoutineEndTimeEntry,
+): Omit<R, "endsAt" | "ended"> & { endsAt?: string; ended?: RoutineEnded } {
+  const { endsAt: _endsAt, ended: _ended, ...rest } = routine;
+  return {
+    ...rest,
+    ...(entry.endsAt ? { endsAt: entry.endsAt } : {}),
+    ...(entry.ended && !routine.active ? { ended: entry.ended } : {}),
+  };
+}
+
+export function routineEndTimeInput(
+  schedule: RoutineSchedule | undefined,
+  endsAt: string | null | undefined,
+): string | null | undefined {
+  if (endsAt === undefined || isOnceSchedule(schedule)) return undefined;
+  if (endsAt !== null && Date.parse(endsAt) <= Date.now())
+    throw new Error(sourceText("error.backend.routineEndTimePassed"));
+  return endsAt;
+}
+
+export function isOnceRoutine(routine: Routine | undefined): boolean {
+  return isOnceSchedule(routine?.trigger.schedule);
+}
+
+export function setRoutineEndTime(
+  request: TeamApiRequest,
+  input: { agentId: string; routineId: string; endsAt: string | null },
+): Promise<RoutineEndTimeEntry> {
+  return request("POST", ROUTINE_END_TIMES_ROUTES.set, decodeRoutineEndTime, input);
+}
+
 export function withRoutinePauseReasons<R extends { id: string; active: boolean }>(
   routines: readonly R[],
   reasons: readonly RoutinePauseReasonEntry[],
@@ -1131,12 +1252,30 @@ export function listRoutinePauseReasons(request: TeamApiRequest, agentId: string
   return request("POST", ROUTINE_PAUSE_REASONS_ROUTES.list, decodeRoutinePauseReasons, { agentId });
 }
 
+export function withRoutineFailureHolds<R extends { id: string; active: boolean }>(
+  routines: readonly R[],
+  entries: readonly RoutineFailureHoldEntry[],
+): R[] {
+  if (entries.length === 0) return [...routines];
+  const holdOf = new Map(entries.map((entry) => [entry.routineId, entry.hold]));
+  return routines.map((routine) => {
+    const failureHold = holdOf.get(routine.id);
+    return failureHold && routine.active === (failureHold.state === "slowed") ? { ...routine, failureHold } : routine;
+  });
+}
+
+export function listRoutineFailureHolds(request: TeamApiRequest, agentId: string): Promise<RoutineFailureHoldEntry[]> {
+  return request("POST", ROUTINE_FAILURE_HOLDS_ROUTES.list, decodeRoutineFailureHolds, { agentId }).catch(() => []);
+}
+
 export function teamAgentRoutinesApi(
   request: TeamApiRequest,
   runPlaces: () => boolean = () => false,
   once: () => boolean = () => false,
   pauseReasons: () => boolean = () => false,
   checkScripts: () => boolean = () => false,
+  endTimes: () => boolean = () => false,
+  failureHolds: () => boolean = () => false,
 ): TeamAgentRoutinesApi {
   const send: RoutinesOncePost = (path, decode, body) => request("POST", path, decode, body);
   const withRunPlace = async (
@@ -1154,7 +1293,7 @@ export function teamAgentRoutinesApi(
     return { ...routine, runIn: place.runIn };
   };
   const listRoutines = async (agentId: string): Promise<Routine[]> => {
-    const [list, places, reasons, extra, scripts] = await Promise.all([
+    const [list, places, reasons, extra, scripts, ends, holds] = await Promise.all([
       request("GET", TEAM_API_ROUTES.agent.routines(agentId), decodeRoutines),
       runPlaces()
         ? request("POST", ROUTINE_RUN_PLACE_ROUTES.list, decodeRoutineRunPlaces, { agentId })
@@ -1164,10 +1303,39 @@ export function teamAgentRoutinesApi(
       checkScripts()
         ? request("POST", ROUTINE_CHECK_SCRIPTS_ROUTES.list, decodeRoutineCheckScripts, { agentId }).catch(() => [])
         : Promise.resolve([]),
+      endTimes()
+        ? request("POST", ROUTINE_END_TIMES_ROUTES.list, decodeRoutineEndTimes, { agentId }).catch(() => [])
+        : Promise.resolve([]),
+      failureHolds() ? listRoutineFailureHolds(request, agentId) : Promise.resolve([]),
     ]);
-    return withRoutineCheckScripts(
-      [...withRoutinePauseReasons(withRoutineRunPlaces(list, places), reasons), ...extra],
-      scripts,
+    return withRoutineFailureHolds(
+      withRoutineEndTimes(
+        withRoutineCheckScripts(
+          [...withRoutinePauseReasons(withRoutineRunPlaces(list, places), reasons), ...extra],
+          scripts,
+        ),
+        ends,
+      ),
+      holds,
+    );
+  };
+  const requireEndTimes = (endsAt: string | null | undefined) => {
+    if (endsAt !== undefined && !endTimes()) throw new Error(sourceText("error.team.routineEndTimesUnsupported"));
+  };
+  const createReleasedRoutine = async ({ runIn, ...input }: Omit<CreateRoutineInput, "endsAt">): Promise<Routine> => {
+    if (isOnceSchedule(input.schedule)) {
+      requireReleasedScheduleOn(input.schedule, once());
+      return createOnceAgentRoutine(send, { ...input, ...(runIn === undefined ? {} : { runIn }) });
+    }
+    return withRunPlace(
+      await request(
+        "POST",
+        TEAM_API_ROUTES.agent.routines(input.agentId),
+        decodeRoutine,
+        decodeTeamProtocolV2Json(input),
+      ),
+      runIn,
+      true,
     );
   };
   const updateReleasedRoutine = async ({ runIn, ...input }: UpdateRoutineInput): Promise<Routine> => {
@@ -1185,23 +1353,33 @@ export function teamAgentRoutinesApi(
   };
   return {
     listRoutines,
-    createRoutine: async ({ runIn, ...input }) => {
-      if (isOnceSchedule(input.schedule)) {
-        requireReleasedScheduleOn(input.schedule, once());
-        return createOnceAgentRoutine(send, { ...input, ...(runIn === undefined ? {} : { runIn }) });
+    createRoutine: async ({ endsAt: requestedEndsAt, ...input }) => {
+      const endsAt = routineEndTimeInput(input.schedule, requestedEndsAt);
+      requireEndTimes(endsAt);
+      const created = await createReleasedRoutine(input);
+      if (endsAt === undefined) return created;
+      try {
+        return withRoutineEndTime(
+          created,
+          await setRoutineEndTime(request, { agentId: created.agentId, routineId: created.id, endsAt }),
+        );
+      } catch (error) {
+        await request("DELETE", TEAM_API_ROUTES.agent.routine(created.agentId, created.id), ignoreResponse).catch(
+          () => undefined,
+        );
+        throw error;
       }
-      return withRunPlace(
-        await request(
-          "POST",
-          TEAM_API_ROUTES.agent.routines(input.agentId),
-          decodeRoutine,
-          decodeTeamProtocolV2Json(input),
-        ),
-        runIn,
-        true,
-      );
     },
-    updateRoutine: async ({ checkScript, ...input }) => {
+    updateRoutine: async ({ checkScript, endsAt: requestedEndsAt, ...input }) => {
+      const endsAt = routineEndTimeInput(input.schedule, requestedEndsAt);
+      requireEndTimes(endsAt);
+      const setEndTime = (value: string | null) =>
+        setRoutineEndTime(request, { agentId: input.agentId, routineId: input.routineId, endsAt: value });
+      const setAfterUpdate =
+        endsAt !== undefined &&
+        input.schedule !== undefined &&
+        isOnceRoutine((await listRoutines(input.agentId)).find((candidate) => candidate.id === input.routineId));
+      const endTime = endsAt === undefined || setAfterUpdate ? undefined : await setEndTime(endsAt);
       if (checkScript === null) {
         if (!checkScripts()) throw new Error(sourceText("error.team.routineCheckScriptsUnsupported"));
         await request("POST", ROUTINE_CHECK_SCRIPTS_ROUTES.remove, decodeRemovedRoutineCheckScript, {
@@ -1214,7 +1392,9 @@ export function teamAgentRoutinesApi(
         if (!routine) throw new Error(sourceText("error.backend.routineGone"));
         return routine;
       }
-      const updated = await updateReleasedRoutine(input);
+      const released = await updateReleasedRoutine(input);
+      const finalEndTime = setAfterUpdate && endsAt !== undefined ? await setEndTime(endsAt) : endTime;
+      const updated = finalEndTime ? withRoutineEndTime(released, finalEndTime) : released;
       if (checkScript !== null) return updated;
       const { checkScript: _removed, ...rest } = updated;
       return rest;
@@ -1330,6 +1510,68 @@ export const readAgentMemorySelection = Effect.fn("TeamClient.readAgentMemorySel
     after = page.nextCursor;
   } while (after !== null);
   return state;
+});
+
+export const readArchivedAgentMemories = Effect.fn("TeamClient.readArchivedAgentMemories")(function* <E>(
+  request: AgentMemoriesRequest<E>,
+  agentId: string,
+): Effect.fn.Return<ArchivedAgentMemory[], E> {
+  const memories: ArchivedAgentMemory[] = [];
+  let after: string | null = null;
+  do {
+    const page: { memories: ArchivedAgentMemory[]; nextCursor: string | null } = yield* request(
+      "POST",
+      AGENT_MEMORY_ARCHIVED_PAGE_ROUTE,
+      (value) => {
+        if (
+          !isDynamicRecord(value) ||
+          !(value.nextCursor === null || isString(value.nextCursor)) ||
+          !Array.isArray(value.memories) ||
+          !value.memories.every(isArchivedAgentMemory)
+        )
+          throw new Error("The host returned an invalid archived memory page.");
+        const entries = value.memories;
+        if (
+          entries.length > AGENT_MEMORY_ARCHIVED_PAGE_SIZE ||
+          entries.some((entry, index) => {
+            const previous = index === 0 ? after : entries[index - 1]?.id;
+            return entry.agentId !== agentId || (previous !== null && previous !== undefined && entry.id <= previous);
+          }) ||
+          (value.nextCursor !== null && (entries.length === 0 || value.nextCursor !== entries.at(-1)?.id))
+        )
+          throw new Error("The host returned an invalid archived memory cursor.");
+        return { memories: entries, nextCursor: value.nextCursor };
+      },
+      { agentId, after },
+    );
+    memories.push(...page.memories);
+    after = page.nextCursor;
+  } while (after !== null);
+  return memories.sort((left, right) =>
+    left.archivedAt !== right.archivedAt
+      ? left.archivedAt > right.archivedAt
+        ? -1
+        : 1
+      : left.id < right.id
+        ? -1
+        : left.id > right.id
+          ? 1
+          : 0,
+  );
+});
+
+export const archiveAgentMemory = Effect.fn("TeamClient.archiveAgentMemory")(function* <E>(
+  request: AgentMemoriesRequest<E>,
+  { agentId, memoryId }: AgentMemoryArchiveInput,
+): Effect.fn.Return<void, E> {
+  yield* request("POST", AGENT_MEMORY_ARCHIVE_ROUTE, ignoreResponse, { agentId, memoryId });
+});
+
+export const restoreAgentMemory = Effect.fn("TeamClient.restoreAgentMemory")(function* <E>(
+  request: AgentMemoriesRequest<E>,
+  { agentId, memoryId }: AgentMemoryArchiveInput,
+): Effect.fn.Return<void, E> {
+  yield* request("POST", AGENT_MEMORY_RESTORE_ROUTE, ignoreResponse, { agentId, memoryId });
 });
 
 export const setAgentMemoryInclusion = Effect.fn("TeamClient.setAgentMemoryInclusion")(function* <E>(

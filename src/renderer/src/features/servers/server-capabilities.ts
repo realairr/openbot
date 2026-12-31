@@ -7,9 +7,12 @@ import {
   type ServerSummary,
 } from "@openbot/contracts/ipc";
 import { ANTIGRAVITY_CODE_SIGN_IN_CAPABILITY } from "@openbot/contracts/team-protocol/antigravity-code-sign-in-v1";
-import type { TeamCurrentCapability } from "@openbot/contracts/team-protocol/current";
+import { supportsTeamCapability, type TeamCurrentCapability } from "@openbot/contracts/team-protocol/current";
+import { FOLLOW_UP_CONTROLS_CAPABILITY } from "@openbot/contracts/team-protocol/follow-up-controls-v1";
 import { FOLLOW_UPS_CAPABILITY } from "@openbot/contracts/team-protocol/follow-ups-v1";
+import { MAC_APPS_LIMIT_CAPABILITY } from "@openbot/contracts/team-protocol/mac-apps-limit-v1";
 import { MISTRAL_CODE_SIGN_IN_CAPABILITY } from "@openbot/contracts/team-protocol/mistral-code-sign-in-v1";
+import { ASSISTANCE_CAPABILITY } from "@openbot/contracts/team-protocol/proactive-assistance-v1";
 import { PROVIDER_HOST_SIGN_IN_PROVIDERS } from "@openbot/contracts/team-protocol/provider-host-sign-in-v1";
 import { providerSignInRelayProviders } from "@openbot/contracts/team-protocol/provider-sign-in-relays";
 import { PROVIDERS_ADMIN_CODE_SIGN_IN_PROVIDERS } from "@openbot/contracts/team-protocol/providers-v1";
@@ -17,6 +20,28 @@ import { PROVIDERS_SIGN_IN_V3_PROVIDERS } from "@openbot/contracts/team-protocol
 import { PROVIDERS_V4_SIGN_IN_PROVIDERS } from "@openbot/contracts/team-protocol/providers-v4";
 import { PROVIDERS_V8_CAPABILITY } from "@openbot/contracts/team-protocol/providers-v8";
 import { SIGN_IN_RELAY_PROVIDERS } from "@openbot/contracts/team-protocol/sign-in-relay-v1";
+
+export function serverHasAssistance(server: ServerSummary): boolean {
+  return (
+    server.kind === "local" || supportsTeamCapability(server.compatibility?.capabilities ?? [], ASSISTANCE_CAPABILITY)
+  );
+}
+
+export function serverConnectionBlocked(server: ServerSummary): boolean {
+  return server.state === "incompatible" || (server.issue != null && server.issue.code !== "network_unavailable");
+}
+
+export function serverReconnectStopped(server: ServerSummary): boolean {
+  if (server.hostedSleep) return server.hostedSleep === "sleeping";
+  return serverConnectionBlocked(server) || server.hostedIssue === "plan_ended";
+}
+
+export function serverHasFollowUpControls(server: ServerSummary): boolean {
+  return (
+    server.kind === "local" ||
+    supportsTeamCapability(server.compatibility?.capabilities ?? [], FOLLOW_UP_CONTROLS_CAPABILITY)
+  );
+}
 
 export function serverHasFollowUps(server: ServerSummary | undefined): boolean {
   return !!server && serverSupportsCapability(server, FOLLOW_UPS_CAPABILITY);
@@ -78,6 +103,8 @@ export function serverSupportsCapability(
       capability === "ui-block-preview-edit-v1" ||
       capability === "vault-v2" ||
       capability === "vault-v3" ||
+      capability === "vault-v4" ||
+      capability === "vault-v5" ||
       capability === "near-wallet-v1" ||
       capability === "browser-secret-vault-v1" ||
       capability === "vault-member-save-v1" ||
@@ -88,10 +115,14 @@ export function serverSupportsCapability(
       capability === "hosted-sites-v1" ||
       capability === "agent-admin-v1" ||
       capability === "agent-host-settings-v1" ||
+      capability === "agent-automation-level-v1" ||
       capability === "agent-backup-models-v1" ||
       capability === "agent-backup-model-effort-v1" ||
+      capability === "agent-backup-switch-percent-v1" ||
       capability === "agent-task-limit-v1" ||
       capability === "agent-plan-card-v1" ||
+      capability === "agent-auto-continue-v1" ||
+      capability === "agent-compaction-size-v1" ||
       capability === "agent-email-send-v1" ||
       capability === "agent-builtin-memory-v1" ||
       capability === "agent-defaults-v1" ||
@@ -99,6 +130,7 @@ export function serverSupportsCapability(
       capability === "provider-usage-reset-v1" ||
       capability === "skills-admin-v1" ||
       capability === "shared-tables-v1" ||
+      capability === "shared-table-rows-v1" ||
       capability === "agent-install-v1" ||
       capability === "agent-publish-v1" ||
       capability === "providers-v1" ||
@@ -110,6 +142,7 @@ export function serverSupportsCapability(
       capability === "custom-provider-edit-v1" ||
       capability === "custom-provider-harness-choice-v1" ||
       capability === "custom-provider-model-settings-v1" ||
+      capability === "custom-provider-all-models-v1" ||
       capability === "agent-session-settings-v1" ||
       capability === "acp-registry-v1" ||
       capability === "host-admin-v1" ||
@@ -123,6 +156,9 @@ export function serverSupportsCapability(
       capability === "host-restart-v1" ||
       capability === "host-appearance-v1" ||
       capability === "agent-memory-limit-v1" ||
+      capability === "agent-skill-limit-v1" ||
+      capability === "new-agent-skills-v1" ||
+      capability === "retention-v1" ||
       capability === "memory-review-v1" ||
       capability === "skill-learning-v1" ||
       capability === "browsing-memory-v1" ||
@@ -131,6 +167,7 @@ export function serverSupportsCapability(
       capability === "prompt-cache-ttl-pi-v1" ||
       capability === "cache-expiry-compaction-v1" ||
       capability === "background-compaction-v1" ||
+      capability === "app-studio-setting-v1" ||
       capability === "prompt-suggestion-v1" ||
       capability === "media-approval-credits-v1" ||
       capability === "google-apps-usage-v1" ||
@@ -142,6 +179,7 @@ export function serverSupportsCapability(
       capability === "antigravity-account-code-sign-in-v1" ||
       capability === "host-personality-v1" ||
       capability === "host-shared-instructions-v1" ||
+      capability === "host-remote-control-policy-v1" ||
       capability === "agent-access-v1" ||
       capability === "sidebar-folders-v1" ||
       capability === "library-folders-v1" ||
@@ -150,12 +188,15 @@ export function serverSupportsCapability(
       capability === "discord-access-v1" ||
       capability === "whatsapp-working-message-v1" ||
       capability === "whatsapp-status-reactions-v1" ||
+      capability === "whatsapp-failure-notices-v1" ||
       capability === "events-v1" ||
       capability === "context-reset-v1" ||
       capability === "routine-recovery-v1" ||
       capability === "routine-run-place-v1" ||
       capability === "routine-cards-v1" ||
       capability === "routine-check-scripts-v1" ||
+      capability === "routine-end-times-v1" ||
+      capability === "routine-models-v1" ||
       capability === "webhook-tests-v1" ||
       capability === "webhook-sender-secret-v1" ||
       capability === "agent-import-v1" ||
@@ -173,8 +214,12 @@ export function serverSupportsCapability(
       capability === "agent-thread-replies-v1" ||
       capability === "channel-task-cancel-v1" ||
       capability === "channel-task-retry-v1" ||
+      capability === "channel-parallel-limit-v1" ||
+      capability === "channel-assignment-limit-v1" ||
       capability === "side-question-v1" ||
       capability === "side-question-threads-v1" ||
+      capability === "live-voice-threads-v1" ||
+      capability === "live-voice-languages-v1" ||
       capability === "workflows-github-v1" ||
       capability === "agent-notification-levels-v1" ||
       capability === "notification-rules-v1" ||
@@ -202,6 +247,7 @@ export function serverSupportsCapability(
       capability === "workflow-presence-v1" ||
       capability === "vault-import-v1" ||
       capability === "plugin-catalog-v1" ||
+      capability === "outlook-mcp-v1" ||
       capability === "agent-waits-v1" ||
       capability === "agent-queue-task-v1" ||
       capability === "background-processes-v1" ||
@@ -216,17 +262,27 @@ export function serverSupportsCapability(
       capability === "owner-transfer-v1" ||
       capability === "provider-detection-v1" ||
       capability === "workspace-directory-v1" ||
+      capability === "studio-history-v1" ||
+      capability === "studio-share-v1" ||
+      capability === "studio-apps-v1" ||
       capability === "agent-voices-v1" ||
       capability === "host-update-early-access-v1" ||
       capability === "dashboard-v1" ||
+      capability === "dashboard-refresh-v1" ||
       capability === "dashboard-pages-v1" ||
       capability === "provider-accounts-events-v1" ||
-      capability === "notification-only-my-agents-v1") &&
+      capability === "notification-only-my-agents-v1" ||
+      capability === "agent-memory-archive-v1" ||
+      capability === "spreadsheet-cells-v1") &&
     server?.kind === "remote"
   ) {
     return server.compatibility?.capabilities.includes(capability) === true;
   }
   return server?.kind !== "remote" || !server.compatibility || server.compatibility.capabilities.includes(capability);
+}
+
+export function serverMacAppsUnavailable(server: ServerSummary | undefined, macOS: boolean | undefined): boolean {
+  return server?.kind === "remote" ? serverSupportsCapability(server, MAC_APPS_LIMIT_CAPABILITY) : macOS === false;
 }
 
 export function remoteRoutineRecovery(server: ServerSummary | undefined): boolean {
@@ -243,6 +299,15 @@ export function serverSetsWebhookSenderSecret(server: ServerSummary | undefined)
 
 export function serverGivesWebhookSecretToAgent(server: ServerSummary | undefined): boolean {
   return serverCanAdminister(server, "webhook-agent-secret-v1");
+}
+
+export function serverHidesWebhookRoutines(server: ServerSummary | undefined): boolean {
+  return (
+    server?.kind === "remote" &&
+    Boolean(server.role) &&
+    !serverRoleCanAdminister(server) &&
+    serverSupportsCapability(server, "events-v1")
+  );
 }
 
 export function serverSetsWebhookDomain(server: ServerSummary | undefined): boolean {
@@ -277,6 +342,11 @@ export function serverRotatesHostKey(server: ServerSummary | undefined): server 
 
 export function serverRoleCanAdminister(server: Pick<ServerSummary, "kind" | "role"> | undefined): boolean {
   return server?.kind === "local" || canAdministerServer(server?.role);
+}
+
+export function serverManagesRemoteControl(server: ServerSummary): boolean {
+  if (server.kind === "local") return true;
+  return server.role === "owner" && serverSupportsCapability(server, "host-remote-control-policy-v1");
 }
 
 export function serverCanAdminister(

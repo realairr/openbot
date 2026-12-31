@@ -1,17 +1,21 @@
-import { Effect, Option, Schema } from "effect";
+import { type Duration, Effect, Option, Schema } from "effect";
+import { type HostD1ModeBindings, settledHostD1At } from "./host-d1";
 import type { HostState } from "./host-state-object";
 import type {
   HostTruthAnswer,
   HostTruthEnded,
   HostTruthEndInput,
   HostTruthHost,
+  HostTruthHostMembershipAnswer,
   HostTruthHostSessionsAnswer,
   HostTruthSessionAnswer,
   HostTruthStarted,
   HostTruthStartInput,
 } from "./host-truth-object";
 import { hostTruthSource } from "./host-truth-outbox";
-import { locationTruthAnswerCache, type TruthAnswerCache } from "./truth-answer-cache";
+import { CheckingLiveCredential, LIVE_CREDENTIAL_READ_LIMIT, noteLiveCheck } from "./live-credential";
+import { type ObjectFailure, objectFailure } from "./object-failure";
+import { locationTruthAnswerCache } from "./truth-answer-cache";
 
 const HOST_TRUTH_ANSWER_MAX_AGE_MS = 60_000;
 export const HOST_TRUTH_UNAVAILABLE_RETRY_S = 5;
@@ -20,7 +24,7 @@ const OBJECT_CALL_LIMIT = "2 seconds";
 const JOINED_READ_UNSUPPORTED_MS = 60_000;
 const MISSING_RPC_METHOD = "The RPC receiver does not implement the method";
 
-export interface HostTruthSourceBindings {
+export interface HostTruthSourceBindings extends HostD1ModeBindings {
   readonly HOST_STATE?: DurableObjectNamespace<HostState> | undefined;
   readonly HOST_TRUTH_SOURCE?: string | undefined;
   readonly HOST_TRUTH_MODE?: string | undefined;
@@ -28,7 +32,7 @@ export interface HostTruthSourceBindings {
 }
 
 type Unavailable = { readonly state: "unavailable" };
-type ObjectReply<A> = A | { readonly state: "slow" | "failed" };
+type ObjectReply<A> = A | { readonly state: "slow" } | { readonly state: "failed"; readonly failure: ObjectFailure };
 type JoinedReply =
   | { readonly state: "joined"; readonly answer: HostTruthHostSessionsAnswer }
   | { readonly state: "slow" | "failed" | "unsupported" };
@@ -56,6 +60,11 @@ interface SourceHostSessions {
 
 export interface HostTruthSourceStore {
   readonly host: (hostId: string, now: number) => Effect.Effect<SourceHost>;
+  readonly hostMembership?: (
+    hostId: string,
+    userId: string,
+    now: number,
+  ) => Effect.Effect<HostTruthHostMembershipAnswer | null>;
   readonly session: (hostId: string, sessionId: string, now: number) => Effect.Effect<SourceSession>;
   readonly hostSessions: (
     hostId: string,
@@ -68,10 +77,25 @@ export interface HostTruthSourceStore {
   readonly copy: (hostId: string) => Effect.Effect<void>;
 }
 
+interface HostTruthSourceSessions {
+  readonly cached: (
+    hostId: string,
+    sessionId: string,
+    now: number,
+  ) => Effect.Effect<Valid<HostTruthSessionAnswer> | null>;
+  readonly keep: (
+    hostId: string,
+    sessionId: string,
+    answer: Valid<HostTruthSessionAnswer>,
+    cachedAt: number,
+  ) => Effect.Effect<void>;
+  readonly count: (kind: string, now: number) => void;
+}
+
 export interface HostTruthSourceOptions {
   readonly repair: (hostId: string, now: number) => Effect.Effect<void>;
   readonly schedule: ((work: Effect.Effect<void>) => void) | null;
-  readonly cache?: TruthAnswerCache;
+  readonly sessions?: HostTruthSourceSessions | undefined;
 }
 
 const Role = Schema.Literals(["owner", "admin", "member"]);
@@ -85,6 +109,9 @@ const CachedHost = Schema.Union([
       machine_token_hash: NullableText,
       device_public_key: NullableText,
       signal_home: NullableText,
+      name: Schema.optionalKey(NullableText),
+      signal_home_failed: Schema.optionalKey(NullableText),
+      signal_home_failed_at: Schema.optionalKey(Schema.NullOr(Schema.Number)),
     }),
   }),
   Schema.Struct({ state: Schema.Literal("deleted") }),
@@ -111,14 +138,21 @@ const decodeSession = Schema.decodeUnknownOption(Schema.fromJsonString(CachedSes
 
 const sharedCache = locationTruthAnswerCache();
 
-function objectCall<A>(call: () => Promise<A>): Effect.Effect<ObjectReply<A>> {
-  return Effect.tryPromise(call).pipe(
+function objectCall<A>(
+  call: () => Promise<A>,
+  limit: Duration.Input = OBJECT_CALL_LIMIT,
+): Effect.Effect<ObjectReply<A>> {
+  return Effect.tryPromise({ try: call, catch: (error) => error }).pipe(
     Effect.timeoutOrElse({
-      duration: OBJECT_CALL_LIMIT,
+      duration: limit,
       orElse: () => Effect.succeed<ObjectReply<A>>({ state: "slow" }),
     }),
-    Effect.catch(() => Effect.succeed<ObjectReply<A>>({ state: "failed" })),
+    Effect.catch((error) => Effect.succeed<ObjectReply<A>>({ state: "failed", failure: objectFailure(error) })),
   );
+}
+
+function readStep(read: string, reply: { readonly state: string }): string {
+  return "failure" in reply ? `${read}.${reply.state}.${reply.failure}` : `${read}.${reply.state}`;
 }
 
 function missingRpcMethod(error: unknown): boolean {
@@ -142,6 +176,7 @@ function joinedNeedsRepair(reply: JoinedReply): boolean {
 }
 
 const joinedReadUnsupported = new WeakMap<DurableObjectNamespace<HostState>, number>();
+const hostMembershipUnsupported = new WeakMap<DurableObjectNamespace<HostState>, number>();
 
 const UNAVAILABLE: Unavailable = { state: "unavailable" };
 
@@ -149,7 +184,7 @@ function needsRepair(state: string): boolean {
   return state === "unsynced" || state === "stale";
 }
 
-function hostTruthSourceOn(bindings: HostTruthSourceBindings): boolean {
+export function hostTruthSourceOn(bindings: HostTruthSourceBindings): boolean {
   return (
     hostTruthSource(bindings) !== "d1" &&
     bindings.HOST_TRUTH_MODE?.trim() === "read" &&
@@ -164,24 +199,28 @@ export function hostTruthSourceStore(
 ): HostTruthSourceStore | null {
   const namespace = bindings.HOST_STATE;
   if (!namespace || !hostTruthSourceOn(bindings)) return null;
-  const cache = options.cache ?? sharedCache;
   const stub = (hostId: string) => namespace.get(namespace.idFromName(hostId));
-  const keep = (key: string, value: unknown, now: number): Effect.Effect<void> => {
-    const stored = cache.put(key, JSON.stringify(value), now);
-    if (!options.schedule) return stored;
-    options.schedule(stored);
+  const later = (work: Effect.Effect<void>): Effect.Effect<void> => {
+    if (!options.schedule) return work;
+    options.schedule(work);
     return Effect.void;
   };
+  const keep = (key: string, value: unknown, now: number): Effect.Effect<void> =>
+    later(sharedCache.put(key, JSON.stringify(value), now));
 
   const ask = Effect.fn("HostTruthSource.ask")(function* <A extends { readonly state: string }>(
     hostId: string,
     now: number,
     call: () => Promise<A>,
+    firstLimit: Duration.Input = OBJECT_CALL_LIMIT,
   ) {
-    const first = yield* objectCall(call);
+    const first = yield* objectCall(call, firstLimit);
+    if (first.state !== "valid") yield* noteLiveCheck(readStep("read", first));
     if (!needsRepair(first.state)) return first;
     yield* options.repair(hostId, now);
-    return yield* objectCall(call);
+    const second = yield* objectCall(call);
+    if (second.state !== "valid") yield* noteLiveCheck(readStep("reread", second));
+    return second;
   });
 
   const settleHost = Effect.fn("HostTruthSource.settleHost")(function* (
@@ -199,15 +238,49 @@ export function hostTruthSourceStore(
       yield* keep(key, { state }, now);
       return { state };
     }
-    const cached = yield* cache.get(key, now, HOST_TRUTH_ANSWER_MAX_AGE_MS);
+    const live = yield* CheckingLiveCredential;
+    const cached = yield* sharedCache.get(key, live ? Date.now() : now, HOST_TRUTH_ANSWER_MAX_AGE_MS);
     const found = cached === null ? null : Option.getOrNull(decodeHost(cached));
-    if (found?.state === "valid") return { ...found, recalled: true };
-    return found ?? UNAVAILABLE;
+    if (found?.state === "valid") {
+      yield* noteLiveCheck("recalled");
+      return { ...found, recalled: true };
+    }
+    return live ? UNAVAILABLE : (found ?? UNAVAILABLE);
   });
 
   const host = Effect.fn("HostTruthSource.host")(function* (hostId: string, now: number): Effect.fn.Return<SourceHost> {
-    const reply = yield* ask<HostTruthAnswer>(hostId, now, async () => await stub(hostId).readTruth());
+    const limit = (yield* CheckingLiveCredential) ? LIVE_CREDENTIAL_READ_LIMIT : OBJECT_CALL_LIMIT;
+    const reply = yield* ask<HostTruthAnswer>(hostId, now, async () => await stub(hostId).readTruth(), limit);
     return yield* settleHost(hostId, reply, now);
+  });
+
+  const hostMembership = Effect.fn("HostTruthSource.hostMembership")(function* (
+    hostId: string,
+    userId: string,
+    now: number,
+  ): Effect.fn.Return<HostTruthHostMembershipAnswer | null> {
+    const unsupportedUntil = hostMembershipUnsupported.get(namespace);
+    if (unsupportedUntil !== undefined && now < unsupportedUntil) return null;
+    const reply = yield* Effect.tryPromise({
+      try: async () => await stub(hostId).readTruthHostMembership(userId),
+      catch: (error) => error,
+    }).pipe(
+      Effect.map((answer): HostTruthHostMembershipAnswer | "unsupported" | null => answer),
+      Effect.timeoutOrElse({
+        duration: OBJECT_CALL_LIMIT,
+        orElse: () => Effect.succeed<HostTruthHostMembershipAnswer | "unsupported" | null>(null),
+      }),
+      Effect.catch((error) =>
+        Effect.succeed<HostTruthHostMembershipAnswer | "unsupported" | null>(
+          missingRpcMethod(error) ? "unsupported" : null,
+        ),
+      ),
+    );
+    if (reply === "unsupported") {
+      hostMembershipUnsupported.set(namespace, now + JOINED_READ_UNSUPPORTED_MS);
+      return null;
+    }
+    return reply;
   });
 
   const settleSession = Effect.fn("HostTruthSource.settleSession")(function* (
@@ -228,22 +301,34 @@ export function hostTruthSourceStore(
       yield* keep(key, answer, now);
       return answer;
     }
-    const cached = yield* cache.get(key, now, HOST_TRUTH_ANSWER_MAX_AGE_MS);
+    const cached = yield* sharedCache.get(key, now, HOST_TRUTH_ANSWER_MAX_AGE_MS);
     const found: SourceSession | null = cached === null ? null : Option.getOrNull(decodeSession(cached));
     if (found?.state === "valid" && found.session.expires_at <= now) return { state: "closed" };
     return found ?? UNAVAILABLE;
   });
+
+  const sessions = options.sessions;
 
   const session = Effect.fn("HostTruthSource.session")(function* (
     hostId: string,
     sessionId: string,
     now: number,
   ): Effect.fn.Return<SourceSession> {
+    const local = sessions && !(yield* CheckingLiveCredential) ? sessions : null;
+    const cached = local ? yield* local.cached(hostId, sessionId, now) : null;
+    if (local && cached && cached.session.expires_at > now) {
+      local.count("open.session.cached", now);
+      return cached;
+    }
     const reply = yield* ask<HostTruthSessionAnswer>(
       hostId,
       now,
-      async () => await stub(hostId).readTruthSession(sessionId, now),
+      async () => await stub(hostId).readTruthSession(sessionId, now, settledHostD1At(bindings)),
     );
+    if (local) {
+      local.count("open.session.read", now);
+      if (reply.state === "valid") yield* later(local.keep(hostId, sessionId, reply, now));
+    }
     return yield* settleSession(hostId, sessionId, reply, now);
   });
 
@@ -274,7 +359,8 @@ export function hostTruthSourceStore(
       return null;
     }
     const joined = reply.state === "joined" ? reply.answer : null;
-    const missed: ObjectReply<never> = { state: reply.state === "slow" ? "slow" : "failed" };
+    const missed: ObjectReply<never> =
+      reply.state === "slow" ? { state: "slow" } : { state: "failed", failure: "other" };
     const hostAnswer = yield* settleHost(hostId, joined?.host ?? missed, now);
     const sessions = new Map<string, SourceSession>();
     if (trusted && !trusted(hostAnswer)) return { host: hostAnswer, sessions };
@@ -326,5 +412,5 @@ export function hostTruthSourceStore(
     yield* objectCall(async () => await stub(hostId).flushTruth());
   });
 
-  return { host, session, hostSessions, start, end, copy };
+  return { host, hostMembership, session, hostSessions, start, end, copy };
 }

@@ -6,6 +6,7 @@ import { type AppMobileMessages, enMobile } from "./messages/en/mobile";
 import { esMobile } from "./messages/es/mobile";
 import { frMobile } from "./messages/fr/mobile";
 import { heMobile } from "./messages/he/mobile";
+import { idMobile } from "./messages/id/mobile";
 import { itMobile } from "./messages/it/mobile";
 import { jaMobile } from "./messages/ja/mobile";
 import { koMobile } from "./messages/ko/mobile";
@@ -15,6 +16,7 @@ import { ptMobile } from "./messages/pt/mobile";
 import { ruMobile } from "./messages/ru/mobile";
 import { thMobile } from "./messages/th/mobile";
 import { trMobile } from "./messages/tr/mobile";
+import { uzMobile } from "./messages/uz/mobile";
 import { zhMobile } from "./messages/zh/mobile";
 import { zhHantMobile } from "./messages/zh-Hant/mobile";
 
@@ -25,6 +27,7 @@ const catalogs = {
   en: enMobile,
   fr: frMobile,
   he: heMobile,
+  id: idMobile,
   it: itMobile,
   ja: jaMobile,
   ko: koMobile,
@@ -34,6 +37,7 @@ const catalogs = {
   ru: ruMobile,
   th: thMobile,
   tr: trMobile,
+  uz: uzMobile,
   zh: zhMobile,
   "zh-Hant": zhHantMobile,
 } as const;

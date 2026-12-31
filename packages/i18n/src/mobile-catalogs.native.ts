@@ -26,6 +26,10 @@ export function mobileCatalog(locale: TranslatedLocale): PartialTranslation<AppM
       const catalog: typeof import("./messages/he/mobile") = require("./messages/he/mobile");
       return catalog.heMobile;
     }
+    case "id": {
+      const catalog: typeof import("./messages/id/mobile") = require("./messages/id/mobile");
+      return catalog.idMobile;
+    }
     case "it": {
       const catalog: typeof import("./messages/it/mobile") = require("./messages/it/mobile");
       return catalog.itMobile;
@@ -61,6 +65,10 @@ export function mobileCatalog(locale: TranslatedLocale): PartialTranslation<AppM
     case "tr": {
       const catalog: typeof import("./messages/tr/mobile") = require("./messages/tr/mobile");
       return catalog.trMobile;
+    }
+    case "uz": {
+      const catalog: typeof import("./messages/uz/mobile") = require("./messages/uz/mobile");
+      return catalog.uzMobile;
     }
     case "zh": {
       const catalog: typeof import("./messages/zh/mobile") = require("./messages/zh/mobile");

@@ -29,7 +29,6 @@ apt_get() {
   done
 }
 
-changed=0
 write_file() {
   local mode=$1 target=$2 temporary
   temporary=$(mktemp "$(dirname "$target")/.openbot.XXXXXX")
@@ -77,8 +76,7 @@ systemctl try-reload-or-restart ssh.service
 install -d -m 0755 /etc/openbot
 write_file 0755 "$HELPER" <<'EOF'
 #!/bin/bash
-# Loads the egress rules of an OpenBot server on a Leaseweb VPS. leaseweb-bootstrap.sh installs
-# this file and explains the rules.
+# Loads the egress rules of an OpenBot server on a Leaseweb VPS. leaseweb-bootstrap.sh installs this file.
 set -euo pipefail
 export LC_ALL=C
 STATE=/etc/openbot/egress-router
@@ -156,7 +154,7 @@ systemctl enable --quiet openbot-egress-firewall.service
 systemctl start openbot-egress-firewall.service
 
 missing_packages=()
-for package in unattended-upgrades age; do
+for package in unattended-upgrades age zstd; do
   dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q '^install ok installed$' || missing_packages+=("$package")
 done
 if [ "${#missing_packages[@]}" -gt 0 ]; then

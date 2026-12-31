@@ -29,15 +29,15 @@ const schedule: AdminDecoder = (value) => {
   return decodeTeamProtocolV2Json(value);
 };
 
-const owner = variant({
+export const calendarOwner = variant({
   agent: fields({ kind: oneOf("agent"), agentId: identifier }),
   channel: fields({ kind: oneOf("channel"), channelId: identifier }),
 });
 
-const routine = fields({
+export const calendarRoutine = fields({
   id: identifier,
   name: string(INPUT_LIMITS.routineName),
-  owner,
+  owner: calendarOwner,
   active: boolean,
   timezone: string(128),
   schedule,
@@ -54,6 +54,13 @@ const RUN_STATUSES = [
   "cancelled",
 ] as const;
 
+export const calendarRun = fields({
+  id: string(256),
+  routineId: identifier,
+  at: string(40),
+  status: oneOf(...RUN_STATUSES),
+});
+
 const history = fields({
   routineId: identifier,
   ids: list(string(256), ROUTINE_CALENDAR_LIMITS.runs),
@@ -68,7 +75,7 @@ const scheduled = fields({
 
 const calendar = fields(
   {
-    routines: list(routine, ROUTINE_CALENDAR_LIMITS.routines),
+    routines: list(calendarRoutine, ROUTINE_CALENDAR_LIMITS.routines),
     history: list(history, ROUTINE_CALENDAR_LIMITS.routines),
     scheduled: list(scheduled, ROUTINE_CALENDAR_LIMITS.routines),
   },

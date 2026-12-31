@@ -26,6 +26,10 @@ export function sourceTranslation(locale: TranslatedLocale): PartialTranslation<
       const catalog: typeof import("./messages/he/source") = require("./messages/he/source");
       return catalog.source;
     }
+    case "id": {
+      const catalog: typeof import("./messages/id/source") = require("./messages/id/source");
+      return catalog.source;
+    }
     case "it": {
       const catalog: typeof import("./messages/it/source") = require("./messages/it/source");
       return catalog.source;
@@ -60,6 +64,10 @@ export function sourceTranslation(locale: TranslatedLocale): PartialTranslation<
     }
     case "tr": {
       const catalog: typeof import("./messages/tr/source") = require("./messages/tr/source");
+      return catalog.source;
+    }
+    case "uz": {
+      const catalog: typeof import("./messages/uz/source") = require("./messages/uz/source");
       return catalog.source;
     }
     case "zh": {

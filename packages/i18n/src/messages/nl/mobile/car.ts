@@ -37,9 +37,18 @@ export const messages = {
   "mobile.car.voice.reading": "Voorlezen",
   "mobile.car.voice.sending": "Versturen",
   "mobile.car.voice.unavailable": "Spraakgesprekken zijn niet ingesteld in OpenBot.",
+  "mobile.car.voice.needsUnlock":
+    "OpenBot kan je spraakinstellingen nog niet lezen. Ontgrendel je telefoon en probeer het opnieuw.",
+  "mobile.car.voice.needsUnlockShort": "Ontgrendel je telefoon en probeer het opnieuw",
   "mobile.car.voice.needsVoiceMatch":
-    "Om in de auto te praten, zet je {setting} aan op je telefoon via Instellingen > {section} > {page}.",
-  "mobile.car.voice.needsVoiceMatchShort": "Zet {setting} aan op je telefoon",
+    "Om in de auto te praten, zet je {setting} aan in OpenBot op je telefoon: tik onder in de zijbalk op je naam en dan op {section} > {page}.",
+  "mobile.car.voice.needsVoiceMatchShort": "Zet {setting} aan in OpenBot op je telefoon: tik in de zijbalk op je naam",
+  "mobile.car.voice.needsReplyVoice":
+    "Kies een antwoordstem in OpenBot op je telefoon: Instellingen > {section} > {setting}.",
+  "mobile.car.voice.needsReplyVoiceShort": "Kies een antwoordstem in OpenBot op je telefoon",
+  "mobile.car.voice.needsVoiceModel":
+    "Download Supertonic 3 in OpenBot op je telefoon: Instellingen > {section} > {setting}.",
+  "mobile.car.voice.needsVoiceModelShort": "Download Supertonic 3 in OpenBot op je telefoon",
   "mobile.car.voice.ok": "OK",
   "mobile.car.action.mute": "Dempen",
   "mobile.car.action.unmute": "Geluid aan",

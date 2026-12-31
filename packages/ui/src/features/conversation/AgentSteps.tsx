@@ -21,7 +21,7 @@ import {
 import { type TextValue, useText } from "../../text";
 import { prefersReducedMotion } from "../../utils";
 import { ActivityShine } from "./ActivityShine";
-import { useDuration } from "./RunGroup";
+import { useTurnDuration } from "./RunGroup";
 import { type TraceKeyboard, TraceWaterfallDialog } from "./TraceWaterfall";
 
 export type { AgentProgressStep, AgentStep, AgentStepsFacts } from "../../data";
@@ -49,7 +49,6 @@ const TOOL_ICON = {
   other: Puzzle,
 } as const;
 
-/** "Ran 2 commands, read 1 file", in the order the kinds first ran. */
 function toolsSummary(steps: readonly AgentProgressStep[], text: TextValue): string {
   const counts = new Map<ConversationTraceToolKind, number>();
   for (const step of steps) {
@@ -62,7 +61,6 @@ function toolsSummary(steps: readonly AgentProgressStep[], text: TextValue): str
   return failed > 0 ? `${line} · ${text.t("chat.steps.failed", { count: failed })}` : line;
 }
 
-/** One run of tool steps: a summary that opens to each step's command, file, query or tool. */
 function ToolGroup(props: { steps: readonly AgentProgressStep[]; newest: boolean }) {
   const text = useText();
   const [open, setOpen] = createSignal(false);
@@ -105,7 +103,6 @@ function ToolGroup(props: { steps: readonly AgentProgressStep[]; newest: boolean
   );
 }
 
-/** How tall the list grows before it scrolls, and before a live list glides to its newest step. */
 const STEPS_MAX_HEIGHT = 220;
 
 const MEMORY_ACTION_LABEL = {
@@ -118,7 +115,7 @@ const MEMORY_ACTION_LABEL = {
 export function AgentStepList(props: {
   steps: readonly AgentStep[];
   live: boolean;
-  id?: string;
+  id?: string | undefined;
   focus?: { id: string } | null | undefined;
 }) {
   const { t } = useText();
@@ -131,14 +128,6 @@ export function AgentStepList(props: {
     observer.observe(element);
     return () => observer.disconnect();
   });
-  createEffect(
-    () => props.focus,
-    (focus) => {
-      if (!focus) return;
-      const step = content?.querySelector(`[data-step-id="${CSS.escape(focus.id)}"]`);
-      step?.scrollIntoView({ block: "center", behavior: prefersReducedMotion() ? "auto" : "smooth" });
-    },
-  );
   const capped = () => contentHeight() > STEPS_MAX_HEIGHT;
   const scrolls = () => !props.live && capped();
   const offset = () => (props.live && capped() ? STEPS_MAX_HEIGHT - contentHeight() : 0);
@@ -216,7 +205,7 @@ function stepBody(step: AgentStep, newest: boolean, text: TextValue): JSX.Elemen
 }
 
 function FailedStep(props: { text: string; error: string | undefined; newest: boolean }) {
-  const { t } = useText();
+  const { t, sourceText } = useText();
   const outputId = createUniqueId();
   const [open, setOpen] = createSignal(false);
   const expanded = () => (open() ? "true" : "false");
@@ -243,7 +232,7 @@ function FailedStep(props: { text: string; error: string | undefined; newest: bo
       </Button>
       <Show when={open()}>
         <pre id={outputId} class="agent-step-error" dir="auto">
-          {props.error}
+          {sourceText(props.error ?? "")}
         </pre>
       </Show>
     </div>
@@ -299,88 +288,116 @@ export interface AgentStepsTrace {
   onSelectSpan?: (id: string) => void;
 }
 
-/**
- * The steps of a finished turn, above its answer: a closed summary row that opens the list, and in
- * the list a button that opens the trace when the turn has one. The row looks like the header of the
- * subagents above it. The "Show agent steps" setting opens the list at first.
- */
-export function AgentStepsDisclosure(props: {
-  steps: readonly AgentStep[];
-  defaultOpen: boolean;
-  trace?: AgentStepsTrace | undefined;
-  facts?: AgentStepsFacts | undefined;
-  list?: boolean | undefined;
-}) {
-  const text = useText();
-  const duration = useDuration();
-  const turnTime = (ms: number) => duration(Math.round(ms / 1_000) * 1_000);
-  const panelId = createUniqueId();
+export interface AgentStepsControl {
+  open: () => boolean;
+  setOpen: (open: boolean) => void;
+  openedByReader: () => boolean;
+  traceUsed: () => boolean;
+  traceOpenedAt: () => number | null;
+  openTrace: () => void;
+  closeTrace: () => void;
+}
+
+export function createAgentStepsControl(defaultOpen: () => boolean): AgentStepsControl {
   const [choice, setChoice] = createSignal<boolean>();
   const [traceOpenedAt, setTraceOpenedAt] = createSignal<number | null>(null);
   const [traceUsed, setTraceUsed] = createSignal(false);
-  const open = () => props.list !== false && (choice() ?? props.defaultOpen);
-  const traceOnly = () => props.list === false && props.trace !== undefined;
+  return {
+    open: () => choice() ?? defaultOpen(),
+    setOpen: (open) => setChoice(open),
+    openedByReader: () => choice() === true,
+    traceUsed,
+    traceOpenedAt,
+    openTrace: () => {
+      setTraceUsed(true);
+      setTraceOpenedAt(Date.now());
+    },
+    closeTrace: () => setTraceOpenedAt(null),
+  };
+}
+
+async function openingSettled(panel: HTMLElement): Promise<void> {
+  await Promise.allSettled(panel.getAnimations().map(({ finished }) => finished));
+}
+
+function centerStep(panel: HTMLElement, id: string): void {
+  const step = panel.querySelector(`[data-step-id="${CSS.escape(id)}"]`);
+  const viewport = step?.closest(".agent-steps-viewport");
+  if (!step || !viewport) return;
+  const { top, height } = step.getBoundingClientRect();
+  const offset = top - viewport.getBoundingClientRect().top - (viewport.clientHeight - height) / 2;
+  viewport.scrollBy({ top: offset, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+}
+
+function AgentStepsTotal(props: { steps: readonly AgentStep[]; durationMs: number }) {
+  const text = useText();
+  const turnTime = useTurnDuration();
+  return (
+    <div class="agent-steps-total">
+      <span class="agent-steps-duration">
+        {text.t("chat.trace.duration")} {turnTime(props.durationMs)}
+      </span>
+      <span aria-hidden="true">·</span>
+      <span class="agent-steps-summary">{stepsSummary(props.steps, text)}</span>
+    </div>
+  );
+}
+
+export function MessageAgentSteps(props: {
+  steps: readonly AgentStep[];
+  control: AgentStepsControl;
+  list: boolean;
+  onReveal?: ((steps: HTMLElement) => void) | undefined;
+  trace?: AgentStepsTrace | undefined;
+  facts?: AgentStepsFacts | undefined;
+  panelId?: string | undefined;
+}) {
   const [focus, setFocus] = createSignal<{ id: string } | null>(null);
+  let panel: HTMLDivElement | undefined;
+  const finishedFacts = () => (props.facts?.closesTurn ? props.facts : undefined);
+  const openedByReader = createMemo(() => props.list && props.control.openedByReader());
+  createEffect(
+    () => ({ opened: openedByReader(), focus: focus() }),
+    ({ opened, focus }) => {
+      const shown = panel;
+      if (!opened || !shown) return;
+      void openingSettled(shown).then(() => {
+        if (!shown.isConnected) return;
+        props.onReveal?.(shown);
+        if (focus) centerStep(shown, focus.id);
+      });
+    },
+  );
   const isStep = (id: string) => props.steps.some((step) => step.id === id);
-  const canSelectSpan = (id: string) =>
-    (props.list !== false && isStep(id)) || (props.trace?.canSelectSpan?.(id) ?? false);
+  const canSelectSpan = (id: string) => (props.list && isStep(id)) || (props.trace?.canSelectSpan?.(id) ?? false);
   const selectSpan = (id: string) => {
-    setTraceOpenedAt(null);
+    props.control.closeTrace();
     if (!isStep(id)) {
       props.trace?.onSelectSpan?.(id);
       return;
     }
-    setChoice(true);
+    props.control.setOpen(true);
     setFocus({ id });
   };
-  /** Fork: the row opens the list, so the tool steps show; the trace opens from a button in the list. */
-  const openTrace = () => {
-    setTraceUsed(true);
-    setTraceOpenedAt(Date.now());
-  };
-  const activate = () => {
-    if (traceOnly()) {
-      openTrace();
-      return;
-    }
-    setFocus(null);
-    setChoice(!open());
-  };
+  createEffect(
+    () => props.control.open(),
+    (open) => {
+      if (!open) setFocus(null);
+    },
+  );
   return (
-    <div class="agent-steps" data-open={open() ? "" : undefined}>
-      <Button
-        type="button"
-        variant="ghost"
-        class="agent-steps-header"
-        aria-expanded={traceOnly() ? undefined : open() ? "true" : "false"}
-        aria-controls={open() ? panelId : undefined}
-        aria-haspopup={traceOnly() ? "dialog" : undefined}
-        onClick={activate}
-      >
-        <span class="agent-steps-summary">{stepsSummary(props.steps, text)}</span>
-        <Show when={props.facts}>
-          {(facts) => (
-            <>
-              <Show when={facts().failed > 0}>
-                <Badge class="agent-steps-failed">{text.t("chat.steps.failed", { count: facts().failed })}</Badge>
-              </Show>
-              <span class="agent-steps-duration">{turnTime(facts().durationMs)}</span>
-            </>
-          )}
-        </Show>
-        <ChevronRight class="agent-steps-chevron" aria-hidden="true" />
-      </Button>
-      <Show when={traceUsed() && props.trace}>
+    <>
+      <Show when={props.control.traceUsed() && props.trace}>
         {(trace) => {
           const spans = createMemo(() => trace().spans());
           return (
             <TraceWaterfallDialog
-              open={traceOpenedAt() !== null}
+              open={props.control.traceOpenedAt() !== null}
               onOpenChange={(next) => {
-                if (!next) setTraceOpenedAt(null);
+                if (!next) props.control.closeTrace();
               }}
               spans={spans()}
-              now={traceOpenedAt() ?? 0}
+              now={props.control.traceOpenedAt() ?? 0}
               keyboard={trace().keyboard}
               canSelectSpan={canSelectSpan}
               onSelectSpan={selectSpan}
@@ -388,16 +405,77 @@ export function AgentStepsDisclosure(props: {
           );
         }}
       </Show>
-      <Show when={open()}>
-        <div class="agent-steps-panel">
-          <AgentStepList id={panelId} steps={props.steps} live={false} focus={focus()} />
-          <Show when={props.trace}>
-            <Button type="button" variant="ghost" size="sm" class="agent-steps-trace" onClick={openTrace}>
-              {text.t("chat.steps.openTrace")}
-            </Button>
+      <Show when={props.list && props.control.open()}>
+        <div class="agent-steps-panel" ref={panel}>
+          <Show when={finishedFacts()}>
+            {(facts) => <AgentStepsTotal steps={props.steps} durationMs={facts().durationMs} />}
           </Show>
+          <AgentStepList id={props.panelId} steps={props.steps} live={false} focus={focus()} />
         </div>
       </Show>
+    </>
+  );
+}
+
+export function AgentStepsDisclosure(props: {
+  steps: readonly AgentStep[];
+  defaultOpen: boolean;
+  onReveal?: ((steps: HTMLElement) => void) | undefined;
+  trace?: AgentStepsTrace | undefined;
+  facts?: AgentStepsFacts | undefined;
+}) {
+  const text = useText();
+  const turnTime = useTurnDuration();
+  const panelId = createUniqueId();
+  const control = createAgentStepsControl(() => props.defaultOpen);
+  let disclosure: HTMLDivElement | undefined;
+  const reveal = () => {
+    if (disclosure) props.onReveal?.(disclosure);
+  };
+  return (
+    <div ref={disclosure} class="agent-steps" data-open={control.open() ? "" : undefined}>
+      <div class="agent-steps-bar">
+        <Button
+          type="button"
+          variant="ghost"
+          class="agent-steps-header"
+          aria-expanded={control.open() ? "true" : "false"}
+          aria-controls={control.open() ? panelId : undefined}
+          onClick={() => control.setOpen(!control.open())}
+        >
+          <span class="agent-steps-summary">{stepsSummary(props.steps, text)}</span>
+          <Show when={props.facts}>
+            {(facts) => (
+              <>
+                <Show when={facts().failed > 0}>
+                  <Badge class="agent-steps-failed">{text.t("chat.steps.failed", { count: facts().failed })}</Badge>
+                </Show>
+                <span class="agent-steps-duration">{turnTime(facts().durationMs)}</span>
+              </>
+            )}
+          </Show>
+          <ChevronRight class="agent-steps-chevron" aria-hidden="true" />
+        </Button>
+        <Show when={props.trace}>
+          <Button
+            type="button"
+            variant="ghost"
+            class="agent-steps-trace"
+            aria-haspopup="dialog"
+            onClick={control.openTrace}
+          >
+            {text.t("chat.trace.title")}
+          </Button>
+        </Show>
+      </div>
+      <MessageAgentSteps
+        steps={props.steps}
+        control={control}
+        list
+        onReveal={reveal}
+        trace={props.trace}
+        panelId={panelId}
+      />
     </div>
   );
 }

@@ -10,7 +10,7 @@ import {
 import type { TeamProtocolV2Json } from "@openbot/contracts/team-protocol/v2";
 import { encodeLiveActivityBytes } from "@openbot/team-client/live-activity-seal";
 import { pushNotificationKeys } from "@openbot/team-client/push-notification-seal";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { mobileAnalytics } from "@/features/analytics/mobile-analytics";
 import { useLiveActivityHost } from "@/features/live-activity/model/live-activity-host";
 import { liveActivityHostKeys, loadLiveActivitySecret } from "@/features/live-activity/model/live-activity-keys";
@@ -42,7 +42,8 @@ interface PushNotificationsInput {
   post(serverId: string, path: string, body: TeamProtocolV2Json): Promise<unknown>;
   supportsPush(serverId: string): boolean;
   supportsThreads(serverId: string): boolean;
-  onPushPreviews?(previews: readonly PushNotificationPreview[]): void;
+  supportsRules(serverId: string): boolean;
+  onPushPreviews(previews: readonly PushNotificationPreview[]): void;
 }
 
 const RETRY_MS = 30_000;
@@ -95,6 +96,7 @@ export function usePushNotifications({
   post,
   supportsPush,
   supportsThreads,
+  supportsRules,
   onPushPreviews,
 }: PushNotificationsInput): void {
   const preference = usePushNotificationPreference();
@@ -105,11 +107,15 @@ export function usePushNotifications({
   const unreadable = useText().t("mobile.app.notification.unreadable");
   const [token, setToken] = useState<string | null>(null);
   const [secret, setSecret] = useState<Uint8Array | null>(null);
-  const registered = useRef(new Map<string, { key: string; removed: boolean; threads: boolean | null }>());
+  const registered = useRef(new Map<string, { key: string; threads: boolean | null }>());
   const postRef = useRef(post);
   postRef.current = post;
-  const onPushPreviewsRef = useRef(onPushPreviews);
-  onPushPreviewsRef.current = onPushPreviews;
+  const readInbox = useEffectEvent((key: Uint8Array) => {
+    try {
+      const replies = drainPushNotificationInbox(key);
+      if (replies.length > 0) onPushPreviews(replies);
+    } catch {}
+  });
   const queues = useRef(new Map<string, Promise<void>>());
   const enqueue = useCallback((serverId: string, run: () => Promise<void>) => {
     queues.current.set(
@@ -141,11 +147,7 @@ export function usePushNotifications({
   }, [foreground]);
 
   useEffect(() => {
-    if (!native || isAndroid || !foreground || !secret) return;
-    try {
-      const previews = drainPushNotificationInbox(secret);
-      if (previews.length) onPushPreviewsRef.current?.(previews);
-    } catch {}
+    if (foreground && native && !isAndroid && secret) readInbox(secret);
   }, [foreground, secret]);
 
   useEffect(() => {
@@ -214,14 +216,16 @@ export function usePushNotifications({
       if (!supportsPush(server.id)) continue;
       const setting = effectiveServerNotificationSetting(preference, synced[server.id], server.id);
       const muted = mutedUntil(setting, now);
+      const hostAppliesRules = supportsRules(server.id) && synced[server.id]?.server != null;
+      const level = setting.level === "nothing" ? (hostAppliesRules ? "needs-me" : null) : setting.level;
       let registration: PushNotificationRegistration | AndroidPushNotificationRegistration | null = null;
-      if ((deliverable || activitySound) && setting.level !== "nothing" && muted !== Number.POSITIVE_INFINITY) {
+      if ((deliverable || activitySound) && level !== null && muted !== Number.POSITIVE_INFINITY) {
         const common = {
           serverId: server.id,
           secret: encodeLiveActivityBytes(liveActivityHostKeys(secret, server.id).secret),
           locale: currentLocale(),
           away: !foreground,
-          level: setting.level,
+          level,
           mutedUntil: muted === null ? null : Math.ceil(muted / 1_000),
           preview: preference.preview,
           sound: registeredSound(preference),
@@ -245,7 +249,7 @@ export function usePushNotifications({
       const sendRegistration = last?.key !== key;
       const replies = threads !== null && last?.threads !== threads ? threads : null;
       if (!sendRegistration && replies === null) continue;
-      registered.current.set(server.id, { key, removed: registration === null, threads });
+      registered.current.set(server.id, { key, threads });
       const serverId = server.id;
       enqueue(serverId, async () => {
         try {
@@ -289,22 +293,23 @@ export function usePushNotifications({
     activityHost,
     supportsPush,
     supportsThreads,
+    supportsRules,
     enqueue,
     attempt,
   ]);
 
-  useEffect(() => {
-    const sent = registered.current;
-    return () => {
+  useEffect(
+    () => () => {
       if (retry.current) clearTimeout(retry.current);
       retry.current = null;
-      for (const [serverId, { removed }] of sent) {
-        if (!removed) void postRef.current(serverId, ROUTES.remove, {}).catch(() => undefined);
-      }
-      sent.clear();
-      try {
-        native?.removeKeys();
-      } catch {}
-    };
-  }, []);
+      registered.current.clear();
+    },
+    [],
+  );
+}
+
+export function resetPushNotifications(): void {
+  try {
+    native?.removeKeys();
+  } catch {}
 }

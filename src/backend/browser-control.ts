@@ -6,13 +6,12 @@ export function controlSessionId(threadId: string, turnId: string): string {
 }
 
 export function browserControlAction(call: BrowserToolCall): BrowserControlAction {
+  if (call.tool === "fill_fields" || call.tool === "type" || call.tool === "upload_files") return "type";
   switch (call.tool) {
     case "open":
       return "open";
     case "list_tabs":
       return "list-tabs";
-    case "snapshot":
-      return "snapshot";
     case "screenshot":
       return "screenshot";
     case "close_tab":
@@ -28,9 +27,6 @@ export function browserControlAction(call: BrowserToolCall): BrowserControlActio
       return "open";
     case "click":
       return "click";
-    case "type":
-    case "fill_fields":
-      return "type";
     case "press":
       return "key";
     case "hover":
@@ -43,14 +39,6 @@ export function browserControlAction(call: BrowserToolCall): BrowserControlActio
       return "click";
     case "drag":
       return "click";
-    case "upload_files":
-      return "type";
-    case "wait_for":
-      return "snapshot";
-    case "evaluate":
-      return "snapshot";
-    case "set_environment":
-      return "snapshot";
     case "recording_start":
       return "screenshot";
     case "recording_stop":

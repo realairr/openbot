@@ -26,6 +26,7 @@ import {
   type SupportedAvatarSilhouetteId,
 } from "../../bloub-avatar";
 import { ProviderModelPicker } from "../../components/ProviderModelPicker";
+import { createRecentInput, type RecentInputEvent } from "../../recent-input";
 import { currentText, useText } from "../../text";
 import { prefersReducedMotion } from "../../utils";
 import { AgentAvatar } from "./AgentAvatar";
@@ -59,8 +60,16 @@ export interface FirstAgentSuggestion {
   animationOffset: number;
 }
 
+export type FirstAgentHost = { kind: "server"; name: string } | { kind: "thisComputer" } | { kind: "thisMac" };
+
+const HOST_LABEL_KEY = {
+  thisComputer: "agent.setup.runsOnThisComputer",
+  thisMac: "agent.setup.runsOnThisMac",
+} as const satisfies Record<Exclude<FirstAgentHost["kind"], "server">, AppTextKey>;
+
 export interface FirstAgentSetupProps {
   value: FirstAgentDraft;
+  host?: FirstAgentHost | undefined;
   suggestions: FirstAgentSuggestion[];
   /** Fork: `chat` asks only for a model and a first message. */
   mode?: "first" | "additional" | "chat";
@@ -189,9 +198,28 @@ function matchesSuggestion(draft: FirstAgentDraft, suggestion: FirstAgentSuggest
   );
 }
 
+const PAGE_INPUT_EVENTS: readonly RecentInputEvent[] = [
+  "pointerover",
+  "pointermove",
+  "pointerdown",
+  "keydown",
+  "wheel",
+  "scroll",
+  "focusin",
+  "focusout",
+];
+
 export function FirstAgentSetup(props: FirstAgentSetupProps) {
   const { t, sourceText } = useText();
 
+  let panel: HTMLElement | undefined;
+  const pageInUse = createRecentInput({
+    area: () => panel,
+    events: PAGE_INPUT_EVENTS,
+    inUseAtStart: true,
+    inputOutsideAreaStops: false,
+  });
+  const motionPaused = () => !pageInUse();
   let suggestionList: HTMLUListElement | undefined;
   let activeSuggestionPointer: number | null = null;
   let suggestionDragStartX = 0;
@@ -208,6 +236,8 @@ export function FirstAgentSetup(props: FirstAgentSetupProps) {
   const chat = () => props.mode === "chat";
   const purposeTooLong = () =>
     instructionsTooLong(props.value.purpose, chat() ? INPUT_LIMITS.messageText : INPUT_LIMITS.agentDescription);
+  const hostLabel = (host: FirstAgentHost) =>
+    host.kind === "server" ? t("agent.setup.runsOn", { name: host.name }) : t(HOST_LABEL_KEY[host.kind]);
   const canSubmit = () =>
     Boolean((chat() ? props.value.purpose : props.value.name).trim()) && !purposeTooLong() && !props.submitting;
   const displayName = () => props.value.name.trim() || t("agent.setup.nameFallback");
@@ -391,21 +421,19 @@ export function FirstAgentSetup(props: FirstAgentSetupProps) {
 
   return (
     <main
+      ref={panel}
       class={`conversation-panel first-agent-setup-panel${chat() ? " first-agent-chat-start" : ""}`}
       aria-labelledby="first-agent-setup-title"
     >
       <header class="window-drag first-agent-setup-header">
-        <div
-          class="first-agent-header-identity"
-          data-avatar-seed={props.value.avatarSeed}
-          data-avatar-hue={props.value.avatarHue ?? "automatic"}
-        >
+        <div class="first-agent-header-identity">
           <Show when={!chat()}>
             <AgentAvatar
               seed={props.value.avatarSeed}
               hue={props.value.avatarHue}
               color={props.value.avatarColor ?? null}
               motion="idle"
+              paused={motionPaused()}
             />
             <h1 aria-live="polite">{displayName()}</h1>
           </Show>
@@ -441,17 +469,14 @@ export function FirstAgentSetup(props: FirstAgentSetupProps) {
           </h2>
 
           <Show when={!chat()}>
-            <div
-              class="first-agent-live-avatar"
-              data-avatar-seed={props.value.avatarSeed}
-              data-avatar-hue={props.value.avatarHue ?? "automatic"}
-            >
+            <div class="first-agent-live-avatar">
               <AgentAvatar
                 seed={props.value.avatarSeed}
                 hue={props.value.avatarHue}
                 color={props.value.avatarColor ?? null}
                 motion="idle"
                 animationOffset={0.4}
+                paused={motionPaused()}
               />
             </div>
 
@@ -516,6 +541,7 @@ export function FirstAgentSetup(props: FirstAgentSetupProps) {
                         motion="idle"
                         animationOffset={index() * 0.16}
                         eyeScale={FACE_CHOICE_EYE_SCALE}
+                        paused={motionPaused()}
                       />
                     </Button>
                   )}
@@ -699,6 +725,7 @@ export function FirstAgentSetup(props: FirstAgentSetupProps) {
               </Button>
             </div>
           </Show>
+          <Show when={props.host}>{(host) => <p class="first-agent-host">{hostLabel(host())}</p>}</Show>
         </form>
 
         <Show when={!chat()}>
@@ -723,7 +750,6 @@ export function FirstAgentSetup(props: FirstAgentSetupProps) {
                         variant="ghost"
                         type="button"
                         class="first-agent-suggestion-card"
-                        data-animation-offset={suggestion.animationOffset}
                         aria-label={t("agent.setup.suggestion.label", {
                           name: t(suggestion.nameKey),
                           description: t(suggestion.descriptionKey),
@@ -740,6 +766,7 @@ export function FirstAgentSetup(props: FirstAgentSetupProps) {
                           hue={suggestion.avatarHue}
                           motion="always"
                           animationOffset={suggestion.animationOffset}
+                          paused={motionPaused()}
                         />
                         <span>
                           <strong>{t(suggestion.nameKey)}</strong>

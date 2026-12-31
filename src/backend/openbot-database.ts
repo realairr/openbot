@@ -22,8 +22,9 @@ import {
   type ConversationPageOptions,
   ConversationQueries,
 } from "./database/conversation-queries";
-import { ConversationWriter } from "./database/conversation-writer";
+import { ConversationWriter, cloneConversationSnapshot } from "./database/conversation-writer";
 import { DatabaseCore, type DatabaseCoreOptions, type OrchestrationEventInput } from "./database/database-core";
+import { type DeletedEventCursor, scrubDeletedEventBatch } from "./database/deleted-event-scrub";
 import {
   deletedThreadMessageIds,
   latestThreadMessageDeletion,
@@ -34,6 +35,7 @@ import {
   HostedSiteEventLog,
   type PendingHostedSiteTerminalEvent,
 } from "./database/hosted-site-event-log";
+import { type FindDamagedIndexes, IndexRepair } from "./database/index-repair";
 import {
   MailboxProjection,
   type MailboxProjectionChanges,
@@ -51,23 +53,28 @@ import {
 import {
   type ProviderHistoryCompactionBatch,
   type ProviderHistoryImportState,
+  type ProviderHistoryItemCursor,
   type ProviderHistorySessionInput,
   type ProviderHistoryStagedItem,
-  type ProviderHistoryStagedTurn,
   type ProviderHistoryStagedTurnPage,
   type ProviderHistoryStageResult,
   ProviderHistoryStore,
   type ProviderHistoryTurnCursor,
+  type RetiredProviderHistory,
 } from "./database/provider-history-store";
 import { type ProviderSession, ProviderSessions } from "./database/provider-sessions";
 import {
-  pruneDatabaseRetention,
   pruneDatabaseRetentionBatch,
   type RetentionPruneBatch,
   type RetentionPruneCursor,
-  type RetentionPruneResult,
 } from "./database/retention-pruner";
 import { withTransaction } from "./database/sqlite-transaction";
+import { storedMessageId, withStoredIds } from "./database/stored-message-ids";
+import {
+  activeThreadContextUsage,
+  type StoredContextUsage,
+  saveThreadContextUsage,
+} from "./database/thread-context-usage";
 import { ThreadEventCompaction, type ThreadEventCompactionBatch } from "./database/thread-event-compaction";
 import {
   agentThreadFileHistory,
@@ -79,36 +86,22 @@ import {
 import { ThreadReplay } from "./database/thread-replay";
 import { type StoredThreadSummary, ThreadSummaries } from "./database/thread-summaries";
 
-export type { OrchestrationEventInput } from "./database/database-core";
-export type {
-  ActiveHostedSiteConversationEvent,
-  PendingHostedSiteTerminalEvent,
-} from "./database/hosted-site-event-log";
-export type {
-  ProviderHistoryCompactionBatch,
-  ProviderHistoryImportState,
-  ProviderHistorySessionInput,
-  ProviderHistoryStagedItem,
-  ProviderHistoryStagedTurn,
-  ProviderHistoryStagedTurnPage,
-  ProviderHistoryStageResult,
-  ProviderHistoryTurnCursor,
-} from "./database/provider-history-store";
+export type { PendingHostedSiteTerminalEvent } from "./database/hosted-site-event-log";
+export type { ProviderHistoryCompactionBatch } from "./database/provider-history-store";
 
 import { keepNewMessagesAfterStored } from "./database/thread-message-order";
 
 import { perfTimed } from "./perf-probe-hooks";
+import { shortMessageId } from "./short-message-id";
 
 export type { ProviderSession } from "./database/provider-sessions";
-export type { ThreadEventCompactionBatch } from "./database/thread-event-compaction";
-export type { StoredThreadSummary } from "./database/thread-summaries";
 
 export interface StreamingMessageWrite {
   snapshot: ConversationSnapshot;
   messageId: string;
   eventType: string;
   detail?: unknown;
-  commandId?: string;
+  timestampsNormalized?: boolean;
 }
 
 export type StreamingMessageResult = { revision: number } | { error: unknown };
@@ -127,12 +120,16 @@ export class OpenBotDatabase {
   readonly #providerHistory: ProviderHistoryStore;
   readonly #summaries: ThreadSummaries;
   readonly #threadEvents: ThreadEventCompaction;
+  readonly #indexRepair: IndexRepair;
 
   constructor(
     readonly userDataPath: string,
     checkIntegrity?: DatabaseCoreOptions["checkIntegrity"],
+    findDamagedIndexes?: FindDamagedIndexes,
+    readAhead?: DatabaseCoreOptions["readAhead"],
   ) {
-    this.#core = new DatabaseCore({ userDataPath, checkIntegrity });
+    this.#core = new DatabaseCore({ userDataPath, checkIntegrity, readAhead });
+    this.#indexRepair = new IndexRepair({ core: this.#core, findDamagedIndexes });
     this.usage = new AgentUsage(this.#core);
     this.#conversations = new ConversationQueries({ core: this.#core });
     this.#roster = new AgentRoster({ core: this.#core });
@@ -159,6 +156,10 @@ export class OpenBotDatabase {
     this.#core.close();
   }
 
+  repairIndexesOnce() {
+    return this.#indexRepair.repairOnce();
+  }
+
   get connection(): DatabaseSync {
     return this.#core.connection;
   }
@@ -169,6 +170,10 @@ export class OpenBotDatabase {
     project: (db: DatabaseSync, sequences: number[]) => T,
   ): T {
     return this.#core.dispatch(commandId, events, project);
+  }
+
+  deleteEventsAndReceipt(commandId: string): void {
+    this.#core.deleteEventsAndReceipt(commandId);
   }
 
   commandResult(commandId: string): unknown | undefined {
@@ -255,12 +260,20 @@ export class OpenBotDatabase {
     return this.#conversations.readActiveTurnId(agentId, threadId);
   }
 
+  readLastSessionTurnId(providerSessionId: string): string | null {
+    return this.#conversations.readLastSessionTurnId(providerSessionId);
+  }
+
   readLatestMessageTimes(notAfter: string): Map<string, number> {
     return this.#conversations.readLatestMessageTimes(notAfter);
   }
 
   readRunningTurnIds(): Map<string, string[]> {
     return this.#conversations.readRunningTurnIds();
+  }
+
+  readActiveThreadTurns(): Map<string, { agentId: string; activeTurnId: string }> {
+    return this.#conversations.readActiveThreadTurns();
   }
 
   readConversationRevision(agentId: string, threadId: string | null): number {
@@ -282,6 +295,12 @@ export class OpenBotDatabase {
     return this.#conversations.readConversationRuntime(agentId, threadId);
   }
 
+  readConversationRuntimes(
+    pairs: readonly { agentId: string; threadId: string }[],
+  ): Map<string, { activeTurnId: string | null; latestMessage: ConversationMessage | null }> {
+    return this.#conversations.readConversationRuntimes(pairs);
+  }
+
   readTurnMessagesOfItemType(
     agentId: string,
     threadId: string,
@@ -298,6 +317,14 @@ export class OpenBotDatabase {
 
   readTurnTrace(threadId: string, turnId: string) {
     return this.#agentHistory.turnTrace(threadId, turnId);
+  }
+
+  readHiddenTraceForPrompt(threadId: string, turnId: string, promptId: string) {
+    return this.#agentHistory.hiddenTraceForPrompt(threadId, turnId, promptId);
+  }
+
+  readTurnProgressNotes(threadId: string, turnId: string) {
+    return this.#agentHistory.turnProgressNotes(threadId, turnId);
   }
 
   findLastConversationMessage(
@@ -324,12 +351,16 @@ export class OpenBotDatabase {
     return this.#conversations.readConversationMessagesOfItemType(agentId, threadId, itemType);
   }
 
-  readConversationRecoveryMessages(
-    agentId: string,
-    threadId: string | null,
-    activeTurnId: string | null,
-  ): ConversationMessage[] {
-    return this.#conversations.readConversationRecoveryMessages(agentId, threadId, activeTurnId);
+  readLatestSkillSuggestions(agentId: string, limit: number): ConversationMessage[] {
+    return this.#conversations.readLatestSkillSuggestions(agentId, limit);
+  }
+
+  readAllConversationRecoveryMessages(): Map<string, { agentId: string; messages: ConversationMessage[] }> {
+    return this.#conversations.readAllConversationRecoveryMessages();
+  }
+
+  readConversationRecoveryMessages(agentId: string, threadId: string | null): ConversationMessage[] {
+    return this.#conversations.readConversationRecoveryMessages(agentId, threadId);
   }
 
   conversationCursorAt(threadId: string, messageId: string): string | null {
@@ -346,6 +377,10 @@ export class OpenBotDatabase {
 
   readLatestConversation(agentId: string, threadId: string | null, limit?: number): ConversationSnapshot {
     return this.#conversations.readLatestConversation(agentId, threadId, limit);
+  }
+
+  readConversationHeader(agentId: string, threadId: string | null) {
+    return this.#conversations.readConversationHeader(agentId, threadId);
   }
 
   readConversationMetadata(agentId: string, threadId: string | null, options: ConversationMarkerExclusions) {
@@ -423,15 +458,15 @@ export class OpenBotDatabase {
     snapshot: ConversationSnapshot,
     eventType: string,
     payload: unknown = {},
-    commandId = `conversation:${eventType}:${randomUUID()}`,
+    commandId?: string,
   ): ConversationSnapshot {
     return perfTimed("db.persistConversation", () =>
       this.#conversationWrites.persistConversation(snapshot, eventType, payload, commandId),
     );
   }
 
-  keepNewMessagesAfterStored(threadId: string, messages: readonly ConversationMessage[]): void {
-    keepNewMessagesAfterStored(this.connection, threadId, messages);
+  keepNewMessagesAfterStored(threadId: string, messages: ConversationMessage[]): boolean {
+    return keepNewMessagesAfterStored(this.connection, threadId, messages);
   }
 
   persistStreamingMessage(input: StreamingMessageWrite): number {
@@ -482,6 +517,8 @@ export class OpenBotDatabase {
     detail?: unknown;
     commandId?: string;
     deletedMessageIds?: readonly string[];
+    scrubEvents?: boolean;
+    timestampsNormalized?: boolean;
   }): number {
     return this.#conversationWrites.persistConversationChanges(input);
   }
@@ -495,7 +532,15 @@ export class OpenBotDatabase {
   }
 
   deletedConversationMessageIds(threadId: string): Set<string> {
-    return deletedThreadMessageIds(this.connection, threadId);
+    return new Set([...deletedThreadMessageIds(this.connection, threadId)].map(shortMessageId));
+  }
+
+  saveThreadContextUsage(threadId: string, externalSessionId: string, stored: StoredContextUsage | null): void {
+    saveThreadContextUsage(this.connection, threadId, externalSessionId, stored);
+  }
+
+  activeThreadContextUsage(): Map<string, StoredContextUsage> {
+    return activeThreadContextUsage(this.connection);
   }
 
   latestConversationMessageDeletion(threadId: string): string | null {
@@ -526,16 +571,20 @@ export class OpenBotDatabase {
     return pinnedThreadMessageCount(this.connection, threadId);
   }
 
+  storedMessageId(threadId: string, messageId: string): string {
+    return storedMessageId(this.connection, threadId, messageId);
+  }
+
   threadMessagePinner(threadId: string, messageId: string): MessagePinner | null {
-    return threadMessagePinner(this.connection, threadId, messageId);
+    return threadMessagePinner(this.connection, threadId, this.storedMessageId(threadId, messageId));
   }
 
   pinThreadMessage(threadId: string, messageId: string, pinnedAt: string, pinnedBy: MessagePinner): void {
-    pinThreadMessage(this.connection, threadId, messageId, pinnedAt, pinnedBy);
+    pinThreadMessage(this.connection, threadId, this.storedMessageId(threadId, messageId), pinnedAt, pinnedBy);
   }
 
   unpinThreadMessage(threadId: string, messageId: string): void {
-    unpinThreadMessage(this.connection, threadId, messageId);
+    unpinThreadMessage(this.connection, threadId, this.storedMessageId(threadId, messageId));
   }
 
   threadMessagesContaining(
@@ -553,9 +602,9 @@ export class OpenBotDatabase {
     message: ConversationMessage;
     eventType?: string;
     detail?: unknown;
-    commandId?: string;
   }): number {
-    return this.#conversationWrites.upsertProviderHistoryMessage(input);
+    const [message = input.message] = withStoredIds(this.connection, input.threadId, [input.message]);
+    return this.#conversationWrites.upsertProviderHistoryMessage({ ...input, message });
   }
 
   importProviderHistoryMessages(input: {
@@ -566,7 +615,6 @@ export class OpenBotDatabase {
     messages: readonly ConversationMessage[];
     throughItemIndex?: number;
     complete: boolean;
-    compact?: boolean;
     detail?: unknown;
   }): void {
     withTransaction(this.connection, () => {
@@ -582,28 +630,7 @@ export class OpenBotDatabase {
       if (input.throughItemIndex !== undefined) {
         this.#providerHistory.markItemsImportedThrough(input.sessionId, input.turnId, input.throughItemIndex);
       }
-      if (input.complete) {
-        this.#providerHistory.markTurnImported(input.sessionId, input.turnId);
-        if (input.compact) this.#providerHistory.compactImportedTurn(input.sessionId, input.turnId);
-      }
-    });
-  }
-
-  persistConversationAndMailbox(
-    snapshot: ConversationSnapshot,
-    eventType: string,
-    payload: unknown,
-    mailboxState: MailboxProjectionState,
-    mailboxEventType: string,
-  ): ConversationSnapshot {
-    return withTransaction(this.connection, () => {
-      this.replaceMailboxState(`mailbox:${mailboxEventType}:${randomUUID()}`, mailboxState, mailboxEventType);
-      return this.#conversationWrites.persistConversation(
-        snapshot,
-        eventType,
-        payload,
-        `conversation:${eventType}:${randomUUID()}`,
-      );
+      if (input.complete) this.#providerHistory.markTurnImported(input.sessionId, input.turnId);
     });
   }
 
@@ -623,7 +650,7 @@ export class OpenBotDatabase {
         mailboxChanges,
         mailboxEventType,
       );
-      if (!snapshot.threadId) return structuredClone(snapshot);
+      if (!snapshot.threadId) return cloneConversationSnapshot(snapshot);
       const revision = this.#conversationWrites.persistConversationChanges({
         agentId: snapshot.agentId,
         threadId: snapshot.threadId,
@@ -633,7 +660,9 @@ export class OpenBotDatabase {
         detail: payload,
         commandId: `conversation:${eventType}:${randomUUID()}`,
       });
-      return { ...structuredClone(snapshot), revision };
+      const next = { ...cloneConversationSnapshot(snapshot), revision };
+      this.keepNewMessagesAfterStored(snapshot.threadId, next.messages);
+      return next;
     });
   }
 
@@ -658,6 +687,13 @@ export class OpenBotDatabase {
     return this.#sessions.activeProviderSession(threadId, provider);
   }
 
+  activeProviderExternalSessionIds(threadIds: readonly string[]): {
+    byThreadProvider: Map<string, string>;
+    activeThreads: Set<string>;
+  } {
+    return this.#sessions.activeProviderExternalSessionIds(threadIds);
+  }
+
   threadHasEvent(threadId: string, eventType: string): boolean {
     return (
       this.connection
@@ -673,12 +709,20 @@ export class OpenBotDatabase {
     return this.#sessions.listProviderSessions(threadId);
   }
 
+  threadIdsNeedingHistoryBackfill(): Set<string> {
+    return this.#sessions.threadIdsNeedingHistoryBackfill();
+  }
+
   listProviderSessionIds(externalSessionId?: string): string[] {
     return this.#sessions.listProviderSessionIds(externalSessionId);
   }
 
   listExternalSessionIds(): string[] {
     return this.#sessions.listExternalSessionIds();
+  }
+
+  agentOwnedProviderSessions(agentId: string): Array<Pick<ProviderSession, "provider" | "externalSessionId">> {
+    return this.#sessions.agentOwnedProviderSessions(agentId);
   }
 
   activeProviderSessionThreads(agentId: string): string[] {
@@ -711,17 +755,12 @@ export class OpenBotDatabase {
   stageProviderHistoryFragment(input: {
     sessionId: string;
     fragment: import("./provider-history").ProviderHistoryFragment;
-    cursor?: unknown;
   }): ProviderHistoryStageResult {
     return this.#providerHistory.stageProviderHistoryFragment(input);
   }
 
   providerHistoryImport(sessionId: string): ProviderHistoryImportState | null {
     return this.#providerHistory.readImport(sessionId);
-  }
-
-  stagedProviderHistoryTurns(sessionId: string, limit = 50): ProviderHistoryStagedTurn[] {
-    return this.#providerHistory.readStagedTurns(sessionId, limit);
   }
 
   stagedProviderHistoryTurnPage(
@@ -736,13 +775,28 @@ export class OpenBotDatabase {
     turnId: string;
     afterIndex?: number;
     limit?: number;
-    pendingOnly?: boolean;
   }): ProviderHistoryStagedItem[] {
     return this.#providerHistory.readStagedItems(input);
   }
 
+  compactImportedProviderHistoryTurn(
+    sessionId: string,
+    turnId: string,
+    after?: ProviderHistoryItemCursor,
+  ): ProviderHistoryItemCursor | null {
+    return this.#providerHistory.compactImportedTurn(sessionId, turnId, after);
+  }
+
   compactImportedProviderHistory(afterRowId: number): ProviderHistoryCompactionBatch {
     return this.#providerHistory.compactImportedItems(afterRowId);
+  }
+
+  retiredProviderHistory(): RetiredProviderHistory[] {
+    return this.#providerHistory.retiredHistory();
+  }
+
+  deleteRetiredProviderHistory(sessionId: string, workStepsSaved: boolean): { rows: number; bytes: number } {
+    return this.#providerHistory.deleteRetiredItems(sessionId, workStepsSaved);
   }
 
   compactThreadEvents(): ThreadEventCompactionBatch {
@@ -753,16 +807,12 @@ export class OpenBotDatabase {
     this.#providerHistory.dropCompactedItems(sessionId, turnId);
   }
 
-  markProviderHistoryTurnImported(sessionId: string, turnId: string): void {
-    this.#providerHistory.markTurnImported(sessionId, turnId);
+  markProviderHistoryImportState(sessionId: string, state: ProviderHistoryImportState["state"]): void {
+    this.#providerHistory.markImportState(sessionId, state);
   }
 
-  markProviderHistoryImportState(
-    sessionId: string,
-    state: ProviderHistoryImportState["state"],
-    cursor?: unknown,
-  ): void {
-    this.#providerHistory.markImportState(sessionId, state, cursor);
+  closeDeletedProviderSessions(sessions: readonly ProviderSession[]): void {
+    this.#providerHistory.closeDeletedSessions(sessions);
   }
 
   saveThreadSummary(
@@ -787,9 +837,8 @@ export class OpenBotDatabase {
     state: MailboxProjectionState,
     eventType: string,
     fileDeletions: string[] = [],
-    rebaseHistory = false,
   ): boolean {
-    return this.#mailbox.replaceMailboxState(commandId, state, eventType, fileDeletions, rebaseHistory);
+    return this.#mailbox.replaceMailboxState(commandId, state, eventType, fileDeletions);
   }
 
   applyMailboxChanges(
@@ -818,12 +867,12 @@ export class OpenBotDatabase {
     return this.#mailbox.readMailboxState();
   }
 
-  pruneRetention(): RetentionPruneResult {
-    return pruneDatabaseRetention(this.#core);
-  }
-
   pruneRetentionBatch(cursor: RetentionPruneCursor): RetentionPruneBatch {
     return pruneDatabaseRetentionBatch(this.#core, cursor);
+  }
+
+  scrubDeletedEvents(cursor: DeletedEventCursor): DeletedEventCursor | null {
+    return scrubDeletedEventBatch(this.#core, cursor);
   }
 
   backfillMessageSearchBatch(batchSize?: number): number {

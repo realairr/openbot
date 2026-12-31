@@ -9,6 +9,7 @@ const PAGE_ROUTES = [
   "/_contact/es/contact",
   "/_contact/fr/contact",
   "/_contact/he/contact",
+  "/_contact/id/contact",
   "/_contact/it/contact",
   "/_contact/ja/contact",
   "/_contact/ko/contact",
@@ -18,6 +19,7 @@ const PAGE_ROUTES = [
   "/_contact/ru/contact",
   "/_contact/th/contact",
   "/_contact/tr/contact",
+  "/_contact/uz/contact",
   "/_contact/zh/contact",
 ] as const;
 

@@ -12,6 +12,8 @@ export const messages = {
   "computerUse.permission.accessibility.stillMissing":
     "Jeśli przełącznik jest już włączony, usuń OpenBot z Dostępności przyciskiem − i dodaj go ponownie.",
   "computerUse.permission.accessibility.pane": "Dostępność",
+  "computerUse.permission.accessibility.newName":
+    "W macOS 27 strona „Dostępność” nazywa się „Obejście ochrony systemowej i aplikacji”.",
   "computerUse.error.check": "OpenBot nie mógł sprawdzić Sterowania komputerem.",
   "computerUse.error.openSettings": "OpenBot nie mógł otworzyć Ustawień systemowych.",
   "computerUse.error.startDriver": "OpenBot nie mógł uruchomić sterownika Sterowania komputerem.",
@@ -20,6 +22,9 @@ export const messages = {
   "computerUse.unavailable.title": "Sterowanie komputerem nie jest jeszcze dostępne",
   "computerUse.permissions.title": "Uprawnienia systemowe",
   "computerUse.permissions.description": "Uprawnieniami zarządza macOS.",
+  "computerUse.browserProfileAccess.title": "Używaj zalogowanych profili przeglądarki",
+  "computerUse.browserProfileAccess.description":
+    "Wszyscy agenci z dostępem do tego komputera mogą korzystać ze zdalnego debugowania, aby uzyskać dostęp do Twoich kont w Chrome i innych obsługiwanych przeglądarkach. Zmiana ustawienia ponownie uruchamia funkcję obsługi komputera.",
   "computerUse.ready.title": "Sterowanie komputerem jest gotowe",
   "computerUse.ready.description":
     "OpenBot widzi aplikacje na tym komputerze i może ich używać. Ten system nie wymaga dodatkowych uprawnień.",
@@ -38,8 +43,14 @@ export const messages = {
   "computerUse.manageLabel": "Zarządzaj: {permission}",
   "computerUse.grantLabel": "Przyznaj: {permission}",
   "computerUse.help.title": "Włącz: {permission}",
+  "computerUse.help.macos27Title": "Zezwól {name}",
   "computerUse.help.enabled": "Włączono {permission}",
   "computerUse.help.enableApp": "Włącz przełącznik obok {name}.",
+  "computerUse.help.macos27Drag": "Przeciągnij {name} do „Obejście ochrony systemowej i aplikacji”.",
+  "computerUse.help.alreadyListed": "Już na liście?",
+  "computerUse.help.resetEntry": "Resetuj wpis",
+  "computerUse.help.resetDone": "Wpis wyczyszczony. Teraz przeciągnij {name} na listę.",
+  "computerUse.help.resetFailed": "OpenBot nie mógł zresetować wpisu uprawnienia.",
   "computerUse.help.ifMissing": "Jeśli aplikacji nie ma na liście, przeciągnij ją tam.",
   "computerUse.help.select": "Naciśnij {shortcut}, aby zaznaczyć obszar.",
   "computerUse.help.reopen": "Jeśli macOS o to poprosi, zamknij i ponownie otwórz {name}.",

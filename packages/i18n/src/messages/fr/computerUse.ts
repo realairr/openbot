@@ -12,6 +12,8 @@ export const messages = {
   "computerUse.permission.accessibility.stillMissing":
     "Si le bouton est déjà activé, retirez OpenBot d’Accessibilité avec −, puis ajoutez-le de nouveau.",
   "computerUse.permission.accessibility.pane": "Accessibilité",
+  "computerUse.permission.accessibility.newName":
+    "Sous macOS 27, « Accessibilité » s’appelle « Ignorer les protections du système et des apps ».",
   "computerUse.error.check": "OpenBot n’a pas pu vérifier Computer Use.",
   "computerUse.error.openSettings": "OpenBot n’a pas pu ouvrir Réglages Système.",
   "computerUse.error.startDriver": "OpenBot n’a pas pu démarrer le pilote de Computer Use.",
@@ -20,6 +22,9 @@ export const messages = {
   "computerUse.unavailable.title": "Computer Use n’est pas encore disponible",
   "computerUse.permissions.title": "Autorisations du système",
   "computerUse.permissions.description": "macOS gère les autorisations.",
+  "computerUse.browserProfileAccess.title": "Utiliser les profils de navigateur connectés",
+  "computerUse.browserProfileAccess.description":
+    "Tous les agents autorisés à utiliser cet ordinateur peuvent accéder à vos comptes dans Chrome et les autres navigateurs compatibles via le débogage à distance. Toute modification relance le contrôle de l’ordinateur.",
   "computerUse.ready.title": "Computer Use est prêt",
   "computerUse.ready.description":
     "OpenBot peut voir les apps de cet ordinateur et interagir avec elles. Ce système ne demande aucune autorisation supplémentaire.",
@@ -39,8 +44,14 @@ export const messages = {
   "computerUse.manageLabel": "Gérer {permission}",
   "computerUse.grantLabel": "Accorder {permission}",
   "computerUse.help.title": "Activer « {permission} »",
+  "computerUse.help.macos27Title": "Autoriser {name}",
   "computerUse.help.enabled": "Accès autorisé pour « {permission} »",
   "computerUse.help.enableApp": "Activez le bouton à côté de {name}.",
+  "computerUse.help.macos27Drag": "Faites glisser {name} dans « Ignorer les protections du système et des apps ».",
+  "computerUse.help.alreadyListed": "Déjà dans la liste ?",
+  "computerUse.help.resetEntry": "Réinitialiser",
+  "computerUse.help.resetDone": "Entrée effacée. Faites glisser {name} dans la liste.",
+  "computerUse.help.resetFailed": "OpenBot n’a pas pu réinitialiser l’entrée d’autorisation.",
   "computerUse.help.ifMissing": "Si l’app est absente, faites-la glisser dans la liste.",
   "computerUse.help.select": "Appuyez sur {shortcut} pour sélectionner une zone.",
   "computerUse.help.reopen": "Si macOS le demande, quittez et rouvrez {name}.",

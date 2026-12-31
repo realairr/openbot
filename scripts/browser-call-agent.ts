@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
@@ -7,7 +8,7 @@ import {
   type AgentTask,
   type ArchivedAgentTasksCursor,
   type ConversationMessage,
-  DEFAULT_VOICE_MODEL_ID,
+  DEFAULT_MEET_MODEL_ID,
   decodeMeetModelSettings,
   isAgentTasksSnapshot,
   isArchivedAgentTasksPage,
@@ -26,10 +27,12 @@ import {
   AGENT_MEET_CAPABILITY,
   AGENT_MEET_RECOVERY_CAPABILITY,
   readTeamHostCompatibility,
-  TEAM_CURRENT_CAPABILITIES,
+  type TeamCurrentCapability,
+  teamCapabilitiesForProtocol,
   teamCapabilityHeaders,
 } from "@openbot/contracts/team-protocol/current";
 import { teamHttpCodec } from "@openbot/contracts/team-protocol/http-codecs";
+import { SPOKEN_MESSAGE_ROUTES } from "@openbot/contracts/team-protocol/spoken-message-v1";
 import { TEAM_APP_VERSION_HEADER, TEAM_PROTOCOL_VERSION_HEADER } from "@openbot/contracts/team-protocol/v1";
 import { TEAM_PROTOCOL_V10 } from "@openbot/contracts/team-protocol/v10";
 import { sourceText, sourceTextValues } from "@openbot/i18n/source";
@@ -65,7 +68,7 @@ function testModels(root: string, unavailable = new Set<MeetModelId>()) {
       Effect.succeed(
         (
           [
-            DEFAULT_VOICE_MODEL_ID,
+            DEFAULT_MEET_MODEL_ID,
             "groq-whisper-large-v3-turbo",
             "whisper-turbo",
             "elevenlabs-scribe-v2-realtime",
@@ -140,6 +143,50 @@ export function checkMeetingWorkbook() {
   assert.match(data, /<v>45<\/v>/u);
 }
 
+async function meetTeamServer(folder: string, browser: BrowserHost, mailbox: MailboxStore, agents: AgentService) {
+  const team = new TeamStore(join(folder, "team.json"));
+  await runCauseEffect(team.initialize());
+  await runCauseEffect(team.configure("Meet Test", "owner", crypto.randomUUID()));
+  const server = new TeamApiServer({ store: team, agents, agentTasks: agents, browser, mailbox, appVersion: "0.43.0" });
+  return { team, server };
+}
+
+function postAsRole<Body>(
+  team: TeamStore,
+  address: string,
+  path: string,
+  role: "member" | "admin",
+  body: Body,
+  withoutCapability?: TeamCurrentCapability,
+) {
+  const session = team.openRemoteSession({
+    sessionId: crypto.randomUUID(),
+    membershipId: role,
+    userId: role,
+    role,
+  });
+  return fetch(address + path, {
+    method: "POST",
+    headers: {
+      ...teamHeaders(withoutCapability),
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${session.sessionToken}`,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+function teamHeaders(withoutCapability?: TeamCurrentCapability) {
+  return {
+    [TEAM_PROTOCOL_VERSION_HEADER]: String(TEAM_PROTOCOL_V10),
+    [TEAM_APP_VERSION_HEADER]: "0.43.0",
+    ...teamCapabilityHeaders(
+      TEAM_PROTOCOL_V10,
+      teamCapabilitiesForProtocol(TEAM_PROTOCOL_V10).filter((capability) => capability !== withoutCapability),
+    ),
+  };
+}
+
 async function checkRemoteArchive(
   root: string,
   browser: BrowserHost,
@@ -149,30 +196,11 @@ async function checkRemoteArchive(
   taskId: string,
   fileId: string,
 ) {
-  const team = new TeamStore(join(root, "team.json"));
-  await runCauseEffect(team.initialize());
-  await runCauseEffect(team.configure("Meet Test", "owner", crypto.randomUUID()));
-  const server = new TeamApiServer({ store: team, agents, agentTasks: agents, browser, mailbox, appVersion: "0.43.0" });
+  const { team, server } = await meetTeamServer(root, browser, mailbox, agents);
   try {
     const port = await runCauseEffect(server.start());
-    const session = team.openRemoteSession({
-      sessionId: crypto.randomUUID(),
-      membershipId: "admin",
-      userId: "admin",
-      role: "admin",
-    });
     const read = async (path: string, input: { before: ArchivedAgentTasksCursor | null } | { taskId: string }) => {
-      const response = await fetch(`http://127.0.0.1:${port}${path}`, {
-        method: "POST",
-        headers: {
-          [TEAM_PROTOCOL_VERSION_HEADER]: String(TEAM_PROTOCOL_V10),
-          [TEAM_APP_VERSION_HEADER]: "0.43.0",
-          ...teamCapabilityHeaders(TEAM_PROTOCOL_V10, TEAM_CURRENT_CAPABILITIES),
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.sessionToken}`,
-        },
-        body: JSON.stringify({ agentId, ...input }),
-      });
+      const response = await postAsRole(team, `http://127.0.0.1:${port}`, path, "admin", { agentId, ...input });
       assert.equal(response.status, 200, path);
       return response.json();
     };
@@ -238,7 +266,7 @@ export async function checkInterruptedCall(root: string, browser: BrowserHost) {
   const fileId = crypto.randomUUID();
   const reply = "I counted 287 lines.";
   const attachment = await runCauseEffect(
-    files.stageGeneratedBytes({
+    files.stageGenerated({
       bytes: Buffer.from(reply),
       name: "Notes.txt",
       mimeType: "text/plain",
@@ -304,7 +332,12 @@ export async function checkInterruptedCall(root: string, browser: BrowserHost) {
     store,
     mailbox,
     browser,
-    meet: { browser, models: testModels(root), transcribe: () => Effect.succeed("") },
+    meet: {
+      browser,
+      models: testModels(root),
+      transcribe: () => Effect.succeed(""),
+      hasSpeech: () => Effect.succeed(true),
+    },
     preferredProvider: "codex",
     offProviders: [...AGENT_PROVIDERS],
     promptSuggestions: () => false,
@@ -396,8 +429,8 @@ export async function checkInterruptedCall(root: string, browser: BrowserHost) {
     const input = { agentId: id, text: "/meet reconnect", replyToMessageId: call };
     await assert.rejects(runCauseEffect(service.sendQueuedMessage(input)), /cannot start a call/u);
     await assert.rejects(runCauseEffect(service.sendMessage({ ...input, taskId })), /cannot start a call/u);
-    await assert.rejects(runCauseEffect(service.sendMessage(input, undefined, undefined, true)));
-    await assert.rejects(runCauseEffect(service.sendMessage(input, undefined, undefined, false, false)));
+    await assert.rejects(runCauseEffect(service.sendMessage(input, undefined, undefined, "chrome")));
+    await assert.rejects(runCauseEffect(service.sendMessage(input, undefined, undefined, null, false)));
     await assert.rejects(runCauseEffect(service.sendMessage({ ...input, replyToMessageId: invite })));
     const resumed = await runCauseEffect(service.sendMessage(input));
     const start = all().find((message) => message.id === resumed.messageId);
@@ -466,7 +499,16 @@ export async function checkMeetDelivery(
       store,
       mailbox,
       browser,
-      ...(enabled ? { meet: { browser, models: testModels(root), transcribe: () => Effect.succeed("") } } : {}),
+      ...(enabled
+        ? {
+            meet: {
+              browser,
+              models: testModels(root),
+              transcribe: () => Effect.succeed(""),
+              hasSpeech: () => Effect.succeed(true),
+            },
+          }
+        : {}),
       preferredProvider: "codex",
       offProviders: AGENT_PROVIDERS.filter((provider) => provider !== "codex"),
       promptSuggestions: () => false,
@@ -495,44 +537,24 @@ export async function checkMeetDelivery(
     const meeting = threads.create({ agentId, title: "Call", origin: "agent", titleSource: "agent" });
     threads.rename(meeting.threadId, "Renamed");
     await delivered(await runCauseEffect(service.sendMessage({ agentId, text: link })), link);
+    const chat = await runCauseEffect(service.readConversation(agentId));
+    assert(chat.messages.some((item) => item.author === "assistant" && item.text === "Guest call guidance received."));
     await delivered(await runCauseEffect(service.sendQueuedMessage({ agentId, text })), text);
     await delivered(await runCauseEffect(service.sendMessage({ agentId, text, taskId: other.taskId })), text);
-    const team = new TeamStore(join(folder, "team.json"));
-    await runCauseEffect(team.initialize());
-    await runCauseEffect(team.configure("Meet Test", "owner", crypto.randomUUID()));
-    const server = new TeamApiServer({
-      store: team,
-      agents: service,
-      agentTasks: service,
-      browser,
-      mailbox,
-      appVersion: "0.43.0",
-    });
+    const { team, server } = await meetTeamServer(folder, browser, mailbox, service);
     try {
       const port = await runCauseEffect(server.start());
       for (const role of ["member", "admin"] as const) {
-        const session = team.openRemoteSession({
-          sessionId: crypto.randomUUID(),
-          membershipId: role,
-          userId: role,
-          role,
-        });
         const message = role === "member" ? link : "/meet";
         const path = TEAM_API_ROUTES.agent.messages(agentId);
-        const response = await fetch(`http://127.0.0.1:${port}${path}`, {
-          method: "POST",
-          headers: {
-            [TEAM_PROTOCOL_VERSION_HEADER]: String(TEAM_PROTOCOL_V10),
-            [TEAM_APP_VERSION_HEADER]: "0.43.0",
-            ...teamCapabilityHeaders(
-              TEAM_PROTOCOL_V10,
-              TEAM_CURRENT_CAPABILITIES.filter((cap) => cap !== AGENT_MEET_CAPABILITY),
-            ),
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${session.sessionToken}`,
-          },
-          body: JSON.stringify({ text: message, clientMessageId: crypto.randomUUID() }),
-        });
+        const response = await postAsRole(
+          team,
+          `http://127.0.0.1:${port}`,
+          path,
+          role,
+          { text: message, clientMessageId: crypto.randomUUID() },
+          AGENT_MEET_CAPABILITY,
+        );
         assert.equal(response.status, 202);
         const receipt = teamHttpCodec(TEAM_PROTOCOL_V10).decodeResponse(
           "POST",
@@ -674,6 +696,7 @@ export async function testTranscript(
           return transcribe(pcm.buffer);
         });
       },
+      hasSpeech: () => Effect.succeed(true),
     },
     preferredProvider: "codex",
     offProviders: AGENT_PROVIDERS.filter((provider) => !replies || provider !== "codex"),
@@ -751,8 +774,8 @@ export async function testTranscript(
       verifyModels: async (id) => {
         const settings = (input: MeetModelRequest) => runCauseEffect(agents.meetModelSettings(input));
         const first = await settings({ callId: id });
-        assert.equal(first.modelId, DEFAULT_VOICE_MODEL_ID);
-        assert.equal(first.defaultModelId, DEFAULT_VOICE_MODEL_ID);
+        assert.equal(first.modelId, DEFAULT_MEET_MODEL_ID);
+        assert.equal(first.defaultModelId, DEFAULT_MEET_MODEL_ID);
         assert(!first.available.includes("bark-3.0-plus") && !first.available.includes("groq-whisper-large-v3"));
         await assert.rejects(settings({ callId: id, modelId: "groq-whisper-large-v3" }));
         await assert.rejects(settings({ callId: crypto.randomUUID(), modelId: "whisper-turbo" }));
@@ -760,7 +783,7 @@ export async function testTranscript(
         const saved = testModels(root);
         await runCauseEffect(saved.load());
         assert.equal(saved.defaultModel(), "whisper-turbo");
-        assert.equal((await settings({ callId: id })).modelId, DEFAULT_VOICE_MODEL_ID);
+        assert.equal((await settings({ callId: id })).modelId, DEFAULT_MEET_MODEL_ID);
         const changed = await settings({ callId: id, modelId: "groq-whisper-large-v3-turbo" });
         assert.equal(changed.modelId, "groq-whisper-large-v3-turbo");
         assert.equal(calls().at(-1)?.modelId, changed.modelId);
@@ -926,57 +949,22 @@ export async function testTranscript(
         );
       },
       verifyRemote: async (id, fileId, liveModel) => {
-        const team = new TeamStore(join(root, "team.json"));
-        await runCauseEffect(team.initialize());
-        await runCauseEffect(team.configure("Meet Test", "owner", crypto.randomUUID()));
-        const server = new TeamApiServer({
-          store: team,
-          agents,
-          agentTasks: agents,
-          browser,
-          mailbox,
-          appVersion: "0.43.0",
-        });
+        const { team, server } = await meetTeamServer(root, browser, mailbox, agents);
         try {
           const port = await runCauseEffect(server.start());
           const address = `http://127.0.0.1:${port}`;
-          const headers = {
-            [TEAM_PROTOCOL_VERSION_HEADER]: String(TEAM_PROTOCOL_V10),
-            [TEAM_APP_VERSION_HEADER]: "0.43.0",
-            ...teamCapabilityHeaders(TEAM_PROTOCOL_V10, TEAM_CURRENT_CAPABILITIES),
-          };
           const { support } = await readTeamHostCompatibility(async () =>
-            (await fetch(address + TEAM_API_ROUTES.compatibility, { headers })).json(),
+            (await fetch(address + TEAM_API_ROUTES.compatibility, { headers: teamHeaders() })).json(),
           );
           assert(support.capabilities.includes(AGENT_MEET_CAPABILITY));
-          assert(!support.capabilities.some((capability: string) => capability === "agent-meet-work-v1"));
           assert(support.capabilities.includes(AGENT_MEET_RECOVERY_CAPABILITY));
           assert(support.capabilities.includes(AGENT_MEET_MODEL_CAPABILITY));
-          const modelRequest = (body: unknown, role: "member" | "admin" = "admin", enabled = true) => {
-            const session = team.openRemoteSession({
-              sessionId: crypto.randomUUID(),
-              membershipId: role,
-              userId: role,
-              role,
-            });
-            return fetch(address + MEET_MODEL_ROUTE, {
-              method: "POST",
-              headers: {
-                ...headers,
-                ...teamCapabilityHeaders(
-                  TEAM_PROTOCOL_V10,
-                  TEAM_CURRENT_CAPABILITIES.filter((cap) => enabled || cap !== AGENT_MEET_MODEL_CAPABILITY),
-                ),
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${session.sessionToken}`,
-              },
-              body: JSON.stringify(body),
-            });
-          };
+          const modelRequest = <Body>(body: Body, role: "member" | "admin" = "admin", enabled = true) =>
+            postAsRole(team, address, MEET_MODEL_ROUTE, role, body, enabled ? undefined : AGENT_MEET_MODEL_CAPABILITY);
           const initial = await modelRequest({ callId: null });
           assert.equal(initial.status, 200);
           const initialValue = decodeMeetModelSettings(await initial.json());
-          assert.equal(initialValue.modelId, DEFAULT_VOICE_MODEL_ID);
+          assert.equal(initialValue.modelId, DEFAULT_MEET_MODEL_ID);
           assert.equal((await modelRequest({ callId: null, modelId: "whisper-turbo" }, "member")).status, 403);
           assert(!(await modelRequest({ callId: null }, "admin", false)).ok);
           assert.equal((await modelRequest({ modelId: "whisper-turbo" })).status, 400);
@@ -988,13 +976,13 @@ export async function testTranscript(
             assert.equal((await modelRequest(change, "admin", false)).status, 400);
             assert.equal(
               decodeMeetModelSettings(await (await modelRequest({ callId: id })).json()).modelId,
-              DEFAULT_VOICE_MODEL_ID,
+              DEFAULT_MEET_MODEL_ID,
             );
             const updated = decodeMeetModelSettings(await (await modelRequest(change)).json());
             assert.equal(updated.modelId, change.modelId);
             assert.equal(calls().at(-1)?.modelId, change.modelId);
-            assert.equal(updated.defaultModelId, DEFAULT_VOICE_MODEL_ID);
-            assert.equal((await modelRequest({ callId: id, modelId: DEFAULT_VOICE_MODEL_ID })).status, 200);
+            assert.equal(updated.defaultModelId, DEFAULT_MEET_MODEL_ID);
+            assert.equal((await modelRequest({ callId: id, modelId: DEFAULT_MEET_MODEL_ID })).status, 200);
             return;
           }
           assert.equal((await modelRequest({ callId: null, modelId: "whisper-turbo" })).status, 200);
@@ -1002,29 +990,18 @@ export async function testTranscript(
             decodeMeetModelSettings(await (await modelRequest({ callId: null })).json()).modelId,
             "whisper-turbo",
           );
-          assert.equal((await modelRequest({ callId: null, modelId: DEFAULT_VOICE_MODEL_ID })).status, 200);
+          assert.equal((await modelRequest({ callId: null, modelId: DEFAULT_MEET_MODEL_ID })).status, 200);
           const liveTask = calls().at(-1)?.taskId;
           if (liveTask) {
             for (const enabled of [true, false]) {
-              const session = team.openRemoteSession({
-                sessionId: crypto.randomUUID(),
-                membershipId: "admin",
-                userId: "admin",
-                role: "admin",
-              });
-              const capabilities = TEAM_CURRENT_CAPABILITIES.filter(
-                (cap) => enabled || cap !== AGENT_MEET_RECOVERY_CAPABILITY,
+              const response = await postAsRole(
+                team,
+                address,
+                AGENT_TASKS_ROUTES.list,
+                "admin",
+                { agentId: agent.id },
+                enabled ? undefined : AGENT_MEET_RECOVERY_CAPABILITY,
               );
-              const response = await fetch(address + AGENT_TASKS_ROUTES.list, {
-                method: "POST",
-                headers: {
-                  ...headers,
-                  ...teamCapabilityHeaders(TEAM_PROTOCOL_V10, capabilities),
-                  "Content-Type": "application/json",
-                  Authorization: `Bearer ${session.sessionToken}`,
-                },
-                body: JSON.stringify({ agentId: agent.id }),
-              });
               assert.equal(response.status, 200);
               const tasks = await response.json();
               assert(isAgentTasksSnapshot(tasks));
@@ -1033,41 +1010,32 @@ export async function testTranscript(
               assert.equal(task.liveMeeting, enabled ? true : undefined);
             }
           }
-          const post = (role: "admin" | "member", enabled: boolean, text = "/meet reconnect") => {
-            const session = team.openRemoteSession({
-              sessionId: crypto.randomUUID(),
-              membershipId: role,
-              userId: role,
+          const invite = "https://meet.google.com/abc-defg-hij\nDołącz do tego calla";
+          const post = (role: "admin" | "member", enabled: boolean, text = "/meet reconnect", spoken = false) =>
+            postAsRole(
+              team,
+              address,
+              spoken ? SPOKEN_MESSAGE_ROUTES.send : TEAM_API_ROUTES.agent.messages(agent.id),
               role,
-            });
-            return fetch(address + TEAM_API_ROUTES.agent.messages(agent.id), {
-              method: "POST",
-              headers: {
-                ...headers,
-                ...(!enabled
-                  ? teamCapabilityHeaders(
-                      TEAM_PROTOCOL_V10,
-                      TEAM_CURRENT_CAPABILITIES.filter(
-                        (cap) =>
-                          cap !==
-                          (text.startsWith("/meet retry ") ? AGENT_MEET_RECOVERY_CAPABILITY : AGENT_MEET_CAPABILITY),
-                      ),
-                    )
-                  : {}),
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${session.sessionToken}`,
-              },
-              body: JSON.stringify({
+              {
                 text,
-                replyToMessageId: id,
+                ...(spoken ? { agentId: agent.id } : { replyToMessageId: text.startsWith("/meet ") ? id : null }),
                 clientMessageId: crypto.randomUUID(),
-              }),
-            });
-          };
+              },
+              enabled
+                ? undefined
+                : text.startsWith("/meet retry ")
+                  ? AGENT_MEET_RECOVERY_CAPABILITY
+                  : AGENT_MEET_CAPABILITY,
+            );
           const count = calls().length;
           const attachment = fileId ?? crypto.randomUUID();
           const retry = `/meet retry ${crypto.randomUUID()}`;
           for (const denied of [
+            await post("admin", false, invite, true),
+            await post("member", true, invite, true),
+            await post("member", true, invite),
+            await post("admin", false, invite),
             await post("member", true, retry),
             await post("admin", false, retry),
             await post("member", true),
@@ -1089,6 +1057,15 @@ export async function testTranscript(
           assert.equal(calls().at(-1)?.id, conversationMessageId(receipt, agent.id));
           assert.equal(calls().length, count + 1);
           assert.equal(receipt.deliveries.length, 0);
+          while (calls().at(-1)?.phase === "joining")
+            await once(agents, "event", { signal: AbortSignal.timeout(5000) });
+          assert.equal(calls().at(-1)?.phase, "failed");
+          const invited = await post("admin", true, invite);
+          assert.equal(invited.status, 202);
+          const invitation = await invited.json();
+          assert(isQueuedMessageReceipt(invitation));
+          assert.equal(invitation.deliveries.length, 0);
+          assert.equal(calls().length, count + 2);
         } finally {
           await runCauseEffect(server.stop());
         }
@@ -1096,7 +1073,7 @@ export async function testTranscript(
       checkBrowserRetry: async () => {
         assert(!replies);
         const sender = { id: "organizer", name: "Organizer" };
-        for (const scenario of ["blocked", "expired", "unrelated", "ended"]) {
+        for (const scenario of ["blocked", "signed-in", "expired", "unrelated", "ended"]) {
           const { id: agentId } = await runCauseEffect(store.createAgent({ ...profile, name: scenario }));
           const threadId = store.ensureThreadIdNow(agentId);
           const start = Date.now() - (scenario === "expired" ? 3600000 : 10000);
@@ -1112,10 +1089,15 @@ export async function testTranscript(
               ...(author === "system" ? { itemType: "call-status" } : {}),
             });
           }
-          add("user", "join here https://meet.google.com/abc-defg-hij");
-          add("assistant", "Google Meet blocked my request to join.");
-          add("user", "try again");
-          add("assistant", "Google Meet blocked my second attempt.");
+          if (scenario === "signed-in") {
+            add("user", "Dołącz do spotkania https://meet.google.com/abc-defg-hij");
+            add("assistant", "Nie dołączyłem do rozmowy. Meet pokazuje, że już jesteś w rozmowie.");
+          } else {
+            add("user", "join here https://meet.google.com/abc-defg-hij");
+            add("assistant", "Google Meet blocked my request to join.");
+            add("user", "try again");
+            add("assistant", "Google Meet blocked my second attempt.");
+          }
           if (scenario === "unrelated") {
             add("user", "Check my calendar.");
             add("assistant", "Google Meet blocked calendar access.");
@@ -1128,8 +1110,9 @@ export async function testTranscript(
             changedMessages: history,
             eventType: "conversation.updated",
           });
-          const retry = () => runCauseEffect(agents.sendMessage({ agentId, text: "try again now" }, sender));
-          if (scenario !== "blocked") {
+          const text = scenario === "signed-in" ? "Spróbuj ponownie" : "try again now";
+          const retry = () => runCauseEffect(agents.sendMessage({ agentId, text }, sender));
+          if (scenario !== "blocked" && scenario !== "signed-in") {
             await assert.rejects(retry(), /is off in OpenBot/);
             continue;
           }

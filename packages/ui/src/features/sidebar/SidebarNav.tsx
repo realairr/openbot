@@ -12,6 +12,7 @@ import { SidebarChatOrderSubmenu } from "./SidebarChatOrderSubmenu";
 import { SidebarEmptyState } from "./SidebarEmptyState";
 import { SidebarHiddenGroup } from "./SidebarHiddenGroup";
 import { SidebarPinnedGroup } from "./SidebarPinnedGroup";
+import { SidebarSectionAction } from "./SidebarSectionEditor";
 import { SidebarSectionList } from "./SidebarSectionList";
 import { SidebarUnreadGroup, SidebarWaitingGroup } from "./SidebarWaitingGroup";
 import { SIDEBAR_NO_LIST_FILTER } from "./sidebar-list-filter";
@@ -34,7 +35,6 @@ export function SidebarNav() {
     setAgentListElement,
     setListFilter,
     shownPeople,
-    startCreateSection,
     unreadChats,
     updateSidebarNativeDrag,
     userHiddenAgentList,
@@ -62,7 +62,7 @@ export function SidebarNav() {
       onDragOver={updateSidebarNativeDrag}
       onDragLeave={handleListDragLeave}
       onDrop={dropSidebarNativeDrag}
-      onScroll={scrollFades.measure}
+      onScroll={scrollFades.remeasure}
     >
       <div ref={scrollFades.watch} class="agent-list-content">
         <Show when={listFiltered() && noChatShows() && (props.showPeople === false || shownPeople().length === 0)}>
@@ -152,10 +152,7 @@ export function SidebarNav() {
                 </ContextMenu.Item>
               </Show>
               <Show when={layoutMutable()}>
-                <ContextMenu.Item onSelectAfterClose={() => startCreateSection()}>
-                  <FolderPlus class="agent-context-icon size-4" aria-hidden="true" />
-                  <span>{t("sidebar.new.section")}</span>
-                </ContextMenu.Item>
+                <SidebarSectionAction kind="create" />
               </Show>
               <Show when={props.onMarkAllRead}>
                 <ContextMenu.Item disabled={!props.hasUnread} onSelect={() => props.onMarkAllRead?.()}>
